@@ -1,0 +1,132 @@
+package models
+
+// ChapterSummary describes a loaded chapter (folder, archive, or loose image selection).
+type ChapterSummary struct {
+	ID              string  `json:"id"`
+	Title           string  `json:"title"`
+	Path            string  `json:"path"`
+	ParentDir       string  `json:"parentDir"`
+	SourceType      string  `json:"sourceType"` // "folder" | "archive" | "images"
+	Extension       string  `json:"extension"`
+	PageCount       int     `json:"pageCount"`
+	SizeBytes       int64   `json:"sizeBytes"`
+	LastPage        int     `json:"lastPage"`
+	LastScrollRatio float64 `json:"lastScrollRatio"`
+}
+
+// PageInfo describes a single page served through the local media handler.
+type PageInfo struct {
+	Index     int    `json:"index"`
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+// SiblingChapter describes an adjacent chapter discovered in the same directory.
+type SiblingChapter struct {
+	Path       string `json:"path"`
+	Title      string `json:"title"`
+	SourceType string `json:"sourceType"`
+	Extension  string `json:"extension"`
+	IsCurrent  bool   `json:"isCurrent"`
+	Index      int    `json:"index"`
+}
+
+// ChapterContent holds the full payload for the active chapter.
+type ChapterContent struct {
+	Chapter  ChapterSummary   `json:"chapter"`
+	Pages    []PageInfo       `json:"pages"`
+	Siblings []SiblingChapter `json:"siblings"`
+	LoadMs   int64            `json:"loadMs"`
+}
+
+// OpenResult is returned when opening files, folders, or sibling chapters.
+type OpenResult struct {
+	Chapters []ChapterSummary `json:"chapters"`
+	Active   *ChapterContent  `json:"active"`
+	Errors   []string         `json:"errors"`
+}
+
+// ImageFilters holds visual adjustments applied to manga pages.
+type ImageFilters struct {
+	Brightness float64 `json:"brightness"` // Percentage, default 100
+	Contrast   float64 `json:"contrast"`   // Percentage, default 100
+	Warmth     float64 `json:"warmth"`     // Percentage 0-100, default 0
+	Grayscale  bool    `json:"grayscale"`
+	Invert     bool    `json:"invert"`
+}
+
+// ReaderSettings persists user preferences and window geometry.
+type ReaderSettings struct {
+	Language             string       `json:"language"`         // "en" | "fa"
+	Theme                string       `json:"theme"`            // "dark" | "light"
+	Zoom                 float64      `json:"zoom"`             // Percentage, default 100
+	FitMode              string       `json:"fitMode"`          // "width" | "height" | "original" | "custom"
+	ReaderMode           string       `json:"readerMode"`       // "webtoon" | "single" | "double"
+	ReadingDirection     string       `json:"readingDirection"` // "ltr" | "rtl"
+	PageGap              int          `json:"pageGap"`
+	MaxContentWidth      int          `json:"maxContentWidth"`
+	AutoScrollSpeed      float64      `json:"autoScrollSpeed"`
+	AutoDiscoverSiblings bool         `json:"autoDiscoverSiblings"`
+	AutoNextChapter      bool         `json:"autoNextChapter"`
+	ShowPageNumbers      bool         `json:"showPageNumbers"`
+	SidebarOpen          bool         `json:"sidebarOpen"`
+	Filters              ImageFilters `json:"filters"`
+	WindowWidth          int          `json:"windowWidth"`
+	WindowHeight         int          `json:"windowHeight"`
+	WindowMaximized      bool         `json:"windowMaximized"`
+}
+
+// HistoryEntry records reading progress and bookmark status for a path.
+type HistoryEntry struct {
+	ID          string  `json:"id"`
+	Title       string  `json:"title"`
+	Path        string  `json:"path"`
+	SourceType  string  `json:"sourceType"`
+	LastPage    int     `json:"lastPage"`
+	TotalPages  int     `json:"totalPages"`
+	ScrollRatio float64 `json:"scrollRatio"`
+	UpdatedAt   string  `json:"updatedAt"` // RFC3339 timestamp
+	Bookmarked  bool    `json:"bookmarked"`
+}
+
+// AppInfo exposes application metadata and local data paths.
+type AppInfo struct {
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	DataDir     string `json:"dataDir"`
+	GithubURL   string `json:"githubUrl"`
+	TelegramURL string `json:"telegramUrl"`
+	Author      string `json:"author"`
+}
+
+// DefaultReaderSettings returns baseline settings for first launch.
+func DefaultReaderSettings() ReaderSettings {
+	return ReaderSettings{
+		Language:             "en",
+		Theme:                "dark",
+		Zoom:                 100,
+		FitMode:              "width",
+		ReaderMode:           "webtoon",
+		ReadingDirection:     "rtl",
+		PageGap:              8,
+		MaxContentWidth:      960,
+		AutoScrollSpeed:      140,
+		AutoDiscoverSiblings: true,
+		AutoNextChapter:      false,
+		ShowPageNumbers:      true,
+		SidebarOpen:          true,
+		Filters: ImageFilters{
+			Brightness: 100,
+			Contrast:   100,
+			Warmth:     0,
+			Grayscale:  false,
+			Invert:     false,
+		},
+		WindowWidth:     1360,
+		WindowHeight:    860,
+		WindowMaximized: false,
+	}
+}

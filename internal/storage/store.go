@@ -1,0 +1,635 @@
+package storage
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"manga-reader/internal/models"
+)
+
+const (
+	// DefaultMaxHistoryEntries bounds persisted reading history size.
+	DefaultMaxHistoryEntries = 200
+	settingsFileName         = "settings.json"
+	historyFileName          = "history.json"
+)
+
+// Store manages atomic JSON persistence for settings and reading history.
+type Store struct {
+	mu         sync.RWMutex
+	dataDir    string
+	maxHistory int
+	settings   models.ReaderSettings
+	history    []models.HistoryEntry
+}
+
+// ResolveDataDir resolves Documents/EMKH_Apps/MangaReader.
+func ResolveDataDir() (string, error) {
+	docsDir, err := ResolveDocumentsDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve documents dir: %w", err)
+	}
+	return filepath.Join(docsDir, "EMKH_Apps", "MangaReader"), nil
+}
+
+// NewDefaultStore initializes a Store in the OS Documents/EMKH_Apps/MangaReader directory.
+func NewDefaultStore() (*Store, error) {
+	dir, err := ResolveDataDir()
+	if err != nil {
+		return nil, err
+	}
+	return NewStore(dir)
+}
+
+// NewStore initializes a Store backed by the given directory, creating it if needed.
+func NewStore(dataDir string) (*Store, error) {
+	if strings.TrimSpace(dataDir) == "" {
+		return nil, errors.New("dataDir cannot be empty")
+	}
+	cleanDir := filepath.Clean(dataDir)
+	if err := os.MkdirAll(cleanDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create data dir %q: %w", cleanDir, err)
+	}
+
+	s := &Store{
+		dataDir:    cleanDir,
+		maxHistory: DefaultMaxHistoryEntries,
+		settings:   models.DefaultReaderSettings(),
+		history:    []models.HistoryEntry{},
+	}
+
+	if err := s.loadSettingsFromDisk(); err != nil {
+		return nil, err
+	}
+	if err := s.loadHistoryFromDisk(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// DataDir returns the resolved persistence directory.
+func (s *Store) DataDir() string {
+	return s.dataDir
+}
+
+// SetMaxHistoryForTest overrides the maximum number of retained history entries.
+func (s *Store) SetMaxHistoryForTest(limit int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit > 0 {
+		s.maxHistory = limit
+	}
+}
+
+// GetSettings returns a copy of the current reader settings.
+func (s *Store) GetSettings() models.ReaderSettings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings
+}
+
+// SaveSettings normalizes and atomically persists reader settings.
+func (s *Store) SaveSettings(settings models.ReaderSettings) error {
+	normalized := sanitizeSettings(settings)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := writeJSONAtomic(s.settingsPath(), normalized); err != nil {
+		return err
+	}
+	s.settings = normalized
+	return nil
+}
+
+// UpdateWindowGeometry updates saved window size and maximized state atomically.
+func (s *Store) UpdateWindowGeometry(width, height int, maximized bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := s.settings
+	if !maximized && width >= 640 && height >= 480 {
+		updated.WindowWidth = width
+		updated.WindowHeight = height
+	}
+	updated.WindowMaximized = maximized
+	updated = sanitizeSettings(updated)
+
+	if err := writeJSONAtomic(s.settingsPath(), updated); err != nil {
+		return err
+	}
+	s.settings = updated
+	return nil
+}
+
+// GetHistory returns a defensive copy of reading history sorted newest-first.
+func (s *Store) GetHistory() []models.HistoryEntry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out := make([]models.HistoryEntry, len(s.history))
+	copy(out, s.history)
+	return out
+}
+
+// LookupProgress retrieves the saved page and scroll ratio for a path.
+func (s *Store) LookupProgress(path string) (lastPage int, scrollRatio float64, found bool) {
+	key := normalizePathKey(path)
+	if key == "" {
+		return 0, 0, false
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, entry := range s.history {
+		if normalizePathKey(entry.Path) == key {
+			return entry.LastPage, entry.ScrollRatio, true
+		}
+	}
+	return 0, 0, false
+}
+
+// UpdateProgress records reading progress for a chapter path and persists history atomically.
+func (s *Store) UpdateProgress(path, title, sourceType string, page, totalPages int, scrollRatio float64) error {
+	cleanPath := cleanPathValue(path)
+	key := normalizePathKey(cleanPath)
+	if key == "" {
+		return nil
+	}
+
+	if page < 0 {
+		page = 0
+	}
+	if totalPages < 0 {
+		totalPages = 0
+	}
+	if totalPages > 0 && page >= totalPages {
+		page = totalPages - 1
+	}
+	if scrollRatio < 0 {
+		scrollRatio = 0
+	} else if scrollRatio > 1 {
+		scrollRatio = 1
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := make([]models.HistoryEntry, len(s.history))
+	copy(updated, s.history)
+
+	idx := findHistoryIndex(updated, key)
+	if idx >= 0 {
+		entry := updated[idx]
+		entry.Path = cleanPath
+		if strings.TrimSpace(title) != "" {
+			entry.Title = title
+		}
+		if strings.TrimSpace(sourceType) != "" {
+			entry.SourceType = sourceType
+		}
+		entry.LastPage = page
+		if totalPages > 0 {
+			entry.TotalPages = totalPages
+		}
+		entry.ScrollRatio = scrollRatio
+		entry.UpdatedAt = now
+		updated[idx] = entry
+	} else {
+		if strings.TrimSpace(title) == "" {
+			title = filepath.Base(cleanPath)
+		}
+		updated = append(updated, models.HistoryEntry{
+			ID:          hashPathID(key),
+			Title:       title,
+			Path:        cleanPath,
+			SourceType:  sourceType,
+			LastPage:    page,
+			TotalPages:  totalPages,
+			ScrollRatio: scrollRatio,
+			UpdatedAt:   now,
+			Bookmarked:  false,
+		})
+	}
+
+	capped := sortAndCapHistory(updated, s.maxHistory)
+	if err := writeJSONAtomic(s.historyPath(), capped); err != nil {
+		return err
+	}
+	s.history = capped
+	return nil
+}
+
+// ToggleBookmark toggles the bookmarked state for a chapter path and persists history atomically.
+func (s *Store) ToggleBookmark(path, title, sourceType string, page, totalPages int) (bool, error) {
+	cleanPath := cleanPathValue(path)
+	key := normalizePathKey(cleanPath)
+	if key == "" {
+		return false, errors.New("path cannot be empty")
+	}
+
+	if page < 0 {
+		page = 0
+	}
+	if totalPages < 0 {
+		totalPages = 0
+	}
+	if totalPages > 0 && page >= totalPages {
+		page = totalPages - 1
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := make([]models.HistoryEntry, len(s.history))
+	copy(updated, s.history)
+
+	var newState bool
+	idx := findHistoryIndex(updated, key)
+	if idx >= 0 {
+		entry := updated[idx]
+		entry.Path = cleanPath
+		if strings.TrimSpace(title) != "" {
+			entry.Title = title
+		}
+		if strings.TrimSpace(sourceType) != "" {
+			entry.SourceType = sourceType
+		}
+		if page >= 0 {
+			entry.LastPage = page
+		}
+		if totalPages > 0 {
+			entry.TotalPages = totalPages
+		}
+		entry.Bookmarked = !entry.Bookmarked
+		entry.UpdatedAt = now
+		newState = entry.Bookmarked
+		updated[idx] = entry
+	} else {
+		if strings.TrimSpace(title) == "" {
+			title = filepath.Base(cleanPath)
+		}
+		newState = true
+		updated = append(updated, models.HistoryEntry{
+			ID:         hashPathID(key),
+			Title:      title,
+			Path:       cleanPath,
+			SourceType: sourceType,
+			LastPage:   page,
+			TotalPages: totalPages,
+			UpdatedAt:  now,
+			Bookmarked: true,
+		})
+	}
+
+	capped := sortAndCapHistory(updated, s.maxHistory)
+	if err := writeJSONAtomic(s.historyPath(), capped); err != nil {
+		return false, err
+	}
+	s.history = capped
+	return newState, nil
+}
+
+// ClearHistory removes all persisted history entries atomically.
+func (s *Store) ClearHistory() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	empty := []models.HistoryEntry{}
+	if err := writeJSONAtomic(s.historyPath(), empty); err != nil {
+		return err
+	}
+	s.history = empty
+	return nil
+}
+
+func (s *Store) settingsPath() string {
+	return filepath.Join(s.dataDir, settingsFileName)
+}
+
+func (s *Store) historyPath() string {
+	return filepath.Join(s.dataDir, historyFileName)
+}
+
+func (s *Store) loadSettingsFromDisk() error {
+	raw, err := os.ReadFile(s.settingsPath())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.settings = models.DefaultReaderSettings()
+			return nil
+		}
+		return fmt.Errorf("read settings: %w", err)
+	}
+
+	loaded := models.DefaultReaderSettings()
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		s.settings = loaded
+		return nil
+	}
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		// Fall back safely to defaults on corrupt user file without crashing startup.
+		s.settings = models.DefaultReaderSettings()
+		return nil
+	}
+	s.settings = sanitizeSettings(loaded)
+	return nil
+}
+
+func (s *Store) loadHistoryFromDisk() error {
+	raw, err := os.ReadFile(s.historyPath())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.history = []models.HistoryEntry{}
+			return nil
+		}
+		return fmt.Errorf("read history: %w", err)
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		s.history = []models.HistoryEntry{}
+		return nil
+	}
+
+	var entries []models.HistoryEntry
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		s.history = []models.HistoryEntry{}
+		return nil
+	}
+	s.history = sortAndCapHistory(entries, s.maxHistory)
+	return nil
+}
+
+func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
+	def := models.DefaultReaderSettings()
+
+	switch in.Language {
+	case "en", "fa":
+	default:
+		in.Language = def.Language
+	}
+
+	switch in.Theme {
+	case "dark", "light":
+	default:
+		in.Theme = def.Theme
+	}
+
+	switch in.FitMode {
+	case "width", "height", "original", "custom":
+	default:
+		in.FitMode = def.FitMode
+	}
+
+	switch in.ReaderMode {
+	case "webtoon", "single", "double":
+	default:
+		in.ReaderMode = def.ReaderMode
+	}
+
+	switch in.ReadingDirection {
+	case "ltr", "rtl":
+	default:
+		in.ReadingDirection = def.ReadingDirection
+	}
+
+	if in.Zoom <= 0 {
+		in.Zoom = def.Zoom
+	} else if in.Zoom < 10 {
+		in.Zoom = 10
+	} else if in.Zoom > 500 {
+		in.Zoom = 500
+	}
+
+	if in.PageGap < 0 {
+		in.PageGap = 0
+	} else if in.PageGap > 200 {
+		in.PageGap = 200
+	}
+
+	if in.MaxContentWidth <= 0 {
+		in.MaxContentWidth = def.MaxContentWidth
+	} else if in.MaxContentWidth < 320 {
+		in.MaxContentWidth = 320
+	} else if in.MaxContentWidth > 4000 {
+		in.MaxContentWidth = 4000
+	}
+
+	if in.AutoScrollSpeed <= 0 {
+		in.AutoScrollSpeed = def.AutoScrollSpeed
+	} else if in.AutoScrollSpeed < 20 {
+		in.AutoScrollSpeed = 20
+	} else if in.AutoScrollSpeed > 2000 {
+		in.AutoScrollSpeed = 2000
+	}
+
+	if in.Filters.Brightness <= 0 {
+		in.Filters.Brightness = def.Filters.Brightness
+	} else if in.Filters.Brightness > 300 {
+		in.Filters.Brightness = 300
+	}
+	if in.Filters.Contrast <= 0 {
+		in.Filters.Contrast = def.Filters.Contrast
+	} else if in.Filters.Contrast > 300 {
+		in.Filters.Contrast = 300
+	}
+	if in.Filters.Warmth < 0 {
+		in.Filters.Warmth = 0
+	} else if in.Filters.Warmth > 100 {
+		in.Filters.Warmth = 100
+	}
+
+	if in.WindowWidth < 640 {
+		in.WindowWidth = def.WindowWidth
+	}
+	if in.WindowHeight < 480 {
+		in.WindowHeight = def.WindowHeight
+	}
+
+	return in
+}
+
+func sortAndCapHistory(entries []models.HistoryEntry, maxEntries int) []models.HistoryEntry {
+	if len(entries) == 0 {
+		return []models.HistoryEntry{}
+	}
+
+	// Deduplicate by normalized path, preserving the newest/bookmarked record.
+	dedup := make(map[string]models.HistoryEntry, len(entries))
+	for _, entry := range entries {
+		key := normalizePathKey(entry.Path)
+		if key == "" {
+			continue
+		}
+		if entry.ID == "" {
+			entry.ID = hashPathID(key)
+		}
+		if existing, exists := dedup[key]; exists {
+			if existing.Bookmarked {
+				entry.Bookmarked = true
+			}
+			if parseTime(existing.UpdatedAt).After(parseTime(entry.UpdatedAt)) {
+				existing.Bookmarked = existing.Bookmarked || entry.Bookmarked
+				dedup[key] = existing
+				continue
+			}
+		}
+		dedup[key] = entry
+	}
+
+	list := make([]models.HistoryEntry, 0, len(dedup))
+	for _, entry := range dedup {
+		list = append(list, entry)
+	}
+
+	sortHistoryNewestFirst(list)
+
+	if maxEntries <= 0 || len(list) <= maxEntries {
+		return list
+	}
+
+	// Preserve bookmarked entries first, then fill remaining slots with newest reads.
+	bookmarked := make([]models.HistoryEntry, 0, len(list))
+	regular := make([]models.HistoryEntry, 0, len(list))
+	for _, entry := range list {
+		if entry.Bookmarked {
+			bookmarked = append(bookmarked, entry)
+		} else {
+			regular = append(regular, entry)
+		}
+	}
+
+	var kept []models.HistoryEntry
+	if len(bookmarked) >= maxEntries {
+		kept = append(kept, bookmarked[:maxEntries]...)
+	} else {
+		kept = append(kept, bookmarked...)
+		rem := maxEntries - len(bookmarked)
+		if rem > len(regular) {
+			rem = len(regular)
+		}
+		kept = append(kept, regular[:rem]...)
+	}
+
+	sortHistoryNewestFirst(kept)
+	return kept
+}
+
+func sortHistoryNewestFirst(list []models.HistoryEntry) {
+	sort.SliceStable(list, func(i, j int) bool {
+		ti := parseTime(list[i].UpdatedAt)
+		tj := parseTime(list[j].UpdatedAt)
+		if !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		return list[i].Path < list[j].Path
+	})
+}
+
+func parseTime(raw string) time.Time {
+	if raw == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
+func findHistoryIndex(entries []models.HistoryEntry, key string) int {
+	for i, entry := range entries {
+		if normalizePathKey(entry.Path) == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func cleanPathValue(p string) string {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return ""
+	}
+	// Preserve virtual URIs if ever passed, clean filesystem paths.
+	if strings.Contains(trimmed, "://") {
+		return trimmed
+	}
+	return filepath.Clean(trimmed)
+}
+
+func normalizePathKey(p string) string {
+	cleaned := cleanPathValue(p)
+	if cleaned == "" {
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(cleaned)
+	}
+	return cleaned
+}
+
+func hashPathID(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:8])
+}
+
+func writeJSONAtomic(targetPath string, value any) error {
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("ensure dir %q: %w", dir, err)
+	}
+
+	payload, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal json: %w", err)
+	}
+	payload = append(payload, '\n')
+
+	tmpFile, err := os.CreateTemp(dir, filepath.Base(targetPath)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.Write(payload); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("close temp file: %w", err)
+	}
+
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		return fmt.Errorf("rename temp file to %q: %w", targetPath, err)
+	}
+
+	cleanup = false
+	return nil
+}

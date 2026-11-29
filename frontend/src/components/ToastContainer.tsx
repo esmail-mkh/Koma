@@ -1,0 +1,48 @@
+import React from 'react'
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react'
+import { ToastMessage } from '../types/reader'
+
+interface ToastContainerProps {
+  toasts: ToastMessage[]
+  onDismiss: (id: string) => void
+}
+
+export const ToastContainer: React.FC<ToastContainerProps> = ({
+  toasts,
+  onDismiss,
+}) => {
+  if (toasts.length === 0) return null
+
+  return (
+    <div className="pointer-events-none fixed top-14 end-4 z-50 flex max-w-sm flex-col gap-2">
+      {toasts.map((toast) => {
+        const icon =
+          toast.kind === 'error' ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+          ) : toast.kind === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          ) : (
+            <Info className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+          )
+
+        return (
+          <div
+            key={toast.id}
+            className="glass-panel pointer-events-auto flex items-center gap-2.5 rounded-xl border border-[var(--border-strong)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] shadow-lg"
+          >
+            {icon}
+            <span className="flex-1 leading-snug">{toast.message}</span>
+            <button
+              type="button"
+              onClick={() => onDismiss(toast.id)}
+              aria-label="Dismiss"
+              className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}

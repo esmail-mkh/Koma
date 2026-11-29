@@ -1,0 +1,1067 @@
+package reader
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"manga-reader/internal/models"
+	"manga-reader/internal/storage"
+)
+
+const (
+	syncDimWindowSize  = 12
+	syncDimTimeout     = 20 * time.Millisecond
+	dimWorkerCount     = 4
+	prefetchPageWindow = 6
+	neighborWarmPages  = 3
+)
+
+// Engine manages open chapters, sibling discovery, prefetching, caching, and HTTP media serving.
+type Engine struct {
+	store *storage.Store
+	cache *LRUCache
+
+	mu              sync.RWMutex
+	chapters        map[string]*loadedChapter
+	order           []string
+	activeChapterID string
+
+	probeSem    chan struct{}
+	prefetchSem chan struct{}
+	baseCtx     context.Context
+	baseCancel  context.CancelFunc
+}
+
+// NewEngine creates a reader Engine backed by the given storage.Store and cache budget.
+func NewEngine(store *storage.Store, cacheBudgetBytes int64) *Engine {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Engine{
+		store:       store,
+		cache:       NewLRUCache(cacheBudgetBytes),
+		chapters:    make(map[string]*loadedChapter),
+		order:       []string{},
+		probeSem:    make(chan struct{}, dimWorkerCount),
+		prefetchSem: make(chan struct{}, 4),
+		baseCtx:     ctx,
+		baseCancel:  cancel,
+	}
+}
+
+// CacheStats returns the current page count and byte size inside the shared LRU cache.
+func (e *Engine) CacheStats() (int, int64) {
+	return e.cache.Stats()
+}
+
+// Close releases all loaded chapters, background goroutines, and cached page memory.
+func (e *Engine) Close() {
+	_ = e.CloseAllChapters()
+	e.baseCancel()
+}
+
+// OpenPaths inspects files/folders/archives, opens chapters smoothly, restores progress, and activates the target chapter.
+func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
+	result := &models.OpenResult{
+		Chapters: []models.ChapterSummary{},
+		Errors:   []string{},
+	}
+
+	if len(paths) == 0 {
+		result.Chapters = e.listChapterSummaries()
+		if activeID := e.getActiveID(); activeID != "" {
+			if content, err := e.ActivateChapter(activeID); err == nil {
+				result.Active = content
+			}
+		}
+		return result, nil
+	}
+
+	type targetKind int
+	const (
+		targetDir targetKind = iota
+		targetArchive
+		targetImageGroup
+	)
+	type openItem struct {
+		kind     targetKind
+		path     string
+		dirKey   string
+		images   []string
+	}
+
+	seenInput := make(map[string]struct{}, len(paths))
+	imageGroups := make(map[string][]string)
+	imageGroupOrder := make(map[string]int)
+	var items []openItem
+
+	for _, raw := range paths {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		cleanPath := filepath.Clean(trimmed)
+		key := normalizeKey(cleanPath)
+		if _, dup := seenInput[key]; dup {
+			continue
+		}
+		seenInput[key] = struct{}{}
+
+		info, err := os.Stat(cleanPath)
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("cannot access %s: %v", filepath.Base(cleanPath), err))
+			continue
+		}
+
+		if info.IsDir() {
+			items = append(items, openItem{kind: targetDir, path: cleanPath})
+			continue
+		}
+
+		if IsSupportedArchive(cleanPath) {
+			items = append(items, openItem{kind: targetArchive, path: cleanPath})
+			continue
+		}
+
+		if IsSupportedImage(cleanPath) {
+			dir := filepath.Dir(cleanPath)
+			dirKey := normalizeKey(dir)
+			if _, exists := imageGroupOrder[dirKey]; !exists {
+				imageGroupOrder[dirKey] = len(items)
+				items = append(items, openItem{kind: targetImageGroup, path: dir, dirKey: dirKey})
+			}
+			imageGroups[dirKey] = append(imageGroups[dirKey], cleanPath)
+			continue
+		}
+
+		result.Errors = append(result.Errors, fmt.Sprintf("unsupported file type: %s", filepath.Base(cleanPath)))
+	}
+
+	var firstTargetID string
+	var newlyOpened []*loadedChapter
+
+	registerOrActivate := func(ch *loadedChapter, err error) {
+		if err != nil {
+			result.Errors = append(result.Errors, err.Error())
+			return
+		}
+		if ch == nil {
+			return
+		}
+		added, actualID := e.addOrDedupChapter(ch)
+		if firstTargetID == "" {
+			firstTargetID = actualID
+		}
+		if added {
+			newlyOpened = append(newlyOpened, ch)
+		}
+	}
+
+	for _, item := range items {
+		switch item.kind {
+		case targetArchive:
+			if existingID := e.findExistingBySourceAndPath("archive", item.path); existingID != "" {
+				if firstTargetID == "" {
+					firstTargetID = existingID
+				}
+				continue
+			}
+			ch, err := openArchiveChapter(e.baseCtx, e.cache, item.path, filepath.Dir(item.path))
+			registerOrActivate(ch, err)
+
+		case targetImageGroup:
+			imgs := imageGroups[item.dirKey]
+			sort.Slice(imgs, func(i, j int) bool {
+				return NaturalPathLess(imgs[i], imgs[j])
+			})
+			ch, err := e.buildLooseImagesChapter(item.path, imgs)
+			registerOrActivate(ch, err)
+
+		case targetDir:
+			opened, errs := e.openDirectorySmart(item.path)
+			result.Errors = append(result.Errors, errs...)
+			for _, ch := range opened {
+				registerOrActivate(ch, nil)
+			}
+		}
+	}
+
+	// Start dimension probing in background for newly added folder/zip chapters.
+	for _, ch := range newlyOpened {
+		e.startBackgroundDimensionProbe(ch)
+	}
+
+	if firstTargetID != "" {
+		content, err := e.ActivateChapter(firstTargetID)
+		if err != nil {
+			result.Errors = append(result.Errors, err.Error())
+		} else {
+			result.Active = content
+		}
+	} else if activeID := e.getActiveID(); activeID != "" {
+		if content, err := e.ActivateChapter(activeID); err == nil {
+			result.Active = content
+		}
+	}
+
+	result.Chapters = e.listChapterSummaries()
+	return result, nil
+}
+
+func (e *Engine) buildLooseImagesChapter(parentDir string, sortedImgs []string) (*loadedChapter, error) {
+	if len(sortedImgs) == 0 {
+		return nil, errors.New("no supported images selected")
+	}
+
+	normImgs := make([]string, len(sortedImgs))
+	for i, img := range sortedImgs {
+		normImgs[i] = normalizeKey(img)
+	}
+	id := makeChapterID("images", normalizeKey(parentDir)+"|"+strings.Join(normImgs, "|"))
+
+	var path, title, ext string
+	if len(sortedImgs) == 1 {
+		path = sortedImgs[0]
+		base := filepath.Base(sortedImgs[0])
+		ext = strings.ToLower(filepath.Ext(base))
+		title = strings.TrimSuffix(base, filepath.Ext(base))
+		if title == "" {
+			title = base
+		}
+	} else {
+		path = parentDir
+		title = filepath.Base(parentDir)
+		if title == "" || title == "." || title == string(filepath.Separator) {
+			title = "Images"
+		}
+	}
+
+	return openDiskChapter(e.baseCtx, id, path, "", title, "images", ext, sortedImgs)
+}
+
+func (e *Engine) openDirectorySmart(dirPath string) ([]*loadedChapter, []string) {
+	cleanDir := filepath.Clean(dirPath)
+	entries, err := os.ReadDir(cleanDir)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("cannot read folder %s: %v", filepath.Base(cleanDir), err)}
+	}
+
+	type childTarget struct {
+		name      string
+		fullPath  string
+		isDir     bool
+		isArchive bool
+	}
+
+	var directImages []string
+	var children []childTarget
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if IsJunkPath(name) {
+			continue
+		}
+		fullPath := filepath.Join(cleanDir, name)
+		isDir, isRegular := resolveEntryKind(entry, fullPath)
+
+		if isDir {
+			if dirHasDirectImage(fullPath) {
+				children = append(children, childTarget{
+					name:     name,
+					fullPath: fullPath,
+					isDir:    true,
+				})
+			}
+			continue
+		}
+		if !isRegular {
+			continue
+		}
+
+		if IsSupportedArchive(name) {
+			children = append(children, childTarget{
+				name:      name,
+				fullPath:  fullPath,
+				isArchive: true,
+			})
+		} else if IsSupportedImage(name) {
+			directImages = append(directImages, fullPath)
+		}
+	}
+
+	sort.Slice(directImages, func(i, j int) bool {
+		return NaturalPathLess(directImages[i], directImages[j])
+	})
+	sort.Slice(children, func(i, j int) bool {
+		if NaturalLess(children[i].name, children[j].name) {
+			return true
+		}
+		if NaturalLess(children[j].name, children[i].name) {
+			return false
+		}
+		return children[i].fullPath < children[j].fullPath
+	})
+
+	var opened []*loadedChapter
+	var errs []string
+
+	if len(children) > 0 {
+		// Include direct images inside the parent folder as a chapter if present alongside child chapters.
+		if len(directImages) > 0 {
+			if ch, err := e.openSingleFolderImages(cleanDir, filepath.Dir(cleanDir), directImages); err != nil {
+				errs = append(errs, err.Error())
+			} else {
+				opened = append(opened, ch)
+			}
+		}
+
+		for _, child := range children {
+			if child.isDir {
+				if existingID := e.findExistingBySourceAndPath("folder", child.fullPath); existingID != "" {
+					if existing := e.getChapter(existingID); existing != nil {
+						opened = append(opened, existing)
+						continue
+					}
+				}
+				ch, err := e.openFolderChapter(child.fullPath, cleanDir)
+				if err != nil {
+					errs = append(errs, err.Error())
+				} else {
+					opened = append(opened, ch)
+				}
+			} else if child.isArchive {
+				if existingID := e.findExistingBySourceAndPath("archive", child.fullPath); existingID != "" {
+					if existing := e.getChapter(existingID); existing != nil {
+						opened = append(opened, existing)
+						continue
+					}
+				}
+				ch, err := openArchiveChapter(e.baseCtx, e.cache, child.fullPath, cleanDir)
+				if err != nil {
+					errs = append(errs, err.Error())
+				} else {
+					opened = append(opened, ch)
+				}
+			}
+		}
+		return opened, errs
+	}
+
+	if len(directImages) > 0 {
+		if existingID := e.findExistingBySourceAndPath("folder", cleanDir); existingID != "" {
+			if existing := e.getChapter(existingID); existing != nil {
+				return []*loadedChapter{existing}, nil
+			}
+		}
+		ch, err := e.openSingleFolderImages(cleanDir, filepath.Dir(cleanDir), directImages)
+		if err != nil {
+			return nil, []string{err.Error()}
+		}
+		return []*loadedChapter{ch}, nil
+	}
+
+	return nil, []string{fmt.Sprintf("no supported images or chapters found in folder: %s", filepath.Base(cleanDir))}
+}
+
+func (e *Engine) openFolderChapter(dirPath, parentDir string) (*loadedChapter, error) {
+	cleanDir := filepath.Clean(dirPath)
+	entries, err := os.ReadDir(cleanDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read folder %s: %v", filepath.Base(cleanDir), err)
+	}
+	var imgs []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if IsJunkPath(name) {
+			continue
+		}
+		fullPath := filepath.Join(cleanDir, name)
+		isDir, isRegular := resolveEntryKind(entry, fullPath)
+		if !isDir && isRegular && IsSupportedImage(name) {
+			imgs = append(imgs, fullPath)
+		}
+	}
+	sort.Slice(imgs, func(i, j int) bool {
+		return NaturalPathLess(imgs[i], imgs[j])
+	})
+	return e.openSingleFolderImages(cleanDir, parentDir, imgs)
+}
+
+func (e *Engine) openSingleFolderImages(dirPath, parentDir string, sortedImages []string) (*loadedChapter, error) {
+	id := makeChapterID("folder", dirPath)
+	title := filepath.Base(dirPath)
+	if title == "" || title == "." || title == string(filepath.Separator) {
+		title = dirPath
+	}
+	if parentDir == dirPath {
+		parentDir = ""
+	}
+	return openDiskChapter(e.baseCtx, id, dirPath, parentDir, title, "folder", "", sortedImages)
+}
+
+// ActivateChapter switches the active chapter, attaches restored progress and siblings,
+// probes the initial page dimension window quickly, and triggers predictive prefetching.
+func (e *Engine) ActivateChapter(chapterID string) (*models.ChapterContent, error) {
+	start := time.Now()
+
+	ch := e.getChapter(chapterID)
+	if ch == nil {
+		return nil, fmt.Errorf("chapter not found: %s", chapterID)
+	}
+
+	e.mu.Lock()
+	e.activeChapterID = chapterID
+	e.mu.Unlock()
+
+	summary := e.hydrateSummary(ch.summary)
+	startIdx := summary.LastPage
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if summary.PageCount > 0 && startIdx >= summary.PageCount {
+		startIdx = summary.PageCount - 1
+	}
+
+	// Probe dimensions synchronously for the immediate viewport window within a tight latency budget.
+	e.probeInitialWindow(ch, startIdx)
+
+	// Start RAR sequential stream if needed and warm upcoming pages + adjacent chapter.
+	if ch.kind == kindRar && ch.rarManager != nil {
+		ch.rarManager.StartBackground(ch.ctx)
+	} else {
+		e.PrefetchPages(chapterID, startIdx, prefetchPageWindow)
+	}
+
+	if nextID := e.findNextChapterID(chapterID); nextID != "" {
+		e.PrefetchChapter(nextID)
+	}
+
+	siblings := e.discoverSiblingsForChapter(summary)
+
+	return &models.ChapterContent{
+		Chapter:  summary,
+		Pages:    ch.snapshotPages(),
+		Siblings: siblings,
+		LoadMs:   time.Since(start).Milliseconds(),
+	}, nil
+}
+
+// OpenSiblingChapter activates a sibling chapter if already open, or loads, appends, and activates it.
+func (e *Engine) OpenSiblingChapter(path string) (*models.OpenResult, error) {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return nil, errors.New("sibling chapter path cannot be empty")
+	}
+	cleanPath := filepath.Clean(trimmed)
+
+	// Check if already open (folder or archive).
+	if existingID := e.findExistingByPath(cleanPath); existingID != "" {
+		content, err := e.ActivateChapter(existingID)
+		errs := []string{}
+		if err != nil {
+			errs = append(errs, err.Error())
+		}
+		return &models.OpenResult{
+			Chapters: e.listChapterSummaries(),
+			Active:   content,
+			Errors:   errs,
+		}, nil
+	}
+
+	info, err := os.Stat(cleanPath)
+	if err != nil {
+		return &models.OpenResult{
+			Chapters: e.listChapterSummaries(),
+			Errors:   []string{fmt.Sprintf("cannot open %s: %v", filepath.Base(cleanPath), err)},
+		}, nil
+	}
+
+	var ch *loadedChapter
+	if info.IsDir() {
+		ch, err = e.openFolderChapter(cleanPath, filepath.Dir(cleanPath))
+	} else if IsSupportedArchive(cleanPath) {
+		ch, err = openArchiveChapter(e.baseCtx, e.cache, cleanPath, filepath.Dir(cleanPath))
+	} else {
+		return e.OpenPaths([]string{cleanPath})
+	}
+
+	if err != nil {
+		return &models.OpenResult{
+			Chapters: e.listChapterSummaries(),
+			Errors:   []string{err.Error()},
+		}, nil
+	}
+
+	added, actualID := e.addOrDedupChapter(ch)
+	if added {
+		e.startBackgroundDimensionProbe(ch)
+	}
+
+	content, actErr := e.ActivateChapter(actualID)
+	errs := []string{}
+	if actErr != nil {
+		errs = append(errs, actErr.Error())
+	}
+	return &models.OpenResult{
+		Chapters: e.listChapterSummaries(),
+		Active:   content,
+		Errors:   errs,
+	}, nil
+}
+
+// CloseChapter removes a chapter from open chapters and frees its resources and cache entries.
+func (e *Engine) CloseChapter(chapterID string) error {
+	e.mu.Lock()
+	ch, exists := e.chapters[chapterID]
+	if !exists {
+		e.mu.Unlock()
+		return nil
+	}
+
+	delete(e.chapters, chapterID)
+	closedIdx := -1
+	newOrder := make([]string, 0, len(e.order)-1)
+	for i, id := range e.order {
+		if id == chapterID {
+			closedIdx = i
+			continue
+		}
+		newOrder = append(newOrder, id)
+	}
+	e.order = newOrder
+
+	if e.activeChapterID == chapterID {
+		e.activeChapterID = ""
+		if len(newOrder) > 0 {
+			nextIdx := closedIdx
+			if nextIdx >= len(newOrder) {
+				nextIdx = len(newOrder) - 1
+			}
+			if nextIdx < 0 {
+				nextIdx = 0
+			}
+			e.activeChapterID = newOrder[nextIdx]
+		}
+	}
+	e.mu.Unlock()
+
+	ch.close(e.cache)
+	return nil
+}
+
+// CloseAllChapters closes every loaded chapter and clears the page cache.
+func (e *Engine) CloseAllChapters() error {
+	e.mu.Lock()
+	all := make([]*loadedChapter, 0, len(e.chapters))
+	for _, ch := range e.chapters {
+		all = append(all, ch)
+	}
+	e.chapters = make(map[string]*loadedChapter)
+	e.order = []string{}
+	e.activeChapterID = ""
+	e.mu.Unlock()
+
+	for _, ch := range all {
+		ch.close(nil)
+	}
+	e.cache.Clear()
+	return nil
+}
+
+// PrefetchChapter warms the first few pages (and archive stream if applicable) for chapterID.
+func (e *Engine) PrefetchChapter(chapterID string) {
+	ch := e.getChapter(chapterID)
+	if ch == nil {
+		return
+	}
+	if ch.kind == kindRar && ch.rarManager != nil {
+		ch.rarManager.StartBackground(ch.ctx)
+		return
+	}
+	summary := e.hydrateSummary(ch.summary)
+	start := summary.LastPage
+	if start < 0 || start >= len(ch.pages) {
+		start = 0
+	}
+	e.PrefetchPages(chapterID, start, neighborWarmPages)
+}
+
+// PrefetchPages warms cache and image dimensions for a slice of pages in background.
+func (e *Engine) PrefetchPages(chapterID string, fromPage int, count int) {
+	ch := e.getChapter(chapterID)
+	if ch == nil || len(ch.pages) == 0 {
+		return
+	}
+	if fromPage < 0 {
+		fromPage = 0
+	}
+	if count <= 0 {
+		count = prefetchPageWindow
+	}
+	if count > 24 {
+		count = 24
+	}
+	if fromPage >= len(ch.pages) {
+		return
+	}
+	end := fromPage + count
+	if end > len(ch.pages) {
+		end = len(ch.pages)
+	}
+
+	if ch.kind == kindRar && ch.rarManager != nil {
+		ch.rarManager.StartBackground(ch.ctx)
+		return
+	}
+
+	select {
+	case e.prefetchSem <- struct{}{}:
+		go func() {
+			defer func() { <-e.prefetchSem }()
+			if ch.kind == kindSevenZip && ch.szSolid {
+				e.warmSolidSevenZip(ch)
+				return
+			}
+			for i := fromPage; i < end; i++ {
+				if ch.ctx.Err() != nil {
+					return
+				}
+				pg, ok := ch.pageAt(i)
+				if !ok {
+					continue
+				}
+				if ch.kind == kindDisk {
+					if pg.width == 0 {
+						if w, h, dimOK := DecodeImageDimensionsFile(pg.diskPath); dimOK {
+							ch.setDimensions(i, w, h)
+						}
+					}
+					continue
+				}
+				_, _ = ch.readArchivePageBytes(ch.ctx, e.cache, i)
+			}
+		}()
+	default:
+		// Prefetch queue saturated; skip redundant prefetch cleanly.
+	}
+}
+
+func (e *Engine) warmSolidSevenZip(ch *loadedChapter) {
+	for _, idx := range ch.szOrder {
+		if ch.ctx.Err() != nil {
+			return
+		}
+		if _, cached := e.cache.Get(pageCacheKey(ch.summary.ID, idx)); cached {
+			continue
+		}
+		_, _ = ch.readArchivePageBytes(ch.ctx, e.cache, idx)
+	}
+}
+
+func (e *Engine) probeInitialWindow(ch *loadedChapter, centerPage int) {
+	if ch.kind != kindDisk && ch.kind != kindZip {
+		return
+	}
+	total := len(ch.pages)
+	if total == 0 {
+		return
+	}
+
+	start := centerPage - 2
+	if start < 0 {
+		start = 0
+	}
+	end := start + syncDimWindowSize
+	if end > total {
+		end = total
+	}
+
+	var indices []int
+	for i := start; i < end; i++ {
+		pg, ok := ch.pageAt(i)
+		if ok && pg.width == 0 {
+			indices = append(indices, i)
+		}
+	}
+	if len(indices) == 0 {
+		return
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var wg sync.WaitGroup
+		jobs := make(chan int, len(indices))
+		for _, idx := range indices {
+			jobs <- idx
+		}
+		close(jobs)
+
+		workers := dimWorkerCount
+		if len(indices) < workers {
+			workers = len(indices)
+		}
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					if ch.ctx.Err() != nil {
+						return
+					}
+					e.probeSinglePageDimension(ch, idx)
+				}
+			}()
+		}
+		wg.Wait()
+	}()
+
+	timer := time.NewTimer(syncDimTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-ch.ctx.Done():
+	}
+}
+
+func (e *Engine) startBackgroundDimensionProbe(ch *loadedChapter) {
+	if ch.kind != kindDisk && ch.kind != kindZip {
+		return
+	}
+	go func() {
+		total := len(ch.pages)
+		if total == 0 {
+			return
+		}
+		jobs := make(chan int, total)
+		for i := 0; i < total; i++ {
+			jobs <- i
+		}
+		close(jobs)
+
+		var wg sync.WaitGroup
+		workers := 2
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					if ch.ctx.Err() != nil {
+						return
+					}
+					pg, ok := ch.pageAt(idx)
+					if !ok || pg.width > 0 {
+						continue
+					}
+					select {
+					case e.probeSem <- struct{}{}:
+						e.probeSinglePageDimension(ch, idx)
+						<-e.probeSem
+					case <-ch.ctx.Done():
+						return
+					}
+				}
+			}()
+		}
+		wg.Wait()
+	}()
+}
+
+func (e *Engine) probeSinglePageDimension(ch *loadedChapter, idx int) {
+	pg, ok := ch.pageAt(idx)
+	if !ok || pg.width > 0 {
+		return
+	}
+
+	switch ch.kind {
+	case kindDisk:
+		if w, h, dimOK := DecodeImageDimensionsFile(pg.diskPath); dimOK {
+			ch.setDimensions(idx, w, h)
+		}
+	case kindZip:
+		if pg.zipFile == nil {
+			return
+		}
+		rc, err := pg.zipFile.Open()
+		if err != nil {
+			return
+		}
+		w, h, dimOK := DecodeImageDimensions(rc)
+		_ = rc.Close()
+		if dimOK {
+			ch.setDimensions(idx, w, h)
+		}
+	}
+}
+
+func (e *Engine) discoverSiblingsForChapter(summary models.ChapterSummary) []models.SiblingChapter {
+	if summary.ParentDir == "" {
+		return []models.SiblingChapter{}
+	}
+	if summary.SourceType != "folder" && summary.SourceType != "archive" {
+		return []models.SiblingChapter{}
+	}
+	if e.store != nil && !e.store.GetSettings().AutoDiscoverSiblings {
+		return []models.SiblingChapter{}
+	}
+	return DiscoverSiblings(summary.ParentDir, summary.Path)
+}
+
+// DiscoverSiblings scans parentDir for sibling archives and sibling folders containing >= 1 image.
+func DiscoverSiblings(parentDir, activePath string) []models.SiblingChapter {
+	if strings.TrimSpace(parentDir) == "" {
+		return []models.SiblingChapter{}
+	}
+	entries, err := os.ReadDir(parentDir)
+	if err != nil {
+		return []models.SiblingChapter{}
+	}
+
+	type candidate struct {
+		path       string
+		title      string
+		sourceType string
+		extension  string
+	}
+	var cands []candidate
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if IsJunkPath(name) {
+			continue
+		}
+		fullPath := filepath.Join(parentDir, name)
+		isDir, isRegular := resolveEntryKind(entry, fullPath)
+
+		if isDir {
+			if dirHasDirectImage(fullPath) {
+				cands = append(cands, candidate{
+					path:       fullPath,
+					title:      name,
+					sourceType: "folder",
+				})
+			}
+			continue
+		}
+		if isRegular && IsSupportedArchive(name) {
+			ext := strings.ToLower(filepath.Ext(name))
+			title := strings.TrimSuffix(name, filepath.Ext(name))
+			if title == "" {
+				title = name
+			}
+			cands = append(cands, candidate{
+				path:       fullPath,
+				title:      title,
+				sourceType: "archive",
+				extension:  ext,
+			})
+		}
+	}
+
+	sort.Slice(cands, func(i, j int) bool {
+		if NaturalLess(cands[i].title, cands[j].title) {
+			return true
+		}
+		if NaturalLess(cands[j].title, cands[i].title) {
+			return false
+		}
+		return NaturalLess(cands[i].path, cands[j].path)
+	})
+
+	activeKey := normalizeKey(activePath)
+	out := make([]models.SiblingChapter, len(cands))
+	for i, c := range cands {
+		out[i] = models.SiblingChapter{
+			Path:       c.path,
+			Title:      c.title,
+			SourceType: c.sourceType,
+			Extension:  c.extension,
+			IsCurrent:  normalizeKey(c.path) == activeKey,
+			Index:      i,
+		}
+	}
+	return out
+}
+
+func (e *Engine) addOrDedupChapter(ch *loadedChapter) (added bool, actualID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if existing, exists := e.chapters[ch.summary.ID]; exists {
+		if existing != ch {
+			ch.close(nil)
+		}
+		return false, ch.summary.ID
+	}
+
+	if ch.summary.SourceType == "folder" || ch.summary.SourceType == "archive" {
+		targetKey := normalizeKey(ch.summary.Path)
+		for _, id := range e.order {
+			existing := e.chapters[id]
+			if existing != nil && existing.summary.SourceType == ch.summary.SourceType && normalizeKey(existing.summary.Path) == targetKey {
+				if existing != ch {
+					ch.close(nil)
+				}
+				return false, id
+			}
+		}
+	}
+
+	e.chapters[ch.summary.ID] = ch
+	e.order = append(e.order, ch.summary.ID)
+	return true, ch.summary.ID
+}
+
+func (e *Engine) findExistingBySourceAndPath(sourceType, path string) string {
+	key := normalizeKey(path)
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	for _, id := range e.order {
+		ch := e.chapters[id]
+		if ch != nil && ch.summary.SourceType == sourceType && normalizeKey(ch.summary.Path) == key {
+			return id
+		}
+	}
+	return ""
+}
+
+func (e *Engine) findExistingByPath(path string) string {
+	key := normalizeKey(path)
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	for _, id := range e.order {
+		ch := e.chapters[id]
+		if ch != nil && normalizeKey(ch.summary.Path) == key {
+			return id
+		}
+	}
+	return ""
+}
+
+func (e *Engine) getChapter(chapterID string) *loadedChapter {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.chapters[chapterID]
+}
+
+func (e *Engine) getActiveID() string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.activeChapterID
+}
+
+func (e *Engine) findNextChapterID(chapterID string) string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for i, id := range e.order {
+		if id == chapterID && i+1 < len(e.order) {
+			return e.order[i+1]
+		}
+	}
+	return ""
+}
+
+func (e *Engine) listChapterSummaries() []models.ChapterSummary {
+	e.mu.RLock()
+	ids := make([]string, len(e.order))
+	copy(ids, e.order)
+	chaps := make([]*loadedChapter, 0, len(ids))
+	for _, id := range ids {
+		if ch := e.chapters[id]; ch != nil {
+			chaps = append(chaps, ch)
+		}
+	}
+	e.mu.RUnlock()
+
+	out := make([]models.ChapterSummary, 0, len(chaps))
+	for _, ch := range chaps {
+		out = append(out, e.hydrateSummary(ch.summary))
+	}
+	return out
+}
+
+func (e *Engine) hydrateSummary(s models.ChapterSummary) models.ChapterSummary {
+	if e.store != nil {
+		if lastPage, scrollRatio, ok := e.store.LookupProgress(s.Path); ok {
+			if s.PageCount > 0 && lastPage >= s.PageCount {
+				lastPage = s.PageCount - 1
+			}
+			if lastPage < 0 {
+				lastPage = 0
+			}
+			s.LastPage = lastPage
+			s.LastScrollRatio = scrollRatio
+		}
+	}
+	return s
+}
+
+func dirHasDirectImage(dirPath string) bool {
+	f, err := os.Open(dirPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	// Stream directory entries in small chunks and return immediately on first image.
+	for {
+		entries, err := f.ReadDir(64)
+		for _, entry := range entries {
+			name := entry.Name()
+			if IsJunkPath(name) {
+				continue
+			}
+			fullPath := filepath.Join(dirPath, name)
+			isDir, isRegular := resolveEntryKind(entry, fullPath)
+			if !isDir && isRegular && IsSupportedImage(name) {
+				return true
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return false
+}
+
+func resolveEntryKind(entry os.DirEntry, fullPath string) (isDir, isRegular bool) {
+	if entry.IsDir() {
+		return true, false
+	}
+	if entry.Type().IsRegular() {
+		return false, true
+	}
+	if entry.Type()&os.ModeSymlink != 0 {
+		if info, err := os.Stat(fullPath); err == nil {
+			if info.IsDir() {
+				return true, false
+			}
+			return false, info.Mode().IsRegular()
+		}
+	}
+	return false, false
+}
+
+func normalizeKey(p string) string {
+	cleaned := filepath.Clean(strings.TrimSpace(p))
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(cleaned)
+	}
+	return cleaned
+}
+
+func makeChapterID(kind, key string) string {
+	sum := sha256.Sum256([]byte(kind + "|" + normalizeKey(key)))
+	return hex.EncodeToString(sum[:8])
+}

@@ -1,0 +1,1089 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AboutModal } from './components/AboutModal'
+import { DragDropOverlay } from './components/DragDropOverlay'
+import { FloatingHud } from './components/FloatingHud'
+import { ReaderViewport, ReaderViewportHandle } from './components/ReaderViewport'
+import { SettingsDrawer } from './components/SettingsDrawer'
+import { ShortcutsModal } from './components/ShortcutsModal'
+import { SidebarDrawer } from './components/SidebarDrawer'
+import { ThumbnailDrawer } from './components/ThumbnailDrawer'
+import { TitleBar } from './components/TitleBar'
+import { ToastContainer } from './components/ToastContainer'
+import { WelcomeScreen } from './components/WelcomeScreen'
+import {
+  api,
+  createBrowserDemoResult,
+  createBrowserImageFilesResult,
+  isWailsEnv,
+} from './api/wailsBridge'
+import { useAutoScroll } from './hooks/useAutoScroll'
+import { useImagePreloader } from './hooks/useImagePreloader'
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
+import { getTranslations, interpolate } from './i18n'
+import {
+  ActiveModal,
+  AppInfo,
+  ChapterContent,
+  ChapterSummary,
+  DEFAULT_SETTINGS,
+  HistoryEntry,
+  ImageFilters,
+  OpenResult,
+  ReaderMode,
+  ReaderSettings,
+  ToastMessage,
+} from './types/reader'
+
+export function App() {
+  const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS)
+  const [appInfo, setAppInfo] = useState<AppInfo>({
+    name: 'MangaReader',
+    version: '1.0.0',
+    dataDir: 'Documents\\EMKH_Apps\\MangaReader',
+    githubUrl: 'https://github.com/esmail-mkh',
+    telegramUrl: 'https://t.me/EsMailMKH',
+    author: 'Esmaeil MKH',
+  })
+  const [chapters, setChapters] = useState<ChapterSummary[]>([])
+  const [activeChapter, setActiveChapter] = useState<ChapterContent | null>(null)
+  const [history, setHistory] = useState<HistoryEntry[]>([])
+  const [currentPage, setCurrentPage] = useState<number>(0)
+  const [coverOffset, setCoverOffset] = useState<boolean>(false)
+
+  const [sidebarTab, setSidebarTab] = useState<'chapters' | 'history'>('chapters')
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false)
+  const [thumbnailsOpen, setThumbnailsOpen] = useState<boolean>(false)
+  const [activeModal, setActiveModal] = useState<ActiveModal>('none')
+  const [isMaximized, setIsMaximized] = useState<boolean>(false)
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false)
+  const [zenVisible, setZenVisible] = useState<boolean>(true)
+  const [zenBannerVisible, setZenBannerVisible] = useState<boolean>(false)
+  const [isLoadingChapter, setIsLoadingChapter] = useState<boolean>(false)
+  const [isDraggingFiles, setIsDraggingFiles] = useState<boolean>(false)
+  const [autoScrollPlaying, setAutoScrollPlaying] = useState<boolean>(false)
+  const [toasts, setToasts] = useState<ToastMessage[]>([])
+
+  const viewportRef = useRef<ReaderViewportHandle>(null)
+  const browserFileInputRef = useRef<HTMLInputElement>(null)
+  const dragDepthRef = useRef<number>(0)
+  const saveTimerRef = useRef<number | null>(null)
+  const progressTimerRef = useRef<number | null>(null)
+  const zenTimerRef = useRef<number | null>(null)
+  const activeChapterRef = useRef<ChapterContent | null>(null)
+  const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
+  const latestProgressRef = useRef<{
+    path: string
+    title: string
+    sourceType: string
+    page: number
+    totalPages: number
+    ratio: number
+  } | null>(null)
+
+  const t = useMemo(() => getTranslations(settings.language), [settings.language])
+  const standaloneBrowser = !isWailsEnv()
+
+  useEffect(() => {
+    activeChapterRef.current = activeChapter
+  }, [activeChapter])
+
+  const pushToast = useCallback(
+    (message: string, kind: ToastMessage['kind'] = 'info') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      setToasts((prev) => [...prev.slice(-3), { id, kind, message }])
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id))
+      }, 3400)
+    },
+    [],
+  )
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  // Sync HTML attributes for Dark/Light theme and LTR/RTL direction
+  useEffect(() => {
+    const root = document.documentElement
+    if (settings.theme === 'dark') {
+      root.classList.add('dark')
+    } else {
+      root.classList.remove('dark')
+    }
+    root.lang = settings.language
+    root.dir = settings.language === 'fa' ? 'rtl' : 'ltr'
+  }, [settings.theme, settings.language])
+
+  // Flush any pending progress update immediately
+  const flushProgress = useCallback(() => {
+    if (progressTimerRef.current !== null) {
+      window.clearTimeout(progressTimerRef.current)
+      progressTimerRef.current = null
+    }
+    const p = latestProgressRef.current
+    if (!p) return
+    latestProgressRef.current = null
+    void api
+      .updateProgress(p.path, p.title, p.sourceType, p.page, p.totalPages, p.ratio)
+      .then(() => api.getHistory().then(setHistory))
+      .catch(() => {})
+  }, [])
+
+  const refreshHistory = useCallback(() => {
+    void api
+      .getHistory()
+      .then(setHistory)
+      .catch(() => {})
+  }, [])
+
+  const handleOpenResult = useCallback(
+    (res: OpenResult | null) => {
+      if (!res) return
+      if (res.errors && res.errors.length > 0) {
+        res.errors.forEach((err) => pushToast(err, 'error'))
+      }
+      if (Array.isArray(res.chapters)) {
+        setChapters(res.chapters)
+      }
+      if (res.active) {
+        flushProgress()
+        setAutoScrollPlaying(false)
+        setActiveChapter(res.active)
+        const maxIdx = Math.max(0, res.active.pages.length - 1)
+        const restoredPage = Math.max(
+          0,
+          Math.min(maxIdx, res.active.chapter.lastPage || 0),
+        )
+        setCurrentPage(restoredPage)
+        refreshHistory()
+      } else if (res.chapters && res.chapters.length > 0 && !activeChapterRef.current) {
+        void api.activateChapter(res.chapters[0].id).then((content) => {
+          if (content) {
+            setActiveChapter(content)
+            setCurrentPage(
+              Math.max(
+                0,
+                Math.min(content.pages.length - 1, content.chapter.lastPage || 0),
+              ),
+            )
+          }
+        })
+      }
+    },
+    [flushProgress, pushToast, refreshHistory],
+  )
+
+  useEffect(() => {
+    handleOpenResultRef.current = handleOpenResult
+  }, [handleOpenResult])
+
+  // Initial Hydration + Wails File Drop Event Listener
+  useEffect(() => {
+    let mounted = true
+    Promise.all([api.getSettings(), api.getAppInfo(), api.getHistory()])
+      .then(([loadedSettings, loadedInfo, loadedHistory]) => {
+        if (!mounted) return
+        setSettings(loadedSettings)
+        setAppInfo(loadedInfo)
+        setHistory(loadedHistory)
+      })
+      .catch(() => {})
+
+    void api
+      .windowIsMaximised()
+      .then((max) => {
+        if (mounted) setIsMaximized(max)
+      })
+      .catch(() => {})
+
+    const unlistenFileDrop = api.registerFileDrop(() => {
+      dragDepthRef.current = 0
+      setIsDraggingFiles(false)
+    })
+
+    const unlistenDrop = api.onFilesDropped((result) => {
+      dragDepthRef.current = 0
+      setIsDraggingFiles(false)
+      handleOpenResultRef.current(result)
+    })
+
+    let resizeTimer: number | null = null
+    const handleResize = () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(() => {
+        void api
+          .windowIsMaximised()
+          .then(setIsMaximized)
+          .catch(() => {})
+      }, 150)
+    }
+    window.addEventListener('resize', handleResize)
+    const handleUnload = () => flushProgress()
+    window.addEventListener('beforeunload', handleUnload)
+
+    return () => {
+      mounted = false
+      unlistenFileDrop()
+      unlistenDrop()
+      window.removeEventListener('resize', handleResize)
+      window.removeEventListener('beforeunload', handleUnload)
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+    }
+  }, [flushProgress])
+
+  // HTML5 Drag & Drop visual overlay (+ browser-only fallback drop)
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => {
+      const dt = e.dataTransfer
+      if (!dt) return false
+      if (dt.types && Array.from(dt.types).includes('Files')) return true
+      if (dt.files && dt.files.length > 0) return true
+      if (dt.items && Array.from(dt.items).some((item) => item.kind === 'file')) return true
+      return false
+    }
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy'
+      }
+      dragDepthRef.current += 1
+      setIsDraggingFiles(true)
+    }
+
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy'
+      }
+    }
+
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+      if (dragDepthRef.current === 0) {
+        setIsDraggingFiles(false)
+      }
+    }
+
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault()
+      dragDepthRef.current = 0
+      setIsDraggingFiles(false)
+      if (standaloneBrowser && e.dataTransfer?.files?.length) {
+        const res = createBrowserImageFilesResult(Array.from(e.dataTransfer.files))
+        handleOpenResult(res)
+      }
+    }
+
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [standaloneBrowser, handleOpenResult])
+
+  // Debounced Settings Persistence
+  const scheduleSaveSettings = useCallback(
+    (next: ReaderSettings, delayMs = 220) => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current)
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        void api.saveSettings(next).catch(() => {})
+      }, delayMs)
+    },
+    [],
+  )
+
+  const updateSettings = useCallback(
+    (patch: Partial<ReaderSettings>) => {
+      setSettings((prev) => {
+        const next: ReaderSettings = { ...prev, ...patch }
+        scheduleSaveSettings(next)
+        return next
+      })
+    },
+    [scheduleSaveSettings],
+  )
+
+  const updateFilters = useCallback(
+    (patch: Partial<ImageFilters>) => {
+      setSettings((prev) => {
+        const next: ReaderSettings = {
+          ...prev,
+          filters: { ...prev.filters, ...patch },
+        }
+        scheduleSaveSettings(next, 180)
+        return next
+      })
+    },
+    [scheduleSaveSettings],
+  )
+
+  // Refresh sibling list if user toggles autoDiscoverSiblings while reading
+  const prevAutoDiscoverRef = useRef(settings.autoDiscoverSiblings)
+  useEffect(() => {
+    if (prevAutoDiscoverRef.current === settings.autoDiscoverSiblings) return
+    prevAutoDiscoverRef.current = settings.autoDiscoverSiblings
+    if (!activeChapter) return
+    const timer = window.setTimeout(() => {
+      void api.saveSettings(settings).then(() =>
+        api.activateChapter(activeChapter.chapter.id).then((updated) => {
+          if (updated) setActiveChapter(updated)
+        }),
+      )
+    }, 260)
+    return () => window.clearTimeout(timer)
+  }, [settings, activeChapter])
+
+  // Zen Fullscreen auto-hide behavior on cursor idle
+  const pokeZenHud = useCallback(
+    (clientY?: number) => {
+      if (!isFullscreen) return
+      setZenVisible(true)
+      if (zenTimerRef.current !== null) window.clearTimeout(zenTimerRef.current)
+      // Keep visible while cursor is parked in top bar or bottom HUD hot-zones
+      if (
+        typeof clientY === 'number' &&
+        (clientY < 56 || clientY > window.innerHeight - 110)
+      ) {
+        return
+      }
+      if (settingsOpen || thumbnailsOpen || activeModal !== 'none') return
+      zenTimerRef.current = window.setTimeout(() => {
+        setZenVisible(false)
+      }, 2400)
+    },
+    [isFullscreen, settingsOpen, thumbnailsOpen, activeModal],
+  )
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      setZenVisible(true)
+      setZenBannerVisible(false)
+      if (zenTimerRef.current !== null) window.clearTimeout(zenTimerRef.current)
+      return
+    }
+    setZenVisible(true)
+    setZenBannerVisible(true)
+    const bannerTimer = window.setTimeout(() => setZenBannerVisible(false), 2600)
+    zenTimerRef.current = window.setTimeout(() => setZenVisible(false), 2600)
+
+    const onMouseMove = (e: MouseEvent) => pokeZenHud(e.clientY)
+    window.addEventListener('mousemove', onMouseMove, { passive: true })
+    return () => {
+      window.clearTimeout(bannerTimer)
+      if (zenTimerRef.current !== null) window.clearTimeout(zenTimerRef.current)
+      window.removeEventListener('mousemove', onMouseMove)
+    }
+  }, [isFullscreen, pokeZenHud])
+
+  // Smart Preloading + Go Prefetching
+  useImagePreloader(activeChapter, currentPage, chapters)
+
+  // Chapter Activation & Switching
+  const selectChapter = useCallback(
+    async (chapterId: string) => {
+      if (activeChapter?.chapter.id === chapterId) return
+      flushProgress()
+      setAutoScrollPlaying(false)
+      setIsLoadingChapter(true)
+      try {
+        const content = await api.activateChapter(chapterId)
+        if (content) {
+          setActiveChapter(content)
+          const maxIdx = Math.max(0, content.pages.length - 1)
+          const targetPage = Math.max(
+            0,
+            Math.min(maxIdx, content.chapter.lastPage || 0),
+          )
+          setCurrentPage(targetPage)
+          refreshHistory()
+        }
+      } catch {
+        pushToast(t.toasts.openFailed, 'error')
+      } finally {
+        setIsLoadingChapter(false)
+      }
+    },
+    [activeChapter, flushProgress, pushToast, refreshHistory, t.toasts.openFailed],
+  )
+
+  const openSibling = useCallback(
+    async (path: string) => {
+      flushProgress()
+      setAutoScrollPlaying(false)
+      setIsLoadingChapter(true)
+      try {
+        const res = await api.openSiblingChapter(path)
+        handleOpenResult(res)
+      } catch {
+        pushToast(t.toasts.openFailed, 'error')
+      } finally {
+        setIsLoadingChapter(false)
+      }
+    },
+    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+  )
+
+  const closeChapter = useCallback(
+    async (chapterId: string) => {
+      const idx = chapters.findIndex((c) => c.id === chapterId)
+      const remaining = chapters.filter((c) => c.id !== chapterId)
+      if (activeChapter?.chapter.id === chapterId) {
+        flushProgress()
+        setAutoScrollPlaying(false)
+      }
+      await api.closeChapter(chapterId).catch(() => {})
+      setChapters(remaining)
+      if (activeChapter?.chapter.id === chapterId) {
+        if (remaining.length === 0) {
+          setActiveChapter(null)
+          setCurrentPage(0)
+        } else {
+          const nextTarget = remaining[Math.min(idx, remaining.length - 1)]
+          await selectChapter(nextTarget.id)
+        }
+      }
+    },
+    [chapters, activeChapter, flushProgress, selectChapter],
+  )
+
+  const closeOtherChapters = useCallback(
+    async (keepId: string) => {
+      const toClose = chapters.filter((c) => c.id !== keepId)
+      await Promise.all(toClose.map((c) => api.closeChapter(c.id).catch(() => {})))
+      setChapters((prev) => prev.filter((c) => c.id === keepId))
+    },
+    [chapters],
+  )
+
+  const closeAllChapters = useCallback(async () => {
+    flushProgress()
+    setAutoScrollPlaying(false)
+    await api.closeAllChapters().catch(() => {})
+    setChapters([])
+    setActiveChapter(null)
+    setCurrentPage(0)
+  }, [flushProgress])
+
+  // Seamless Prev / Next Chapter resolution across both Open Chapters & Folder Siblings
+  const { prevTarget, nextTarget } = useMemo(() => {
+    if (!activeChapter) return { prevTarget: null, nextTarget: null }
+    const activeId = activeChapter.chapter.id
+    const openIdx = chapters.findIndex((c) => c.id === activeId)
+    const siblings = activeChapter.siblings || []
+    const sibIdx = siblings.findIndex((s) => s.isCurrent)
+
+    type NavTarget =
+      | { kind: 'open'; id: string; title: string }
+      | { kind: 'sibling'; path: string; title: string }
+      | null
+
+    const resolve = (delta: -1 | 1): NavTarget => {
+      const nextOpen =
+        openIdx >= 0 &&
+        openIdx + delta >= 0 &&
+        openIdx + delta < chapters.length
+          ? chapters[openIdx + delta]
+          : null
+
+      const nextSib =
+        sibIdx >= 0 &&
+        sibIdx + delta >= 0 &&
+        sibIdx + delta < siblings.length
+          ? siblings[sibIdx + delta]
+          : null
+
+      if (nextOpen && nextSib && nextOpen.path === nextSib.path) {
+        return { kind: 'open', id: nextOpen.id, title: nextOpen.title }
+      }
+      if (nextOpen) {
+        return { kind: 'open', id: nextOpen.id, title: nextOpen.title }
+      }
+      if (nextSib) {
+        return { kind: 'sibling', path: nextSib.path, title: nextSib.title }
+      }
+      return null
+    }
+
+    return {
+      prevTarget: resolve(-1),
+      nextTarget: resolve(1),
+    }
+  }, [activeChapter, chapters])
+
+  const goPrevChapter = useCallback(() => {
+    if (!prevTarget) return
+    if (prevTarget.kind === 'open') {
+      void selectChapter(prevTarget.id)
+    } else {
+      void openSibling(prevTarget.path)
+    }
+  }, [prevTarget, selectChapter, openSibling])
+
+  const goNextChapter = useCallback(() => {
+    if (!nextTarget) return
+    if (nextTarget.kind === 'open') {
+      void selectChapter(nextTarget.id)
+    } else {
+      void openSibling(nextTarget.path)
+    }
+  }, [nextTarget, selectChapter, openSibling])
+
+  // Progress tracking
+  const handlePageChange = useCallback(
+    (pageIndex: number, ratio: number) => {
+      if (!activeChapter) return
+      const clamped = Math.max(
+        0,
+        Math.min(activeChapter.pages.length - 1, pageIndex),
+      )
+      setCurrentPage(clamped)
+
+      const ch = activeChapter.chapter
+      setChapters((prev) =>
+        prev.map((item) =>
+          item.id === ch.id
+            ? { ...item, lastPage: clamped, lastScrollRatio: ratio }
+            : item,
+        ),
+      )
+
+      latestProgressRef.current = {
+        path: ch.path,
+        title: ch.title,
+        sourceType: ch.sourceType,
+        page: clamped,
+        totalPages: activeChapter.pages.length,
+        ratio,
+      }
+
+      if (progressTimerRef.current !== null) {
+        window.clearTimeout(progressTimerRef.current)
+      }
+      progressTimerRef.current = window.setTimeout(() => {
+        flushProgress()
+      }, 450)
+    },
+    [activeChapter, flushProgress],
+  )
+
+  const jumpToPage = useCallback(
+    (pageIndex: number) => {
+      if (!activeChapter || activeChapter.pages.length === 0) return
+      const clamped = Math.max(
+        0,
+        Math.min(activeChapter.pages.length - 1, pageIndex),
+      )
+      const ratio =
+        activeChapter.pages.length > 1
+          ? clamped / (activeChapter.pages.length - 1)
+          : 0
+      handlePageChange(clamped, ratio)
+      if (settings.readerMode === 'webtoon') {
+        viewportRef.current?.scrollToPage(clamped, 'smooth')
+      }
+    },
+    [activeChapter, handlePageChange, settings.readerMode],
+  )
+
+  const handleNextPage = useCallback(() => {
+    if (!activeChapter) return
+    if (settings.readerMode === 'double' && viewportRef.current) {
+      const target = viewportRef.current.stepSpread(1)
+      if (target !== currentPage) {
+        jumpToPage(target)
+        return
+      }
+      if (nextTarget) goNextChapter()
+      return
+    }
+    if (currentPage < activeChapter.pages.length - 1) {
+      jumpToPage(currentPage + 1)
+    } else if (nextTarget) {
+      goNextChapter()
+    }
+  }, [
+    activeChapter,
+    settings.readerMode,
+    currentPage,
+    jumpToPage,
+    nextTarget,
+    goNextChapter,
+  ])
+
+  const handlePrevPage = useCallback(() => {
+    if (!activeChapter) return
+    if (settings.readerMode === 'double' && viewportRef.current) {
+      const target = viewportRef.current.stepSpread(-1)
+      if (target !== currentPage) {
+        jumpToPage(target)
+        return
+      }
+      if (prevTarget) goPrevChapter()
+      return
+    }
+    if (currentPage > 0) {
+      jumpToPage(currentPage - 1)
+    } else if (prevTarget) {
+      goPrevChapter()
+    }
+  }, [
+    activeChapter,
+    settings.readerMode,
+    currentPage,
+    jumpToPage,
+    prevTarget,
+    goPrevChapter,
+  ])
+
+  // Auto-Scroll hook
+  useAutoScroll({
+    enabled: Boolean(activeChapter && settings.readerMode === 'webtoon'),
+    isPlaying: autoScrollPlaying,
+    speedPxPerSec: settings.autoScrollSpeed,
+    getContainer: () => viewportRef.current?.getScrollContainer() ?? null,
+    onStop: useCallback(() => setAutoScrollPlaying(false), []),
+    onReachEnd: useCallback(() => {
+      setAutoScrollPlaying(false)
+      if (settings.autoNextChapter && nextTarget) {
+        pushToast(
+          interpolate(t.toasts.switchedChapter, { title: nextTarget.title }),
+          'info',
+        )
+        goNextChapter()
+      } else {
+        pushToast(t.toasts.autoScrollReachedEnd, 'info')
+      }
+    }, [
+      settings.autoNextChapter,
+      nextTarget,
+      goNextChapter,
+      pushToast,
+      t.toasts.switchedChapter,
+      t.toasts.autoScrollReachedEnd,
+    ]),
+  })
+
+  // Zoom Helpers
+  const applyZoomDelta = useCallback(
+    (delta: number) => {
+      setSettings((prev) => {
+        const baseZoom = prev.fitMode === 'custom' ? prev.zoom : 100
+        const nextZoom = Math.max(25, Math.min(300, Math.round(baseZoom + delta)))
+        if (prev.fitMode === 'custom' && prev.zoom === nextZoom) return prev
+        const next: ReaderSettings = { ...prev, fitMode: 'custom', zoom: nextZoom }
+        scheduleSaveSettings(next)
+        return next
+      })
+    },
+    [scheduleSaveSettings],
+  )
+
+  const resetZoom = useCallback(() => {
+    updateSettings({ fitMode: 'width', zoom: 100 })
+  }, [updateSettings])
+
+  // Dialog Open Actions
+  const handleOpenImages = useCallback(async () => {
+    if (standaloneBrowser) {
+      browserFileInputRef.current?.click()
+      return
+    }
+    const res = await api.openImageFilesDialog().catch(() => null)
+    handleOpenResult(res)
+  }, [standaloneBrowser, handleOpenResult])
+
+  const handleOpenArchives = useCallback(async () => {
+    if (standaloneBrowser) {
+      handleOpenResult(createBrowserDemoResult())
+      return
+    }
+    const res = await api.openArchivesDialog().catch(() => null)
+    handleOpenResult(res)
+  }, [standaloneBrowser, handleOpenResult])
+
+  const handleOpenFolder = useCallback(async () => {
+    if (standaloneBrowser) {
+      handleOpenResult(createBrowserDemoResult())
+      return
+    }
+    const res = await api.openFolderDialog().catch(() => null)
+    handleOpenResult(res)
+  }, [standaloneBrowser, handleOpenResult])
+
+  const handleOpenAny = useCallback(async () => {
+    if (standaloneBrowser) {
+      browserFileInputRef.current?.click()
+      return
+    }
+    const res = await api.openAnyFilesDialog().catch(() => null)
+    handleOpenResult(res)
+  }, [standaloneBrowser, handleOpenResult])
+
+  const handleOpenHistoryEntry = useCallback(
+    async (entry: HistoryEntry) => {
+      flushProgress()
+      setIsLoadingChapter(true)
+      try {
+        const res = await api.openPaths([entry.path])
+        handleOpenResult(res)
+      } catch {
+        pushToast(t.toasts.openFailed, 'error')
+      } finally {
+        setIsLoadingChapter(false)
+      }
+    },
+    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+  )
+
+  // Bookmarks & History Actions
+  const isCurrentBookmarked = useMemo(() => {
+    if (!activeChapter) return false
+    const match = history.find((h) => h.path === activeChapter.chapter.path)
+    return Boolean(match?.bookmarked)
+  }, [activeChapter, history])
+
+  const toggleCurrentBookmark = useCallback(async () => {
+    if (!activeChapter) return
+    const ch = activeChapter.chapter
+    try {
+      const next = await api.toggleBookmark(
+        ch.path,
+        ch.title,
+        ch.sourceType,
+        currentPage,
+        activeChapter.pages.length,
+      )
+      refreshHistory()
+      pushToast(
+        next ? t.toasts.bookmarkAdded : t.toasts.bookmarkRemoved,
+        'success',
+      )
+    } catch {
+      // ignore
+    }
+  }, [
+    activeChapter,
+    currentPage,
+    refreshHistory,
+    pushToast,
+    t.toasts.bookmarkAdded,
+    t.toasts.bookmarkRemoved,
+  ])
+
+  const toggleHistoryBookmark = useCallback(
+    async (entry: HistoryEntry) => {
+      try {
+        const next = await api.toggleBookmark(
+          entry.path,
+          entry.title,
+          entry.sourceType,
+          entry.lastPage,
+          entry.totalPages,
+        )
+        refreshHistory()
+        pushToast(
+          next ? t.toasts.bookmarkAdded : t.toasts.bookmarkRemoved,
+          'success',
+        )
+      } catch {
+        // ignore
+      }
+    },
+    [refreshHistory, pushToast, t.toasts.bookmarkAdded, t.toasts.bookmarkRemoved],
+  )
+
+  const handleClearHistory = useCallback(async () => {
+    await api.clearHistory().catch(() => {})
+    setHistory([])
+    pushToast(t.toasts.historyCleared, 'info')
+  }, [pushToast, t.toasts.historyCleared])
+
+  const toggleFullscreen = useCallback(async () => {
+    const nextFs = await api.windowToggleFullscreen()
+    setIsFullscreen(nextFs)
+  }, [])
+
+  // Keyboard Shortcuts
+  useKeyboardShortcuts({
+    hasChapter: Boolean(activeChapter),
+    readerMode: settings.readerMode,
+    readingDirection: settings.readingDirection,
+    activeModal,
+    settingsOpen,
+    thumbnailsOpen,
+    isFullscreen,
+    onNextPage: handleNextPage,
+    onPrevPage: handlePrevPage,
+    onScrollStep: (deltaY) => viewportRef.current?.scrollStep(deltaY),
+    onNextChapter: goNextChapter,
+    onPrevChapter: goPrevChapter,
+    onToggleAutoScroll: () => setAutoScrollPlaying((p) => !p),
+    onZoomIn: () => applyZoomDelta(15),
+    onZoomOut: () => applyZoomDelta(-15),
+    onZoomReset: resetZoom,
+    onSetReaderMode: (mode: ReaderMode) => {
+      setAutoScrollPlaying(false)
+      updateSettings({ readerMode: mode })
+    },
+    onToggleBookmark: () => void toggleCurrentBookmark(),
+    onToggleSidebar: () =>
+      updateSettings({ sidebarOpen: !settings.sidebarOpen }),
+    onToggleThumbnails: () => setThumbnailsOpen((v) => !v),
+    onToggleSettings: () => setSettingsOpen((v) => !v),
+    onToggleFullscreen: () => void toggleFullscreen(),
+    onOpenShortcuts: () => setActiveModal('shortcuts'),
+    onOpenFiles: () => void handleOpenAny(),
+    onOpenFolder: () => void handleOpenFolder(),
+    onEscape: () => {
+      if (activeModal !== 'none') {
+        setActiveModal('none')
+      } else if (settingsOpen) {
+        setSettingsOpen(false)
+      } else if (thumbnailsOpen) {
+        setThumbnailsOpen(false)
+      } else if (isFullscreen) {
+        void toggleFullscreen()
+      }
+    },
+  })
+
+  const activePageLabel = activeChapter
+    ? `${currentPage + 1} / ${activeChapter.pages.length}`
+    : undefined
+
+  return (
+    <div className="wails-drop-zone relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]">
+      {/* Browser Standalone Hidden Image File Picker */}
+      {standaloneBrowser && (
+        <input
+          ref={browserFileInputRef}
+          type="file"
+          multiple
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const files = e.target.files ? Array.from(e.target.files) : []
+            if (files.length > 0) {
+              handleOpenResult(createBrowserImageFilesResult(files))
+            }
+            e.target.value = ''
+          }}
+        />
+      )}
+
+      {/* Custom Frameless Title Bar */}
+      <TitleBar
+        t={t}
+        language={settings.language}
+        theme={settings.theme}
+        isMaximized={isMaximized}
+        isFullscreen={isFullscreen}
+        zenVisible={zenVisible}
+        sidebarOpen={settings.sidebarOpen && !isFullscreen}
+        activeChapterTitle={activeChapter?.chapter.title}
+        pageLabel={activePageLabel}
+        onToggleSidebar={() => {
+          if (isFullscreen) void toggleFullscreen()
+          updateSettings({ sidebarOpen: !settings.sidebarOpen })
+        }}
+        onOpenImages={() => void handleOpenImages()}
+        onOpenArchives={() => void handleOpenArchives()}
+        onOpenFolder={() => void handleOpenFolder()}
+        onOpenAny={() => void handleOpenAny()}
+        onToggleTheme={() =>
+          updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+        }
+        onToggleLanguage={() =>
+          updateSettings({ language: settings.language === 'en' ? 'fa' : 'en' })
+        }
+        onToggleSettings={() => setSettingsOpen((v) => !v)}
+        onToggleFullscreen={() => void toggleFullscreen()}
+        onOpenShortcuts={() => setActiveModal('shortcuts')}
+        onOpenAbout={() => setActiveModal('about')}
+        onMinimize={() => api.windowMinimise()}
+        onToggleMaximize={() => {
+          api.windowToggleMaximise()
+          window.setTimeout(() => {
+            void api.windowIsMaximised().then(setIsMaximized).catch(() => {})
+          }, 80)
+        }}
+        onClose={() => {
+          flushProgress()
+          api.windowClose()
+        }}
+      />
+
+      {/* Main Workspace */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <SidebarDrawer
+          t={t}
+          language={settings.language}
+          isOpen={settings.sidebarOpen && !isFullscreen}
+          activeTab={sidebarTab}
+          onTabChange={setSidebarTab}
+          chapters={chapters}
+          activeChapter={activeChapter}
+          history={history}
+          autoDiscoverSiblings={settings.autoDiscoverSiblings}
+          onSelectChapter={(id) => void selectChapter(id)}
+          onCloseChapter={(id) => void closeChapter(id)}
+          onCloseOtherChapters={(id) => void closeOtherChapters(id)}
+          onCloseAllChapters={() => void closeAllChapters()}
+          onOpenSibling={(path) => void openSibling(path)}
+          onPrevChapter={goPrevChapter}
+          onNextChapter={goNextChapter}
+          canPrevChapter={Boolean(prevTarget)}
+          canNextChapter={Boolean(nextTarget)}
+          onOpenHistoryEntry={(entry) => void handleOpenHistoryEntry(entry)}
+          onToggleHistoryBookmark={(entry) => void toggleHistoryBookmark(entry)}
+          onClearHistory={() => void handleClearHistory()}
+        />
+
+        {activeChapter ? (
+          <ReaderViewport
+            ref={viewportRef}
+            t={t}
+            chapterContent={activeChapter}
+            settings={settings}
+            currentPage={currentPage}
+            coverOffset={coverOffset}
+            isLoadingChapter={isLoadingChapter}
+            canPrevChapter={Boolean(prevTarget)}
+            canNextChapter={Boolean(nextTarget)}
+            onPageChange={handlePageChange}
+            onZoomDelta={applyZoomDelta}
+            onPrevChapter={goPrevChapter}
+            onNextChapter={goNextChapter}
+            onMiddleClickArea={() => {
+              if (isFullscreen) {
+                setZenVisible((v) => !v)
+              }
+            }}
+          />
+        ) : (
+          <WelcomeScreen
+            t={t}
+            history={history}
+            isStandaloneBrowser={standaloneBrowser}
+            onOpenImages={() => void handleOpenImages()}
+            onOpenArchives={() => void handleOpenArchives()}
+            onOpenFolder={() => void handleOpenFolder()}
+            onOpenDemo={() => handleOpenResult(createBrowserDemoResult())}
+            onOpenHistoryEntry={(entry) => void handleOpenHistoryEntry(entry)}
+            onOpenHistoryTab={() => {
+              setSidebarTab('history')
+              updateSettings({ sidebarOpen: true })
+            }}
+            onOpenShortcuts={() => setActiveModal('shortcuts')}
+          />
+        )}
+      </div>
+
+      {/* Floating Reader HUD & Thumbnail Filmstrip */}
+      {activeChapter && activeChapter.pages.length > 0 && (
+        <>
+          <ThumbnailDrawer
+            t={t}
+            isOpen={thumbnailsOpen}
+            pages={activeChapter.pages}
+            currentPage={currentPage}
+            onSelectPage={(idx) => {
+              jumpToPage(idx)
+              setThumbnailsOpen(false)
+            }}
+            onClose={() => setThumbnailsOpen(false)}
+          />
+
+          <FloatingHud
+            t={t}
+            language={settings.language}
+            isFullscreen={isFullscreen}
+            zenVisible={zenVisible}
+            currentPage={currentPage}
+            totalPages={activeChapter.pages.length}
+            isBookmarked={isCurrentBookmarked}
+            readerMode={settings.readerMode}
+            fitMode={settings.fitMode}
+            zoom={settings.zoom}
+            autoScrollPlaying={autoScrollPlaying}
+            autoScrollSpeed={settings.autoScrollSpeed}
+            thumbnailsOpen={thumbnailsOpen}
+            canPrevChapter={Boolean(prevTarget)}
+            canNextChapter={Boolean(nextTarget)}
+            onSelectPage={jumpToPage}
+            onPrevPage={handlePrevPage}
+            onNextPage={handleNextPage}
+            onPrevChapter={goPrevChapter}
+            onNextChapter={goNextChapter}
+            onToggleBookmark={() => void toggleCurrentBookmark()}
+            onZoomIn={() => applyZoomDelta(15)}
+            onZoomOut={() => applyZoomDelta(-15)}
+            onZoomReset={resetZoom}
+            onToggleAutoScroll={() => setAutoScrollPlaying((p) => !p)}
+            onChangeAutoScrollSpeed={(speed) =>
+              updateSettings({ autoScrollSpeed: speed })
+            }
+            onToggleThumbnails={() => setThumbnailsOpen((v) => !v)}
+          />
+        </>
+      )}
+
+      {/* Zen Mode Entry Banner */}
+      {isFullscreen && zenBannerVisible && (
+        <div className="pointer-events-none fixed top-14 left-1/2 z-40 -translate-x-1/2">
+          <div className="glass-panel rounded-full border border-[var(--border-strong)] px-4 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+            {t.hud.zenHint}
+          </div>
+        </div>
+      )}
+
+      {/* Settings Drawer */}
+      <SettingsDrawer
+        t={t}
+        isOpen={settingsOpen}
+        settings={settings}
+        coverOffset={coverOffset}
+        onToggleCoverOffset={() => setCoverOffset((v) => !v)}
+        onUpdateSettings={updateSettings}
+        onUpdateFilters={updateFilters}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      {/* Modals */}
+      <AboutModal
+        t={t}
+        language={settings.language}
+        isOpen={activeModal === 'about'}
+        appInfo={appInfo}
+        onOpenExternal={(url) => api.openExternalURL(url)}
+        onOpenDataFolder={() => void api.openDataFolder()}
+        onCopySuccess={(msg) => pushToast(msg, 'success')}
+        onClose={() => setActiveModal('none')}
+      />
+
+      <ShortcutsModal
+        t={t}
+        isOpen={activeModal === 'shortcuts'}
+        onClose={() => setActiveModal('none')}
+      />
+
+      {/* Drag & Drop Overlay & Toasts */}
+      <DragDropOverlay visible={isDraggingFiles} t={t} />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  )
+}
+
+export default App

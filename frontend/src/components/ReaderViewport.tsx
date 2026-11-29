@@ -1,0 +1,1017 @@
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  ImageOff,
+  Loader2,
+  RotateCcw,
+} from 'lucide-react'
+import { interpolate, TranslationStrings } from '../i18n'
+import {
+  ChapterContent,
+  ImageFilters,
+  PageInfo,
+  ReaderSettings,
+} from '../types/reader'
+
+export interface ReaderViewportHandle {
+  scrollToPage: (pageIndex: number, behavior?: ScrollBehavior) => void
+  scrollStep: (deltaY: number) => void
+  getScrollContainer: () => HTMLDivElement | null
+  stepSpread: (delta: -1 | 1) => number
+}
+
+interface ReaderViewportProps {
+  t: TranslationStrings
+  chapterContent: ChapterContent
+  settings: ReaderSettings
+  currentPage: number
+  coverOffset: boolean
+  isLoadingChapter: boolean
+  canPrevChapter: boolean
+  canNextChapter: boolean
+  onPageChange: (pageIndex: number, scrollRatio: number) => void
+  onZoomDelta: (deltaPercent: number) => void
+  onPrevChapter: () => void
+  onNextChapter: () => void
+  onMiddleClickArea: () => void
+}
+
+interface PageImageProps {
+  page: PageInfo
+  filterStyle: string
+  warmth: number
+  className?: string
+  style?: React.CSSProperties
+  showPageBadge: boolean
+  retryLabel: string
+  failedLabel: string
+  onDimensions?: (index: number, w: number, h: number) => void
+  eager?: boolean
+}
+
+const PageImage: React.FC<PageImageProps> = React.memo(
+  ({
+    page,
+    filterStyle,
+    warmth,
+    className = '',
+    style,
+    showPageBadge,
+    retryLabel,
+    failedLabel,
+    onDimensions,
+    eager = false,
+  }) => {
+    const [retryCount, setRetryCount] = useState(0)
+    const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+
+    useEffect(() => {
+      setStatus('loading')
+      setRetryCount(0)
+    }, [page.url])
+
+    const imgSrc = useMemo(() => {
+      if (retryCount === 0) return page.url
+      const sep = page.url.includes('?') ? '&' : '?'
+      return `${page.url}${sep}retry=${retryCount}`
+    }, [page.url, retryCount])
+
+    return (
+      <div className="relative flex items-center justify-center">
+        {status === 'loading' && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-subtle)]">
+            <Loader2 className="h-5 w-5 animate-spin text-[var(--text-muted)] opacity-60" />
+          </div>
+        )}
+
+        {status === 'error' ? (
+          <div className="flex min-h-[280px] w-full flex-col items-center justify-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-6 text-center">
+            <ImageOff className="h-7 w-7 text-[var(--text-muted)]" />
+            <p className="text-xs text-[var(--text-muted)]">{failedLabel}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setStatus('loading')
+                setRetryCount((c) => c + 1)
+              }}
+              className="ui-transition inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated-solid)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{retryLabel}</span>
+            </button>
+          </div>
+        ) : (
+          <img
+            src={imgSrc}
+            alt={page.name || `Page ${page.index + 1}`}
+            decoding="async"
+            loading={eager ? 'eager' : 'lazy'}
+            draggable={false}
+            onLoad={(e) => {
+              setStatus('loaded')
+              const img = e.currentTarget
+              if (onDimensions && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                onDimensions(page.index, img.naturalWidth, img.naturalHeight)
+              }
+            }}
+            onError={() => setStatus('error')}
+            className={`block select-none ${className}`}
+            style={{
+              ...style,
+              filter: filterStyle || undefined,
+            }}
+          />
+        )}
+
+        {warmth > 0 && status === 'loaded' && (
+          <div
+            className="pointer-events-none absolute inset-0 mix-blend-multiply"
+            style={{
+              backgroundColor: `rgba(255, 198, 112, ${Math.min(0.42, warmth * 0.0045)})`,
+            }}
+          />
+        )}
+
+        {showPageBadge && status === 'loaded' && (
+          <span
+            dir="ltr"
+            className="tabular-mono pointer-events-none absolute bottom-2.5 end-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs"
+          >
+            {page.index + 1}
+          </span>
+        )}
+      </div>
+    )
+  },
+)
+
+function buildCssFilter(filters: ImageFilters): string {
+  const parts: string[] = []
+  if (filters.brightness !== 100) parts.push(`brightness(${filters.brightness}%)`)
+  if (filters.contrast !== 100) parts.push(`contrast(${filters.contrast}%)`)
+  if (filters.warmth > 0) parts.push(`sepia(${Math.round(filters.warmth * 0.5)}%)`)
+  if (filters.grayscale) parts.push('grayscale(100%)')
+  if (filters.invert) parts.push('invert(100%)')
+  return parts.join(' ')
+}
+
+function buildDoubleSpreads(
+  pages: PageInfo[],
+  dimsMap: Record<number, { width: number; height: number }>,
+  coverOffset: boolean,
+): number[][] {
+  const spreads: number[][] = []
+  let i = 0
+
+  const isWide = (p: PageInfo) => {
+    const dims = dimsMap[p.index]
+    const w = dims?.width || p.width
+    const h = dims?.height || p.height
+    return w > 0 && h > 0 && w > h * 1.15
+  }
+
+  if (coverOffset && pages.length > 0) {
+    spreads.push([0])
+    i = 1
+  }
+
+  while (i < pages.length) {
+    const first = pages[i]
+    if (isWide(first) || i + 1 >= pages.length) {
+      spreads.push([i])
+      i += 1
+      continue
+    }
+    const second = pages[i + 1]
+    if (isWide(second)) {
+      spreads.push([i])
+      i += 1
+      continue
+    }
+    spreads.push([i, i + 1])
+    i += 2
+  }
+
+  return spreads
+}
+
+interface ScrollAnchor {
+  atTop: boolean
+  atBottom: boolean
+  pageIndex: number
+  withinPageRatio: number
+  centerXRatio: number
+}
+
+const DEFAULT_SCROLL_ANCHOR: ScrollAnchor = {
+  atTop: true,
+  atBottom: false,
+  pageIndex: 0,
+  withinPageRatio: 0,
+  centerXRatio: 0.5,
+}
+
+/** Find the page index containing `focalY`, or the closest page edge when in a gap. */
+function findPageIndexAtY(
+  pageEls: Map<number, HTMLDivElement>,
+  pageCount: number,
+  focalY: number,
+): number {
+  let bestIdx = 0
+  let bestDist = Infinity
+
+  for (let i = 0; i < pageCount; i++) {
+    const el = pageEls.get(i)
+    if (!el) continue
+    const top = el.offsetTop
+    const bottom = top + el.offsetHeight
+    if (focalY >= top && focalY <= bottom) {
+      return i
+    }
+    const dist = Math.min(Math.abs(focalY - top), Math.abs(focalY - bottom))
+    if (dist < bestDist) {
+      bestDist = dist
+      bestIdx = i
+    }
+  }
+
+  return bestIdx
+}
+
+/** Capture the viewport's vertical page-relative focal point and horizontal center ratio. */
+function computeScrollAnchor(
+  container: HTMLDivElement,
+  pageEls: Map<number, HTMLDivElement>,
+  pageCount: number,
+  isRTL: boolean,
+  scrollTopOverride?: number,
+): ScrollAnchor {
+  const scrollTop = scrollTopOverride ?? container.scrollTop
+  const clientHeight = container.clientHeight
+  const scrollHeight = container.scrollHeight
+  const maxScrollY = Math.max(0, scrollHeight - clientHeight)
+  const atTop = scrollTop <= 2
+  const atBottom = scrollHeight > clientHeight + 4 && maxScrollY - scrollTop <= 2
+
+  const focalY = scrollTop + clientHeight * 0.5
+  const pageIndex = findPageIndexAtY(pageEls, pageCount, focalY)
+  const pageEl = pageEls.get(pageIndex)
+  const withinPageRatio = pageEl
+    ? Math.max(
+        0,
+        Math.min(1, (focalY - pageEl.offsetTop) / Math.max(1, pageEl.offsetHeight)),
+      )
+    : 0
+
+  const maxScrollX = Math.max(0, container.scrollWidth - container.clientWidth)
+  // Chromium reports negative scrollLeft values from the right edge in RTL containers.
+  const normalizedScrollLeft =
+    isRTL && maxScrollX > 0 && container.scrollLeft <= 0
+      ? maxScrollX + container.scrollLeft
+      : container.scrollLeft
+  const centerXRatio = Math.max(
+    0,
+    Math.min(
+      1,
+      (normalizedScrollLeft + container.clientWidth * 0.5) /
+        Math.max(1, container.scrollWidth),
+    ),
+  )
+
+  return {
+    atTop,
+    atBottom,
+    pageIndex,
+    withinPageRatio,
+    centerXRatio,
+  }
+}
+
+export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportProps>(
+  (
+    {
+      t,
+      chapterContent,
+      settings,
+      currentPage,
+      coverOffset,
+      isLoadingChapter,
+      canPrevChapter,
+      canNextChapter,
+      onPageChange,
+      onZoomDelta,
+      onPrevChapter,
+      onNextChapter,
+      onMiddleClickArea,
+    },
+    ref,
+  ) => {
+    const isRTL = settings.language === 'fa'
+    const pages = chapterContent.pages
+    const containerRef = useRef<HTMLDivElement>(null)
+    const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map())
+    const programmaticUntilRef = useRef<number>(0)
+    const isRestoringZoomRef = useRef<boolean>(false)
+    const scrollAnchorRef = useRef<ScrollAnchor>({ ...DEFAULT_SCROLL_ANCHOR })
+    const scrollRafRef = useRef<number | null>(null)
+    const restoreRafRef = useRef<number | null>(null)
+    const restoredKeyRef = useRef<string>('')
+    const lastRestoredChapterRef = useRef<string>('')
+    const prevLayoutContextRef = useRef<{
+      chId: string
+      readerMode: ReaderSettings['readerMode']
+      layoutKey: string
+    } | null>(null)
+    const currentPageRef = useRef<number>(currentPage)
+    currentPageRef.current = currentPage
+
+    const [naturalDims, setNaturalDims] = useState<
+      Record<number, { width: number; height: number }>
+    >({})
+    const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
+      w: 1000,
+      h: 720,
+    })
+    const [hoverZone, setHoverZone] = useState<'left' | 'right' | null>(null)
+
+    const filterStyle = useMemo(() => buildCssFilter(settings.filters), [settings.filters])
+
+    const spreads = useMemo(
+      () => buildDoubleSpreads(pages, naturalDims, coverOffset),
+      [pages, naturalDims, coverOffset],
+    )
+
+    const currentSpreadIdx = useMemo(() => {
+      const idx = spreads.findIndex((pair) => pair.includes(currentPage))
+      return idx >= 0 ? idx : 0
+    }, [spreads, currentPage])
+
+    const activeSpread = spreads[currentSpreadIdx] ?? [0]
+
+    // Measure viewport size for accurate custom zoom & fit sizing
+    useEffect(() => {
+      const el = containerRef.current
+      if (!el) return
+      const updateSize = () => {
+        setViewportSize((prev) =>
+          prev.w === el.clientWidth && prev.h === el.clientHeight
+            ? prev
+            : { w: el.clientWidth, h: el.clientHeight },
+        )
+      }
+      updateSize()
+      const ro = new ResizeObserver(updateSize)
+      ro.observe(el)
+      return () => ro.disconnect()
+    }, [settings.readerMode, isLoadingChapter, pages.length])
+
+    // Ctrl + Mouse Wheel smooth zoom
+    useEffect(() => {
+      const el = containerRef.current
+      if (!el) return
+      const handleWheel = (e: WheelEvent) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          const step = e.deltaY < 0 ? 10 : -10
+          onZoomDelta(step)
+        }
+      }
+      el.addEventListener('wheel', handleWheel, { passive: false })
+      return () => el.removeEventListener('wheel', handleWheel)
+    }, [onZoomDelta, settings.readerMode, isLoadingChapter, pages.length])
+
+    const handleDimensions = useCallback((index: number, w: number, h: number) => {
+      setNaturalDims((prev) => {
+        const existing = prev[index]
+        if (existing && existing.width === w && existing.height === h) return prev
+        return { ...prev, [index]: { width: w, height: h } }
+      })
+    }, [])
+
+    // Compute webtoon column width cleanly
+    const webtoonColumnWidth = useMemo(() => {
+      const avail = Math.max(320, viewportSize.w - 32)
+      const cap =
+        settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
+          ? Math.min(avail, settings.maxContentWidth)
+          : avail
+
+      if (settings.fitMode === 'width') return cap
+      if (settings.fitMode === 'custom') return Math.round(cap * (settings.zoom / 100))
+      return cap
+    }, [viewportSize.w, settings.maxContentWidth, settings.fitMode, settings.zoom])
+
+    const scrollToPage = useCallback(
+      (pageIndex: number, behavior: ScrollBehavior = 'auto') => {
+        const container = containerRef.current
+        if (!container) return
+        if (settings.readerMode !== 'webtoon') {
+          container.scrollTop = 0
+          scrollAnchorRef.current = { ...DEFAULT_SCROLL_ANCHOR }
+          return
+        }
+        const target = pageElsRef.current.get(pageIndex)
+        if (!target) return
+        const maxScrollY = Math.max(0, container.scrollHeight - container.clientHeight)
+        const targetTop = Math.max(0, Math.min(maxScrollY, target.offsetTop - 8))
+        programmaticUntilRef.current =
+          performance.now() + (behavior === 'smooth' ? 420 : 120)
+        container.scrollTo({ top: targetTop, behavior })
+        scrollAnchorRef.current = computeScrollAnchor(
+          container,
+          pageElsRef.current,
+          pages.length,
+          isRTL,
+          targetTop,
+        )
+      },
+      [settings.readerMode, pages.length, isRTL],
+    )
+
+    const scrollStep = useCallback((deltaY: number) => {
+      const container = containerRef.current
+      if (!container) return
+      container.scrollBy({ top: deltaY, behavior: 'smooth' })
+    }, [])
+
+    const stepSpread = useCallback(
+      (delta: -1 | 1): number => {
+        if (settings.readerMode === 'double') {
+          const nextSpreadIdx = Math.max(
+            0,
+            Math.min(spreads.length - 1, currentSpreadIdx + delta),
+          )
+          const pair = spreads[nextSpreadIdx]
+          return pair ? pair[0] : currentPage
+        }
+        return Math.max(0, Math.min(pages.length - 1, currentPage + delta))
+      },
+      [settings.readerMode, spreads, currentSpreadIdx, currentPage, pages.length],
+    )
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        scrollToPage,
+        scrollStep,
+        getScrollContainer: () => containerRef.current,
+        stepSpread,
+      }),
+      [scrollToPage, scrollStep, stepSpread],
+    )
+
+    // Cancel pending animation frames on unmount
+    useEffect(() => {
+      return () => {
+        if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current)
+        if (restoreRafRef.current !== null) cancelAnimationFrame(restoreRafRef.current)
+      }
+    }, [])
+
+    // Reset dims map when chapter changes
+    useEffect(() => {
+      setNaturalDims({})
+    }, [chapterContent.chapter.id])
+
+    // Restore webtoon scroll/page position once per (chapterId, readerMode)
+    useEffect(() => {
+      if (isLoadingChapter || pages.length === 0) return
+      const container = containerRef.current
+      if (!container) return
+
+      const chId = chapterContent.chapter.id
+      const restoreKey = `${chId}|${settings.readerMode}`
+      if (restoredKeyRef.current === restoreKey) return
+
+      if (restoreRafRef.current !== null) {
+        cancelAnimationFrame(restoreRafRef.current)
+        restoreRafRef.current = null
+      }
+
+      const isNewChapter = lastRestoredChapterRef.current !== chId
+      lastRestoredChapterRef.current = chId
+      restoredKeyRef.current = restoreKey
+
+      if (settings.readerMode === 'webtoon') {
+        const targetPage = isNewChapter
+          ? Math.max(0, Math.min(pages.length - 1, chapterContent.chapter.lastPage || 0))
+          : currentPageRef.current
+        const targetRatio = isNewChapter ? chapterContent.chapter.lastScrollRatio : 0
+
+        restoreRafRef.current = requestAnimationFrame(() => {
+          restoreRafRef.current = null
+          if (targetPage > 0) {
+            scrollToPage(targetPage, 'auto')
+          } else if (isNewChapter && targetRatio > 0.02) {
+            const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight)
+            const targetTop = Math.round(maxScroll * targetRatio)
+            programmaticUntilRef.current = performance.now() + 120
+            container.scrollTop = targetTop
+            scrollAnchorRef.current = computeScrollAnchor(
+              container,
+              pageElsRef.current,
+              pages.length,
+              isRTL,
+              targetTop,
+            )
+          } else {
+            programmaticUntilRef.current = performance.now() + 120
+            container.scrollTop = 0
+            scrollAnchorRef.current = { ...DEFAULT_SCROLL_ANCHOR }
+          }
+        })
+      } else {
+        container.scrollTop = 0
+        scrollAnchorRef.current = { ...DEFAULT_SCROLL_ANCHOR }
+      }
+    }, [
+      chapterContent.chapter.id,
+      chapterContent.chapter.lastPage,
+      chapterContent.chapter.lastScrollRatio,
+      pages.length,
+      settings.readerMode,
+      isLoadingChapter,
+      isRTL,
+      scrollToPage,
+    ])
+
+    // Preserve vertical page-relative reading position & horizontal center on zoom/layout changes
+    const layoutKey = `${webtoonColumnWidth}|${settings.fitMode}|${settings.zoom}|${settings.pageGap}|${settings.maxContentWidth}|${viewportSize.w}`
+
+    useLayoutEffect(() => {
+      const chId = chapterContent.chapter.id
+      if (settings.readerMode !== 'webtoon' || isLoadingChapter || pages.length === 0) {
+        prevLayoutContextRef.current = null
+        return
+      }
+
+      const container = containerRef.current
+      if (!container) {
+        prevLayoutContextRef.current = null
+        return
+      }
+
+      const prev = prevLayoutContextRef.current
+      if (!prev || prev.chId !== chId || prev.readerMode !== settings.readerMode) {
+        prevLayoutContextRef.current = {
+          chId,
+          readerMode: settings.readerMode,
+          layoutKey,
+        }
+        return
+      }
+
+      if (prev.layoutKey === layoutKey) return
+
+      prevLayoutContextRef.current = {
+        chId,
+        readerMode: settings.readerMode,
+        layoutKey,
+      }
+
+      const anchor = scrollAnchorRef.current
+      isRestoringZoomRef.current = true
+      programmaticUntilRef.current = performance.now() + 180
+
+      try {
+        const maxScrollY = Math.max(0, container.scrollHeight - container.clientHeight)
+        if (anchor.atTop) {
+          container.scrollTop = 0
+        } else if (anchor.atBottom) {
+          container.scrollTop = maxScrollY
+        } else {
+          const targetEl = pageElsRef.current.get(anchor.pageIndex)
+          if (targetEl) {
+            const newFocalY =
+              targetEl.offsetTop + anchor.withinPageRatio * targetEl.offsetHeight
+            const nextScrollTop = newFocalY - container.clientHeight * 0.5
+            container.scrollTop = Math.max(0, Math.min(maxScrollY, nextScrollTop))
+          }
+        }
+
+        if (container.scrollWidth > container.clientWidth) {
+          const maxScrollX = container.scrollWidth - container.clientWidth
+          const targetLeft = Math.max(
+            0,
+            Math.min(
+              maxScrollX,
+              anchor.centerXRatio * container.scrollWidth - container.clientWidth * 0.5,
+            ),
+          )
+          container.scrollLeft = isRTL ? targetLeft - maxScrollX : targetLeft
+        }
+      } finally {
+        isRestoringZoomRef.current = false
+      }
+    }, [
+      chapterContent.chapter.id,
+      settings.readerMode,
+      isLoadingChapter,
+      pages.length,
+      layoutKey,
+      isRTL,
+    ])
+
+    // Webtoon synchronous scroll anchor capture + rAF progress tracker
+    const handleScroll = useCallback(() => {
+      if (settings.readerMode !== 'webtoon') return
+      if (isRestoringZoomRef.current || performance.now() < programmaticUntilRef.current) {
+        return
+      }
+      const container = containerRef.current
+      if (!container || pages.length === 0) return
+
+      scrollAnchorRef.current = computeScrollAnchor(
+        container,
+        pageElsRef.current,
+        pages.length,
+        isRTL,
+      )
+
+      if (scrollRafRef.current !== null) return
+
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null
+        if (isRestoringZoomRef.current || performance.now() < programmaticUntilRef.current) {
+          return
+        }
+        const el = containerRef.current
+        if (!el || pages.length === 0) return
+
+        const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight)
+        const scrollRatio = Math.min(1, Math.max(0, el.scrollTop / maxScroll))
+        const focalY = el.scrollTop + el.clientHeight * 0.34
+        const bestIdx = findPageIndexAtY(pageElsRef.current, pages.length, focalY)
+
+        onPageChange(bestIdx, scrollRatio)
+      })
+    }, [settings.readerMode, pages.length, isRTL, onPageChange])
+
+    // Compute single/double page sizing styles
+    const pagedImageStyle = useMemo<React.CSSProperties>(() => {
+      const zoomFactor = settings.zoom / 100
+      if (settings.fitMode === 'height') {
+        return {
+          maxHeight: 'calc(100vh - 116px)',
+          maxWidth: '100%',
+          width: 'auto',
+          height: 'auto',
+          objectFit: 'contain',
+        }
+      }
+      if (settings.fitMode === 'width') {
+        const cap =
+          settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
+            ? `${settings.maxContentWidth}px`
+            : '100%'
+        return {
+          width: '100%',
+          maxWidth: cap,
+          height: 'auto',
+        }
+      }
+      if (settings.fitMode === 'original') {
+        return {
+          width: 'auto',
+          height: 'auto',
+          maxWidth: 'none',
+          maxHeight: 'none',
+        }
+      }
+      // Custom zoom
+      const baseH = Math.max(360, viewportSize.h - 116)
+      return {
+        height: `${Math.round(baseH * zoomFactor)}px`,
+        width: 'auto',
+        maxWidth: 'none',
+      }
+    }, [settings.fitMode, settings.zoom, settings.maxContentWidth, viewportSize.h])
+
+    const doubleTwoPageStyle = useMemo<React.CSSProperties>(() => {
+      const zoomFactor = settings.zoom / 100
+      if (settings.fitMode === 'height') {
+        return {
+          maxHeight: 'calc(100vh - 116px)',
+          maxWidth: `${Math.max(200, Math.floor((viewportSize.w - 48) / 2))}px`,
+          width: 'auto',
+          height: 'auto',
+          objectFit: 'contain',
+        }
+      }
+      if (settings.fitMode === 'width') {
+        const capTotal =
+          settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
+            ? Math.min(viewportSize.w - 40, Math.round(settings.maxContentWidth * 1.45))
+            : viewportSize.w - 40
+        const perPageMaxW = Math.max(180, Math.floor((capTotal - 12) / 2))
+        return {
+          width: '100%',
+          maxWidth: `${perPageMaxW}px`,
+          height: 'auto',
+        }
+      }
+      if (settings.fitMode === 'original') {
+        return {
+          width: 'auto',
+          height: 'auto',
+          maxWidth: 'none',
+          maxHeight: 'none',
+        }
+      }
+      const baseH = Math.max(360, viewportSize.h - 116)
+      return {
+        height: `${Math.round(baseH * zoomFactor)}px`,
+        width: 'auto',
+        maxWidth: 'none',
+      }
+    }, [
+      settings.fitMode,
+      settings.zoom,
+      settings.maxContentWidth,
+      viewportSize.w,
+      viewportSize.h,
+    ])
+
+    // Click navigation handler for single / double modes
+    const handlePagedSideAction = (side: 'left' | 'right') => {
+      const goNext =
+        settings.readingDirection === 'rtl' ? side === 'left' : side === 'right'
+      const targetIdx = stepSpread(goNext ? 1 : -1)
+      if (targetIdx !== currentPage) {
+        onPageChange(
+          targetIdx,
+          pages.length > 1 ? targetIdx / (pages.length - 1) : 0,
+        )
+      } else if (goNext && canNextChapter) {
+        onNextChapter()
+      } else if (!goNext && canPrevChapter) {
+        onPrevChapter()
+      }
+    }
+
+    if (isLoadingChapter) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+          <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
+          <p className="text-sm font-medium">{t.reader.loadingChapter}</p>
+        </div>
+      )
+    }
+
+    if (pages.length === 0) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
+          <ImageOff className="h-9 w-9 text-[var(--text-muted)]" />
+          <p className="text-sm text-[var(--text-secondary)]">
+            {t.reader.noPagesInChapter}
+          </p>
+        </div>
+      )
+    }
+
+    if (settings.readerMode === 'webtoon') {
+      return (
+        <div
+          ref={containerRef}
+          onScroll={handleScroll}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('button, a, input')) return
+            onMiddleClickArea()
+          }}
+          className="relative flex-1 overflow-auto bg-[var(--bg-canvas)] px-3 pt-4 pb-28"
+        >
+          <div
+            className="mx-auto flex flex-col items-center"
+            style={{
+              gap: `${settings.pageGap}px`,
+              width:
+                settings.fitMode === 'original'
+                  ? 'max-content'
+                  : `${webtoonColumnWidth}px`,
+              minWidth: settings.fitMode === 'original' ? '100%' : undefined,
+            }}
+          >
+            {pages.map((page, idx) => {
+              const dims = naturalDims[page.index]
+              const w = dims?.width || page.width
+              const h = dims?.height || page.height
+              const aspectRatio = w > 0 && h > 0 ? `${w} / ${h}` : '5 / 7'
+              const isNearCurrent = Math.abs(idx - currentPage) <= 6
+
+              const imgStyle: React.CSSProperties =
+                settings.fitMode === 'height'
+                  ? {
+                      maxHeight: '88vh',
+                      width: 'auto',
+                      maxWidth: '100%',
+                    }
+                  : settings.fitMode === 'original'
+                  ? {
+                      width: w > 0 ? `${w}px` : 'auto',
+                      height: 'auto',
+                      maxWidth: 'none',
+                    }
+                  : {
+                      width: '100%',
+                      height: 'auto',
+                    }
+
+              let containIntrinsicSize = 'auto 980px'
+              if (w > 0 && h > 0) {
+                if (settings.fitMode === 'width' || settings.fitMode === 'custom') {
+                  const estH = Math.max(120, Math.round((webtoonColumnWidth * h) / w))
+                  containIntrinsicSize = `${webtoonColumnWidth}px ${estH}px`
+                } else if (settings.fitMode === 'original') {
+                  containIntrinsicSize = `${w}px ${h}px`
+                }
+              }
+
+              return (
+                <div
+                  key={`${chapterContent.chapter.id}-${page.index}`}
+                  ref={(el) => {
+                    if (el) pageElsRef.current.set(page.index, el)
+                    else pageElsRef.current.delete(page.index)
+                  }}
+                  className="webtoon-page-frame relative w-full overflow-hidden bg-[var(--bg-subtle)]"
+                  style={{
+                    aspectRatio: settings.fitMode === 'height' ? undefined : aspectRatio,
+                    containIntrinsicSize,
+                  }}
+                >
+                  <PageImage
+                    page={page}
+                    filterStyle={filterStyle}
+                    warmth={settings.filters.warmth}
+                    showPageBadge={settings.showPageNumbers}
+                    failedLabel={t.reader.failedImage}
+                    retryLabel={t.reader.retry}
+                    onDimensions={handleDimensions}
+                    eager={isNearCurrent}
+                    style={imgStyle}
+                  />
+                </div>
+              )
+            })}
+
+            {/* End of Chapter Landing Footer */}
+            <div className="mt-8 flex w-full max-w-lg flex-col items-center gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-7 text-center shadow-sm">
+              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                {t.reader.endOfChapter}
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                {interpolate(t.reader.endOfChapterHint, {
+                  title: chapterContent.chapter.title,
+                })}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2.5">
+                {canPrevChapter && (
+                  <button
+                    type="button"
+                    onClick={onPrevChapter}
+                    className="ui-transition inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    {isRTL ? (
+                      <ChevronRight className="h-4 w-4" />
+                    ) : (
+                      <ChevronLeft className="h-4 w-4" />
+                    )}
+                    <span>{t.reader.prevChapterBtn}</span>
+                  </button>
+                )}
+                {canNextChapter && (
+                  <button
+                    type="button"
+                    onClick={onNextChapter}
+                    className="ui-transition inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-5 py-2 text-xs font-semibold text-white shadow-md hover:bg-[var(--accent-primary-hover)]"
+                  >
+                    <span>{t.reader.nextChapterBtn}</span>
+                    {isRTL ? (
+                      <ChevronLeft className="h-4 w-4" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    // Single Page or Double Spread Mode
+    const isDouble = settings.readerMode === 'double'
+    const spreadPages = isDouble
+      ? activeSpread.map((idx) => pages[idx]).filter(Boolean)
+      : [pages[Math.max(0, Math.min(pages.length - 1, currentPage))]].filter(Boolean)
+
+    const handlePagedMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+      const el = containerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const relX = e.clientX - rect.left
+      if (relX > el.clientWidth - 16) {
+        setHoverZone(null)
+        return
+      }
+      if (relX < rect.width * 0.28) setHoverZone('left')
+      else if (relX > rect.width * 0.72) setHoverZone('right')
+      else setHoverZone(null)
+    }
+
+    const handlePagedClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest('button, a, input')) return
+      const el = containerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const relX = e.clientX - rect.left
+      const relY = e.clientY - rect.top
+      // Ignore scrollbar clicks
+      if (relX > el.clientWidth - 16 || relY > el.clientHeight - 16) return
+
+      if (relX < rect.width * 0.28) {
+        handlePagedSideAction('left')
+      } else if (relX > rect.width * 0.72) {
+        handlePagedSideAction('right')
+      } else {
+        onMiddleClickArea()
+      }
+    }
+
+    return (
+      <div className="relative flex flex-1 overflow-hidden bg-[var(--bg-canvas)]">
+        <div
+          ref={containerRef}
+          onMouseMove={handlePagedMouseMove}
+          onMouseLeave={() => setHoverZone(null)}
+          onClick={handlePagedClick}
+          className="relative flex flex-1 overflow-auto px-4 pt-4 pb-24"
+          style={{
+            cursor: hoverZone ? 'pointer' : 'default',
+          }}
+        >
+          {/* Paged Center Stage */}
+          <div
+            dir={settings.readingDirection}
+            className="m-auto flex min-h-full items-center justify-center gap-2"
+          >
+            {spreadPages.map((page) => (
+              <div
+                key={`${chapterContent.chapter.id}-${page.index}`}
+                className="relative flex items-center justify-center shadow-2xl"
+              >
+                <PageImage
+                  page={page}
+                  filterStyle={filterStyle}
+                  warmth={settings.filters.warmth}
+                  showPageBadge={settings.showPageNumbers}
+                  failedLabel={t.reader.failedImage}
+                  retryLabel={t.reader.retry}
+                  onDimensions={handleDimensions}
+                  eager
+                  style={
+                    isDouble && spreadPages.length === 2
+                      ? doubleTwoPageStyle
+                      : pagedImageStyle
+                  }
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Viewport-Scoped Directional Hover Cue Badges (non-blocking) */}
+        <div
+          dir="ltr"
+          className="pointer-events-none absolute inset-y-0 inset-x-0 flex items-center justify-between px-4"
+        >
+          <span
+            className={`glass-panel flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] text-[var(--text-primary)] transition-opacity duration-150 ${
+              hoverZone === 'left' ? 'opacity-90' : 'opacity-0'
+            }`}
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </span>
+          <span
+            className={`glass-panel flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] text-[var(--text-primary)] transition-opacity duration-150 ${
+              hoverZone === 'right' ? 'opacity-90' : 'opacity-0'
+            }`}
+          >
+            <ChevronRight className="h-5 w-5" />
+          </span>
+        </div>
+      </div>
+    )
+  },
+)

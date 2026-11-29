@@ -1,0 +1,488 @@
+import React, { useMemo, useState } from 'react'
+import {
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileArchive,
+  Folder,
+  Image as ImageIcon,
+  Layers,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { formatRelativeTime, interpolate, TranslationStrings } from '../i18n'
+import {
+  ChapterContent,
+  ChapterSummary,
+  HistoryEntry,
+  Language,
+} from '../types/reader'
+
+interface SidebarDrawerProps {
+  t: TranslationStrings
+  language: Language
+  isOpen: boolean
+  activeTab: 'chapters' | 'history'
+  onTabChange: (tab: 'chapters' | 'history') => void
+  chapters: ChapterSummary[]
+  activeChapter: ChapterContent | null
+  history: HistoryEntry[]
+  autoDiscoverSiblings: boolean
+  onSelectChapter: (chapterId: string) => void
+  onCloseChapter: (chapterId: string) => void
+  onCloseOtherChapters: (keepChapterId: string) => void
+  onCloseAllChapters: () => void
+  onOpenSibling: (path: string) => void
+  onPrevChapter: () => void
+  onNextChapter: () => void
+  canPrevChapter: boolean
+  canNextChapter: boolean
+  onOpenHistoryEntry: (entry: HistoryEntry) => void
+  onToggleHistoryBookmark: (entry: HistoryEntry) => void
+  onClearHistory: () => void
+}
+
+function getSourceIcon(sourceType: string) {
+  if (sourceType === 'archive') return FileArchive
+  if (sourceType === 'images') return ImageIcon
+  return Folder
+}
+
+function getSourceBadge(sourceType: string, extension: string, t: TranslationStrings): string {
+  if (extension) return extension.replace(/^\./, '').toUpperCase()
+  if (sourceType === 'archive') return t.sidebar.sourceArchive
+  if (sourceType === 'images') return t.sidebar.sourceImages
+  return t.sidebar.sourceFolder
+}
+
+export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
+  t,
+  language,
+  isOpen,
+  activeTab,
+  onTabChange,
+  chapters,
+  activeChapter,
+  history,
+  autoDiscoverSiblings,
+  onSelectChapter,
+  onCloseChapter,
+  onCloseOtherChapters,
+  onCloseAllChapters,
+  onOpenSibling,
+  onPrevChapter,
+  onNextChapter,
+  canPrevChapter,
+  canNextChapter,
+  onOpenHistoryEntry,
+  onToggleHistoryBookmark,
+  onClearHistory,
+}) => {
+  const isRTL = language === 'fa'
+  const [bookmarksOnly, setBookmarksOnly] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  const filteredHistory = useMemo(() => {
+    if (!bookmarksOnly) return history
+    return history.filter((item) => item.bookmarked)
+  }, [history, bookmarksOnly])
+
+  const activeId = activeChapter?.chapter.id
+  const siblings = activeChapter?.siblings ?? []
+
+  if (!isOpen) return null
+
+  return (
+    <aside
+      className="flex h-full w-[290px] shrink-0 flex-col border-e border-[var(--border-hairline)] bg-[var(--bg-surface)] select-none"
+    >
+      {/* Top 2-Tab Bar */}
+      <div className="flex items-center gap-1 border-b border-[var(--border-hairline)] p-2">
+        <button
+          type="button"
+          onClick={() => onTabChange('chapters')}
+          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold ${
+            activeTab === 'chapters'
+              ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
+              : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          <span>{t.sidebar.chaptersTab}</span>
+          {chapters.length > 0 && (
+            <span className="tabular-mono rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px]">
+              {chapters.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onTabChange('history')}
+          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold ${
+            activeTab === 'history'
+              ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
+              : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5" />
+          <span>{t.sidebar.historyTab}</span>
+        </button>
+      </div>
+
+      {/* Tab Body */}
+      {activeTab === 'chapters' ? (
+        <div className="scrollbar-thin flex flex-1 flex-col overflow-y-auto">
+          {/* Open Chapters Header */}
+          <div className="flex items-center justify-between px-3 pt-3 pb-1.5">
+            <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+              {t.sidebar.openChapters}
+            </h2>
+            {chapters.length > 0 && (
+              <div className="flex items-center gap-2 text-[11px]">
+                {chapters.length > 1 && activeId && (
+                  <button
+                    type="button"
+                    onClick={() => onCloseOtherChapters(activeId)}
+                    className="ui-transition text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    {t.sidebar.closeOthers}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onCloseAllChapters}
+                  className="ui-transition text-[var(--text-muted)] hover:text-rose-400"
+                >
+                  {t.sidebar.closeAll}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Open Chapters List */}
+          <div className="space-y-1 px-2 pb-3">
+            {chapters.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[var(--border-hairline)] px-3 py-5 text-center text-xs text-[var(--text-muted)]">
+                {t.sidebar.noChaptersOpen}
+              </p>
+            ) : (
+              chapters.map((ch) => {
+                const isActive = ch.id === activeId
+                const Icon = getSourceIcon(ch.sourceType)
+                const badge = getSourceBadge(ch.sourceType, ch.extension, t)
+                const progressPct =
+                  ch.pageCount > 1
+                    ? Math.min(100, Math.round(((ch.lastPage + 1) / ch.pageCount) * 100))
+                    : 0
+
+                return (
+                  <div
+                    key={ch.id}
+                    role="button"
+                    tabIndex={0}
+                    title={ch.path || ch.title}
+                    onClick={() => onSelectChapter(ch.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        onSelectChapter(ch.id)
+                      }
+                    }}
+                    className={`group ui-transition relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 ${
+                      isActive
+                        ? 'border-[var(--accent-primary)]/40 bg-[var(--bg-active)]'
+                        : 'border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    {isActive && (
+                      <span className="absolute inset-y-1.5 start-0.5 w-[3px] rounded-full bg-[var(--accent-primary)]" />
+                    )}
+
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                      }`}
+                    />
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`truncate text-xs font-medium ${
+                            isActive
+                              ? 'text-[var(--text-primary)]'
+                              : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {ch.title}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                        <span className="inline-flex items-center gap-1">
+                          <span dir="ltr" className="tabular-mono">{ch.pageCount}</span>
+                          <span>{t.sidebar.pagesShort}</span>
+                        </span>
+                        <span className="opacity-40">•</span>
+                        <span
+                          className={`text-[10px] ${
+                            ch.extension ? 'tabular-mono uppercase' : 'font-medium'
+                          }`}
+                        >
+                          {badge}
+                        </span>
+                        {ch.lastPage > 0 && ch.pageCount > 0 && (
+                          <>
+                            <span className="opacity-40">•</span>
+                            <span dir="ltr" className="tabular-mono text-[var(--accent-primary)]">
+                              {progressPct}%
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onCloseChapter(ch.id)
+                      }}
+                      title={t.sidebar.closeChapter}
+                      aria-label={t.sidebar.closeChapter}
+                      className="ui-transition flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-70 hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          {/* Neighbor / Sibling Chapters Section */}
+          <div className="border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between px-3 pb-2">
+              <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+                {t.sidebar.neighborsTitle}
+              </h2>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!canPrevChapter}
+                  onClick={onPrevChapter}
+                  title={t.sidebar.prevChapter}
+                  aria-label={t.sidebar.prevChapter}
+                  className="ui-transition flex h-6 w-6 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 disabled:pointer-events-none"
+                >
+                  {isRTL ? (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={!canNextChapter}
+                  onClick={onNextChapter}
+                  title={t.sidebar.nextChapter}
+                  aria-label={t.sidebar.nextChapter}
+                  className="ui-transition flex h-6 w-6 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 disabled:pointer-events-none"
+                >
+                  {isRTL ? (
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1 px-2 pb-4">
+              {!autoDiscoverSiblings ? (
+                <p className="px-2 py-3 text-xs text-[var(--text-muted)]">
+                  {t.sidebar.siblingsDisabled}
+                </p>
+              ) : siblings.length === 0 ? (
+                <p className="px-2 py-3 text-xs text-[var(--text-muted)]">
+                  {t.sidebar.noNeighbors}
+                </p>
+              ) : (
+                siblings.map((sib) => {
+                  const Icon = getSourceIcon(sib.sourceType)
+                  return (
+                    <button
+                      key={sib.path}
+                      type="button"
+                      onClick={() => onOpenSibling(sib.path)}
+                      title={sib.path}
+                      className={`ui-transition flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start ${
+                        sib.isCurrent
+                          ? 'bg-[var(--bg-active)] text-[var(--accent-primary)] font-semibold'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                      <span className="flex-1 truncate text-xs">{sib.title}</span>
+                      {sib.extension && (
+                        <span className="tabular-mono text-[10px] uppercase text-[var(--text-muted)]">
+                          {sib.extension.replace(/^\./, '')}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* History & Bookmarks Tab */
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-2">
+            <div className="flex rounded-lg bg-[var(--bg-subtle)] p-0.5 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setBookmarksOnly(false)}
+                className={`ui-transition rounded-md px-2 py-1 ${
+                  !bookmarksOnly
+                    ? 'bg-[var(--bg-elevated-solid)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {t.sidebar.allHistory}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBookmarksOnly(true)}
+                className={`ui-transition flex items-center gap-1 rounded-md px-2 py-1 ${
+                  bookmarksOnly
+                    ? 'bg-[var(--bg-elevated-solid)] text-amber-400 shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Bookmark className="h-3 w-3" />
+                <span>{t.sidebar.bookmarksOnly}</span>
+              </button>
+            </div>
+
+            {history.length > 0 && (
+              <div className="flex items-center gap-1">
+                {confirmClear ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmClear(false)
+                        onClearHistory()
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15"
+                    >
+                      {t.sidebar.confirmClearHistory}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                    >
+                      {t.sidebar.cancel}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(true)}
+                    title={t.sidebar.clearHistory}
+                    aria-label={t.sidebar.clearHistory}
+                    className="ui-transition flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-rose-500/15 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto p-2">
+            {filteredHistory.length === 0 ? (
+              <p className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
+                {bookmarksOnly ? t.sidebar.noBookmarks : t.sidebar.noHistory}
+              </p>
+            ) : (
+              filteredHistory.map((entry) => {
+                const Icon = getSourceIcon(entry.sourceType)
+                const resumeStr =
+                  entry.totalPages > 0
+                    ? interpolate(t.sidebar.resumePage, {
+                        page: Math.min(entry.totalPages, entry.lastPage + 1),
+                        total: entry.totalPages,
+                      })
+                    : ''
+
+                return (
+                  <div
+                    key={entry.path}
+                    role="button"
+                    tabIndex={0}
+                    title={entry.path}
+                    onClick={() => onOpenHistoryEntry(entry)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        onOpenHistoryEntry(entry)
+                      }
+                    }}
+                    className="group ui-transition flex cursor-pointer items-start gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                        {entry.title}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                        {resumeStr && (
+                          <span className="font-medium tabular-nums text-[var(--accent-primary)]">
+                            {resumeStr}
+                          </span>
+                        )}
+                        <span>{formatRelativeTime(entry.updatedAt, t)}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onToggleHistoryBookmark(entry)
+                      }}
+                      title={
+                        entry.bookmarked
+                          ? t.sidebar.removeBookmark
+                          : t.sidebar.toggleBookmark
+                      }
+                      aria-label={
+                        entry.bookmarked
+                          ? t.sidebar.removeBookmark
+                          : t.sidebar.toggleBookmark
+                      }
+                      className={`ui-transition flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
+                        entry.bookmarked
+                          ? 'text-amber-400 hover:bg-amber-500/15'
+                          : 'text-[var(--text-muted)] opacity-50 hover:bg-[var(--bg-hover)] group-hover:opacity-100'
+                      }`}
+                    >
+                      <Bookmark
+                        className="h-3.5 w-3.5"
+                        fill={entry.bookmarked ? 'currentColor' : 'none'}
+                      />
+                    </button>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </aside>
+  )
+}
