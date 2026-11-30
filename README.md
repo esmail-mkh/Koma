@@ -158,7 +158,12 @@ Koma **never extracts manga pages to disk**. Only two lightweight JSON files—`
 
 ```text
 .
-├── .github/workflows/build.yml        # 4-OS CI & tag-based GitHub Release pipeline
+├── .github/
+│   ├── workflows/build.yml            # 4-OS CI & Draft GitHub Release pipeline
+│   └── scripts/
+│       ├── generate_release_notes.py  # Automated CHANGELOG.md + git release notes generator
+│       └── test_generate_release_notes.py # Unit tests for release notes generator
+├── CHANGELOG.md                       # Keep a Changelog version history
 ├── main.go                            # Wails v3 app bootstrap, /manga-media/ middleware, window hooks
 ├── service.go                         # KomaService Go<->JS bindings, dialogs, file drop & platform info
 ├── Taskfile.yml                       # Root Wails v3 task dispatcher
@@ -275,7 +280,7 @@ wails3 task android:package:fat
 
 ### ⚙️ CI/CD & GitHub Actions Releases
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) automates cross-platform testing, packaging, and tagged releases on pushes to `main`/`master` (ignoring `**.md`, `docs/**`, `LICENSE`), pull requests, `workflow_dispatch`, and version tags (`v*`):
+[`.github/workflows/build.yml`](.github/workflows/build.yml) automates cross-platform testing, packaging, and **Draft GitHub Releases** on pushes to `main`/`master` (ignoring `**.md`, `docs/**`, `LICENSE`), pull requests, `workflow_dispatch`, and version tags (`v*`):
 
 | Job | Runner | Verification & Outputs |
 | :--- | :--- | :--- |
@@ -283,7 +288,13 @@ wails3 task android:package:fat
 | `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-linux-amd64.tar.gz`, `.deb`, `.rpm` |
 | `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-macos-universal.zip` |
 | `build-android` | `ubuntu-latest` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma.apk` + `GOOS=android go vet` |
-| `release` | `ubuntu-latest` | Triggered on `v*` tags after all 4 builds pass; generates `SHA256SUMS.txt` and publishes the GitHub Release |
+| `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | Runs on `v*` tags or `workflow_dispatch` (`create_draft_release: true`) after all 4 builds pass; generates `SHA256SUMS.txt` and release notes, then creates/updates a **draft** release (`draft: true`) |
+
+**Draft Release & Automated Notes Behavior**:
+- **Manual `workflow_dispatch` Options**:
+  - `create_draft_release` (`boolean`, default `true`): creates or updates a Draft GitHub Release once all 4 platform builds succeed.
+  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.0.0`); defaults to `v<version>` parsed from [`build/config.yml`](build/config.yml). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
+- **Automated Release Notes**: [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) combines exact version highlights from [`CHANGELOG.md`](CHANGELOG.md) (without falling back to `[Unreleased]`), Conventional-Commit grouped `git log` entries since the previous `v*` tag, a `Full Changelog` compare link, and a Downloads & Checksums asset guide, while keeping the release in `draft: true` for review before publishing.
 
 **Optional Android Release Signing Secrets**: Configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in repository secrets to sign release APKs in CI with your production keystore instead of the debug fallback.
 
@@ -434,7 +445,12 @@ wails3 task android:package:fat
 
 ```text
 .
-├── .github/workflows/build.yml        # پایپ‌لاین CI/CD برای ۴ سیستم‌عامل و انتشار GitHub Release
+├── .github/
+│   ├── workflows/build.yml            # پایپ‌لاین CI/CD برای ۴ سیستم‌عامل و پیش‌نویس انتشار گیت‌هاب
+│   └── scripts/
+│       ├── generate_release_notes.py  # اسکریپت خودکار تولید توضیحات انتشار از CHANGELOG.md و git
+│       └── test_generate_release_notes.py # تست‌های واحد اسکریپت تولید توضیحات انتشار
+├── CHANGELOG.md                       # تاریخچه تغییرات نسخه‌ها (Keep a Changelog)
 ├── main.go                            # راه‌اندازی Wails v3، میدل‌ویر /manga-media/ و هوک‌های پنجره
 ├── service.go                         # سرویس KomaService متصل به فرانت‌اند، دیالوگ‌ها و اطلاعات پلتفرم
 ├── Taskfile.yml                       # تسک‌فایل اصلی Wails v3
@@ -549,9 +565,9 @@ wails3 task android:package:fat
 
 ---
 
-### ⚙️ یکپارچه‌سازی مداوم و انتشار خودکار (GitHub Actions CI/CD)
+### ⚙️ یکپارچه‌سازی مداوم و پیش‌نویس انتشار (GitHub Actions CI/CD)
 
-فایل [`.github/workflows/build.yml`](.github/workflows/build.yml) به‌طور خودکار در پوش به شاخه‌های `main`/`master` (به جز فایل‌های `**.md`، `docs/**` و `LICENSE`)، درخواست‌های Pull Request، اجرای دستی و تگ‌های نسخه (`v*`) اجرا می‌شود:
+فایل [`.github/workflows/build.yml`](.github/workflows/build.yml) به‌طور خودکار در پوش به شاخه‌های `main`/`master` (به جز فایل‌های `**.md`، `docs/**` و `LICENSE`)، درخواست‌های Pull Request، اجرای دستی (`workflow_dispatch`) و تگ‌های نسخه (`v*`) اجرا می‌شود:
 
 | جاب (Job) | اجراکننده | بررسی‌ها و خروجی‌ها |
 | :--- | :--- | :--- |
@@ -559,7 +575,13 @@ wails3 task android:package:fat
 | `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-linux-amd64.tar.gz`، `.deb` و `.rpm` |
 | `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-macos-universal.zip` |
 | `build-android` | `ubuntu-latest` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma.apk` و `go vet` اندروید |
-| `release` | `ubuntu-latest` | اجرا روی تگ‌های `v*` پس از موفقیت هر ۴ جاب؛ تولید `SHA256SUMS.txt` و انتشار GitHub Release |
+| `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | اجرا روی تگ‌های `v*` یا اجرای دستی (`create_draft_release: true`) پس از موفقیت هر ۴ جاب؛ تولید `SHA256SUMS.txt` و توضیحات انتشار، و ثبت یا به‌روزرسانی **پیش‌نویس انتشار** (`draft: true`) |
+
+**جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:
+- **گزینه‌های اجرای دستی (`workflow_dispatch`)**:
+  - `create_draft_release` (بولی، پیش‌فرض `true`): پس از موفقیت هر ۴ ساخت، یک پیش‌نویس انتشار (Draft Release) در گیت‌هاب ایجاد یا به‌روزرسانی می‌کند.
+  - `release_tag` (رشته، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.0.0`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`build/config.yml`](build/config.yml) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
+- **تولید خودکار توضیحات نسخه**: اسکریپت [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) بخش دقیق نسخه از [`CHANGELOG.md`](CHANGELOG.md) (بدون بازگشت به `[Unreleased]`)، کامیت‌های دسته‌بندی‌شده از تگ قبلی تا `HEAD`، لینک مقایسه تغییرات و راهنمای فایل‌های دانلود و چک‌سام‌ها را آماده کرده و در پیش‌نویس (`draft: true`) قرار می‌دهد تا پیش از انتشار نهایی بررسی شود.
 
 **تنظیم امضای اختیاری اندروید در CI**: با تعریف سکرت‌های `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` و `ANDROID_KEY_PASSWORD` در مخزن گیت‌هاب، فایل APK منتشرشده با کلید اختصاصی شما امضا می‌شود.
 

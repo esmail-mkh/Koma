@@ -16,6 +16,17 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      create_draft_release:
+        description: 'Create or update a draft GitHub Release after all 4 builds finish'
+        type: boolean
+        required: false
+        default: true
+      release_tag:
+        description: 'Optional release tag name (e.g. v1.0.0); defaults to v<version> from build/config.yml'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -328,13 +339,19 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish GitHub Release
+    name: Create Draft GitHub Release
     needs: [build-windows, build-linux, build-macos, build-android]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release)
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
       - name: Download all platform artifacts
         uses: actions/download-artifact@v4
         with:
@@ -344,6 +361,7 @@ jobs:
       - name: Verify release assets and generate checksums
         working-directory: release-assets
         run: |
+          rm -f SHA256SUMS.txt
           ls -lh
           test -s Koma.exe
           test -s Koma-windows-amd64.zip
@@ -356,12 +374,128 @@ jobs:
           mv ../SHA256SUMS.txt SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Create GitHub Release
+      - name: Resolve release tag and guard published releases
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+
+          RELEASE_TAG_WAS_EMPTY="false"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            RAW_CHECK="$(printf '%s' "${INPUT_RELEASE_TAG}" | tr -d "[:space:]'\"")"
+            if [ -z "${RAW_CHECK}" ]; then
+              RELEASE_TAG_WAS_EMPTY="true"
+            fi
+
+            TAG="$(python3 - <<'PY'
+          import os, pathlib, re, sys
+
+          raw = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+          while len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+              raw = raw[1:-1].strip()
+
+          if not raw:
+              cfg_text = pathlib.Path("build/config.yml").read_text(encoding="utf-8")
+              in_info = False
+              version = ""
+              for line in cfg_text.splitlines():
+                  stripped = line.strip()
+                  if not stripped or stripped.startswith("#"):
+                      continue
+                  if re.match(r"^[A-Za-z0-9_]+:\s*$", line):
+                      in_info = (stripped == "info:")
+                      continue
+                  if in_info:
+                      m = re.match(r"^version:\s*(.+?)\s*(?:#.*)?$", stripped)
+                      if m:
+                          version = m.group(1).strip()
+                          while len(version) >= 2 and version[0] == version[-1] and version[0] in ("'", '"'):
+                              version = version[1:-1].strip()
+                          break
+              if not version:
+                  sys.exit("Error: Failed to parse info.version from build/config.yml")
+              raw = version
+
+          if raw.startswith(("v", "V")):
+              raw = "v" + raw[1:]
+          else:
+              raw = "v" + raw
+
+          if not re.match(r"^v[0-9A-Za-z._-]+$", raw):
+              sys.exit(f"Error: Invalid resolved release tag: {raw!r}")
+
+          print(raw)
+          PY
+          )"
+          else
+            TAG="${REF_NAME}"
+          fi
+
+          echo "Resolved release tag: ${TAG}"
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${RELEASE_TAG_WAS_EMPTY}" = "true" ]; then
+            set +e
+            API_OUTPUT="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft' 2>&1)"
+            API_STATUS=$?
+            set -e
+            if [ "${API_STATUS}" -eq 0 ]; then
+              if [ "${API_OUTPUT}" = "false" ]; then
+                echo "::error::A published (non-draft) GitHub Release already exists for '${TAG}' (defaulted from build/config.yml). Refusing to overwrite it with a draft release; bump info.version in build/config.yml, pass a new release_tag, or set create_draft_release=false."
+                exit 1
+              fi
+              echo "Existing release for '${TAG}' is already a draft (draft=${API_OUTPUT}); safe to update."
+            elif printf '%s' "${API_OUTPUT}" | grep -qiE "HTTP 404|Not Found"; then
+              echo "No published release found for '${TAG}' (404); safe to create draft release."
+            else
+              echo "::error::Failed to query release status for '${TAG}': ${API_OUTPUT}"
+              exit 1
+            fi
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          python3 .github/scripts/generate_release_notes.py \
+            --tag "${TAG}" \
+            --repo "${{ github.repository }}" \
+            --output release-notes.md
+          cat release-notes.md
+
+      - name: Create Draft GitHub Release
+        id: create_release
         uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: "Koma ${{ steps.meta.outputs.tag }}"
+          body_path: release-notes.md
+          draft: true
+          prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
+          generate_release_notes: false
           files: release-assets/*
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
+
+      - name: Append release summary
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_URL: ${{ steps.create_release.outputs.url }}
+        run: |
+          {
+            echo "### Draft GitHub Release Ready"
+            echo ""
+            echo "- **Release**: \`Koma ${RELEASE_TAG}\` (draft)"
+            echo "- **Commit**: \`${GITHUB_SHA}\`"
+            if [ -n "${RELEASE_URL}" ]; then
+              echo "- **Draft URL**: ${RELEASE_URL}"
+            fi
+            echo "- **Assets**: \`Koma.exe\`, \`Koma-windows-amd64.zip\`, \`Koma-linux-amd64.tar.gz\`, \`Koma-linux-amd64.deb\`, \`Koma-linux-amd64.rpm\`, \`Koma-macos-universal.zip\`, \`Koma.apk\`, \`SHA256SUMS.txt\`"
+          } >> "$GITHUB_STEP_SUMMARY"
