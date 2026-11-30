@@ -6,6 +6,12 @@ android {
     namespace = 'com.wails.app'
     compileSdk = 36
 
+    def versionCodeText = System.getenv("ANDROID_VERSION_CODE") ?: "1"
+    def apkVersionCode = versionCodeText.isInteger() ? versionCodeText.toInteger() : 0
+    if (apkVersionCode < 1 || apkVersionCode > 2100000000) {
+        throw new GradleException("ANDROID_VERSION_CODE must be an integer between 1 and 2100000000")
+    }
+
     buildFeatures {
         buildConfig = true
     }
@@ -14,7 +20,7 @@ android {
         applicationId = "com.esmailmkh.koma"
         minSdk = 21
         targetSdk = 36
-        versionCode = 1
+        versionCode = apkVersionCode
         versionName = "1.0.0"
 
         // Configure supported ABIs

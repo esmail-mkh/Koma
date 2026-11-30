@@ -228,6 +228,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Configure Android release signing and version
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: ${name}"
+              exit 1
+            fi
+          done
+
+          umask 077
+          KEYSTORE_PATH="$(mktemp "${RUNNER_TEMP}/koma-release.XXXXXX.keystore")"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          printf 'ANDROID_KEYSTORE_FILE=%s\nANDROID_VERSION_CODE=%s\n' \
+            "$KEYSTORE_PATH" "$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -291,23 +313,6 @@ jobs:
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: Configure optional Android release signing keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "${KEYSTORE_B64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
-            KEYSTORE_PATH="${RUNNER_TEMP}/koma-release.keystore"
-            printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_PATH}"
-            test -s "${KEYSTORE_PATH}"
-            echo "ANDROID_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
-            echo "Configured release keystore at ${KEYSTORE_PATH}."
-          else
-            echo "Release keystore secrets not fully configured; falling back to debug keystore."
-          fi
-
       - name: Build universal Android APK (arm64-v8a + x86_64)
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -320,6 +325,7 @@ jobs:
       - name: Verify Android APK and Go vet
         run: |
           test -s bin/Koma.apk
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify bin/Koma.apk
           APK_ENTRIES="$(unzip -l bin/Koma.apk)"
           grep -q "lib/arm64-v8a/libwails.so" <<< "$APK_ENTRIES"
           grep -q "lib/x86_64/libwails.so" <<< "$APK_ENTRIES"
