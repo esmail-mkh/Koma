@@ -72,6 +72,10 @@ export const en: TranslationStrings = {
     demoDesc: 'Browser preview mode active — test Webtoon, Single, and Double spreads',
     browserPreviewNotice: 'Standalone browser preview mode (Wails backend not attached)',
   },
+  fileManager: {
+    title: 'File manager',
+    description: 'Browse your library and open a chapter folder, image, or comic archive.',
+  },
   dragDrop: {
     title: 'Drop to Open Chapters',
     subtitle: 'Folders, CBZ / CBR / ZIP / RAR / 7Z archives, or image files',

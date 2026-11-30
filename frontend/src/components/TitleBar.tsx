@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   Copy,
+  EllipsisVertical,
   FileArchive,
   Files,
   FolderOpen,
@@ -30,6 +31,7 @@ interface TitleBarProps {
   theme: Theme
   version: string
   isMobile: boolean
+  isAndroid: boolean
   isMobileViewport: boolean
   canPickFolder: boolean
   hasActiveChapter: boolean
@@ -62,6 +64,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   theme,
   version,
   isMobile,
+  isAndroid,
   isMobileViewport,
   canPickFolder,
   hasActiveChapter,
@@ -125,14 +128,24 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleSidebar}
         title={t.titleBar.toggleSidebar}
         aria-label={t.titleBar.toggleSidebar}
-        className={`group ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
+        aria-controls="chapter-sidebar"
+        aria-expanded={sidebarOpen}
+        className={`group ui-transition flex shrink-0 items-center justify-center rounded-md border ${
+          isAndroid ? 'h-11 w-11' : 'h-7 w-7'
+        } ${
           sidebarOpen
             ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--accent-primary)]'
             : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
         }`}
       >
         <span className="flex items-center justify-center transition-transform duration-150 group-active:scale-90">
-          {isRTL ? <PanelRight className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
+          {isAndroid ? (
+            <EllipsisVertical className="h-5 w-5" />
+          ) : isRTL ? (
+            <PanelRight className="h-4 w-4" />
+          ) : (
+            <PanelLeft className="h-4 w-4" />
+          )}
         </span>
       </button>
 
@@ -148,7 +161,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       <div className="mx-0.5 hidden h-4 w-px bg-[var(--border-hairline)] sm:block" />
 
       {/* Quick Open Dropdown */}
-      <div ref={menuRef} className="relative shrink-0">
+      <div ref={menuRef} className={isAndroid ? 'shrink-0' : 'relative shrink-0'}>
         <button
           type="button"
           onClick={() => setOpenMenuVisible((v) => !v)}
@@ -168,8 +181,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         {menuMounted && (
           <div
             dir={isRTL ? 'rtl' : 'ltr'}
-            className={`glass-panel absolute top-9 z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--border-strong)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              isRTL ? 'right-0 origin-top-right' : 'left-0 origin-top-left'
+            className={`glass-panel absolute z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--border-strong)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isAndroid ? 'start-2 top-full' : isRTL ? 'top-9 right-0' : 'top-9 left-0'
+            } ${
+              isRTL ? 'origin-top-right' : 'origin-top-left'
             } ${
               menuEntered
                 ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
@@ -233,7 +248,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 >
                   <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
                     <FolderOpen className="h-4 w-4 shrink-0 text-rose-400" />
-                    <span className="flex-1 truncate">{t.titleBar.openFolder}</span>
+                    <span className="flex-1 truncate">
+                      {isAndroid ? t.fileManager.title : t.titleBar.openFolder}
+                    </span>
                     {!isMobile && (
                       <span className="tabular-mono text-[11px] text-[var(--text-muted)]" dir="ltr">
                         Ctrl+Shift+O

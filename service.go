@@ -120,7 +120,7 @@ func (s *KomaService) GetPlatformInfo() models.PlatformInfo {
 	return models.PlatformInfo{
 		OS:                runtime.GOOS,
 		IsMobile:          isMobile,
-		CanPickFolder:     !isMobile,
+		CanPickFolder:     !isMobile || runtime.GOOS == "android",
 		CanOpenDataFolder: !isMobile,
 	}
 }
@@ -226,27 +226,30 @@ func (s *KomaService) OpenArchivesDialog() (*models.OpenResult, error) {
 	return s.openMultiFileDialog(app, dlg)
 }
 
-// OpenFolderDialog opens a folder picker for a chapter or series directory.
+// OpenFolderDialog opens a folder picker or the Android library browser.
 func (s *KomaService) OpenFolderDialog() (*models.OpenResult, error) {
-	if isMobileRuntime() {
+	if isMobileRuntime() && runtime.GOOS != "android" {
 		return nil, errors.New("folder selection is not supported on mobile platforms")
 	}
 	app := application.Get()
 	if app == nil {
 		return nil, errors.New("application not ready")
 	}
-	dlg := app.Dialog.OpenFile().
-		SetTitle("Open Manga Folder").
-		CanChooseDirectories(true).
-		CanChooseFiles(false)
+	dlg := app.Dialog.OpenFile().SetTitle("Open Manga Folder")
+	if runtime.GOOS == "android" {
+		// The Android activity handles single selections in its library browser.
+		dlg.CanChooseFiles(true)
+	} else {
+		dlg.CanChooseDirectories(true).CanChooseFiles(false)
+	}
 	if win := app.Window.Current(); win != nil {
 		dlg.AttachToWindow(win)
 	}
-	dir, err := dlg.PromptForSingleSelection()
-	if err != nil || strings.TrimSpace(dir) == "" {
+	path, err := dlg.PromptForSingleSelection()
+	if err != nil || strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
-	return s.OpenPaths([]string{dir})
+	return s.OpenPaths([]string{path})
 }
 
 // OpenAnyFilesDialog opens a file picker for images or archives.

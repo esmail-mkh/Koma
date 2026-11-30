@@ -68,6 +68,10 @@ export interface TranslationStrings {
     demoDesc: string
     browserPreviewNotice: string
   }
+  fileManager: {
+    title: string
+    description: string
+  }
   dragDrop: {
     title: string
     subtitle: string

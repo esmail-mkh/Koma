@@ -519,6 +519,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           }`}
         />
         <aside
+          id="chapter-sidebar"
           aria-hidden={!isOpen}
           inert={!isOpen}
           className={`glass-panel fixed inset-y-0 start-0 z-40 flex h-full w-[290px] max-w-[85vw] flex-col overflow-hidden border-e border-[var(--border-strong)] bg-[var(--bg-surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl select-none transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -535,6 +536,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
   return (
     <aside
+      id="chapter-sidebar"
       aria-hidden={!isOpen}
       inert={!isOpen}
       className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)] select-none transition-[width,opacity,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${

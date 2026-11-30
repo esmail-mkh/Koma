@@ -72,6 +72,10 @@ export const fa: TranslationStrings = {
     demoDesc: 'حالت پیش‌نمایش مرورگر فعال است — تست حالت وبتون، تک‌صفحه و دوصفحه',
     browserPreviewNotice: 'حالت پیش‌نمایش مرورگر (بک‌اند Wails متصل نیست)',
   },
+  fileManager: {
+    title: 'مدیریت فایل‌ها',
+    description: 'پوشه‌های کتابخانه را مرور کنید و پوشهٔ چپتر، تصویر یا فایل ZIP را باز کنید.',
+  },
   dragDrop: {
     title: 'برای باز کردن رها کنید',
     subtitle: 'پوشه، آرشیوهای CBZ / CBR / ZIP / RAR / 7Z یا فایل‌های تصویر',

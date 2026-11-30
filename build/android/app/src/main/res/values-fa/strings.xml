@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_browser_loading">در حال خواندن پوشه…</string>
+    <string name="file_browser_opening">در حال باز کردن مانگا…</string>
+    <string name="file_browser_empty">تصویر، آرشیو یا پوشه‌ای برای باز کردن پیدا نشد.</string>
+    <string name="file_browser_up">پوشهٔ بالاتر</string>
+    <string name="file_browser_choose_library">تغییر کتابخانه</string>
+    <string name="file_browser_open_folder">باز کردن این پوشه</string>
+    <string name="file_browser_error">این انتخاب باز نشد. دسترسی به پوشه را بررسی کنید یا چپتر دیگری را انتخاب کنید.</string>
+</resources>

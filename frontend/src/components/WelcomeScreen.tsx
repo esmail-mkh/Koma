@@ -17,6 +17,7 @@ interface WelcomeScreenProps {
   history: HistoryEntry[]
   isStandaloneBrowser: boolean
   isMobile: boolean
+  isAndroid: boolean
   canPickFolder: boolean
   onOpenImages: () => void
   onOpenArchives: () => void
@@ -32,6 +33,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   history,
   isStandaloneBrowser,
   isMobile,
+  isAndroid,
   canPickFolder,
   onOpenImages,
   onOpenArchives,
@@ -44,8 +46,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const recent = history.slice(0, 6)
 
   return (
-    <div className="scrollbar-thin flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 pt-8 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
-      <div className="w-full max-w-3xl space-y-8">
+    <div className="scrollbar-thin flex flex-1 flex-col items-center overflow-y-auto bg-[var(--bg-canvas)] px-4 pt-8 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
+      <div className="my-auto w-full max-w-3xl space-y-8">
         {/* Clean Focal Welcome Header */}
         <div className="mr-fade-up flex flex-col items-center text-center">
           <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-lg">
@@ -56,7 +58,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             {t.welcome.headline}
           </h1>
           <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-            {canPickFolder ? t.welcome.subheadline : t.welcome.subheadlineMobile}
+            {canPickFolder && !isAndroid ? t.welcome.subheadline : t.welcome.subheadlineMobile}
           </p>
 
           {isStandaloneBrowser && (
@@ -69,7 +71,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         {/* Action Grid */}
         <div
           className={`grid ${
-            canPickFolder
+            canPickFolder && !isAndroid
               ? 'grid-cols-1 gap-3 sm:grid-cols-3'
               : 'grid-cols-2 gap-2.5 sm:gap-3'
           }`}
@@ -111,7 +113,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
 
           {canPickFolder && (
-            <div className="mr-fade-up" style={{ animationDelay: '190ms' }}>
+            <div className={`mr-fade-up ${isAndroid ? 'col-span-2' : ''}`} style={{ animationDelay: '190ms' }}>
               <button
                 type="button"
                 onClick={onOpenFolder}
@@ -121,10 +123,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <FolderOpen className="h-5 w-5" />
                 </div>
                 <span className="text-sm font-semibold text-[var(--text-primary)]">
-                  {t.welcome.openFolderTitle}
+                  {isAndroid ? t.fileManager.title : t.welcome.openFolderTitle}
                 </span>
                 <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                  {t.welcome.openFolderDesc}
+                  {isAndroid ? t.fileManager.description : t.welcome.openFolderDesc}
                 </span>
               </button>
             </div>

@@ -70,6 +70,7 @@ public class MainActivity extends AppCompatActivity {
 
     // The Go-side dialog ID of the in-flight file picker (-1 when idle)
     private int pendingFilePickerCallbackID = -1;
+    private KomaFileBrowser fileBrowser;
     private static final int PHOTO_CAPTURE_REQUEST = 7002;
     private static final int VIDEO_CAPTURE_REQUEST = 7003;
     private static final int CAMERA_PERMISSION_REQUEST = 7010;
@@ -490,9 +491,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * Launch the system document picker. Results are copied into the app's
-     * cache directory so Go receives real filesystem paths. Called by
-     * WailsBridge on the main thread.
+     * Launch the library browser for single selections, or the Android document
+     * picker for multiple files. Called by WailsBridge on the main thread.
      */
     public void launchFilePicker(int callbackID, boolean multiple) {
         synchronized (this) {
@@ -502,6 +502,17 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             pendingFilePickerCallbackID = callbackID;
+        }
+
+        if (!multiple) {
+            fileBrowser = new KomaFileBrowser(this, path -> {
+                pendingFilePickerCallbackID = -1;
+                fileBrowser = null;
+                if (path != null) bridge.filePickerResult(callbackID, path);
+                bridge.filePickerDone(callbackID);
+            });
+            fileBrowser.show();
+            return;
         }
 
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -522,6 +533,10 @@ public class MainActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PHOTO_CAPTURE_REQUEST || requestCode == VIDEO_CAPTURE_REQUEST) {
             handleCaptureResult(resultCode, data);
+            return;
+        }
+        if (requestCode == KomaFileBrowser.CHOOSE_FOLDER_REQUEST) {
+            if (fileBrowser != null) fileBrowser.onFolderResult(resultCode, data);
             return;
         }
         if (requestCode == WEBVIEW_FILE_CHOOSER_REQUEST) {

@@ -21,6 +21,7 @@ import {
 import { useAutoScroll } from './hooks/useAutoScroll'
 import { useImagePreloader } from './hooks/useImagePreloader'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
+import { useSidebarSwipe } from './hooks/useSidebarSwipe'
 import { getTranslations, interpolate } from './i18n'
 import {
   ActiveModal,
@@ -57,14 +58,15 @@ function isProtectedInteractiveTarget(target: EventTarget | null): boolean {
 export function App() {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS)
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => {
+    const isAndroid = System.IsAndroid()
     const mobileHint =
       System.IsMobile() ||
       (typeof navigator !== 'undefined' &&
         /android|iphone|ipad|ipod/i.test(navigator.userAgent || ''))
     return {
-      os: System.IsAndroid() ? 'android' : System.IsIOS() ? 'ios' : 'web',
+      os: isAndroid ? 'android' : System.IsIOS() ? 'ios' : 'web',
       isMobile: mobileHint,
-      canPickFolder: !mobileHint,
+      canPickFolder: isAndroid || !mobileHint,
       canOpenDataFolder: !mobileHint,
     }
   })
@@ -114,10 +116,15 @@ export function App() {
 
   const t = useMemo(() => getTranslations(settings.language), [settings.language])
   const standaloneBrowser = !isWailsEnv()
+  const isAndroid = platformInfo.os === 'android'
   const isMobileViewport = platformInfo.isMobile || isNarrowViewport
   const effectiveSidebarOpen = isMobileViewport
     ? mobileSidebarOpen && !isFullscreen
     : settings.sidebarOpen && !isFullscreen
+  const sidebarSwipe = useSidebarSwipe(
+    isAndroid && !effectiveSidebarOpen && !settingsOpen && !thumbnailsOpen && activeModal === 'none',
+    () => setMobileSidebarOpen(true),
+  )
 
   useEffect(() => {
     if (!activeChapter || !isMobileViewport) {
@@ -1014,6 +1021,7 @@ export function App() {
         theme={settings.theme}
         version={appInfo.version}
         isMobile={platformInfo.isMobile}
+        isAndroid={isAndroid}
         isMobileViewport={isMobileViewport}
         canPickFolder={platformInfo.canPickFolder}
         hasActiveChapter={Boolean(activeChapter)}
@@ -1053,7 +1061,7 @@ export function App() {
       />
 
       {/* Main Workspace */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div {...sidebarSwipe} className="relative flex min-h-0 flex-1 overflow-hidden">
         <SidebarDrawer
           t={t}
           language={settings.language}
@@ -1120,6 +1128,7 @@ export function App() {
             history={history}
             isStandaloneBrowser={standaloneBrowser}
             isMobile={platformInfo.isMobile}
+            isAndroid={isAndroid}
             canPickFolder={platformInfo.canPickFolder}
             onOpenImages={() => void handleOpenImages()}
             onOpenArchives={() => void handleOpenArchives()}
