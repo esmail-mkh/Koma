@@ -27,7 +27,7 @@ func main() {
 	}
 
 	err := wails.Run(&options.App{
-		Title:            "MangaReader",
+		Title:            "Koma",
 		Width:            winWidth,
 		Height:           winHeight,
 		MinWidth:         960,

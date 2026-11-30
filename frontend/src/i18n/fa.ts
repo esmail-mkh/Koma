@@ -1,7 +1,7 @@
 import { TranslationStrings } from './types'
 
 export const fa: TranslationStrings = {
-  appName: 'مانگاریـدر',
+  appName: 'کوما',
   appTagline: 'مانگاخوان و وبتون‌خوان سریع و بدون حواس‌پرتی',
   titleBar: {
     toggleSidebar: 'باز و بسته کردن نوار کناری (M)',
@@ -15,7 +15,7 @@ export const fa: TranslationStrings = {
     switchLanguage: 'Switch to English',
     settings: 'تنظیمات مطالعه (G)',
     shortcuts: 'میانبرهای صفحه‌کلید (?)',
-    about: 'درباره من و برنامه',
+    about: 'درباره کوما',
     fullscreenEnter: 'حالت تمام‌صفحه بدون حاشیه (F)',
     fullscreenExit: 'خروج از تمام‌صفحه (F)',
     minimize: 'کوچک کردن',
@@ -155,10 +155,10 @@ export const fa: TranslationStrings = {
     languageLabel: 'زبان رابط کاربری',
   },
   about: {
-    title: 'درباره من و برنامه',
+    title: 'درباره کوما',
     close: 'بستن',
     role: 'طراح و توسعه‌دهنده',
-    bio: 'ساخته‌شده با تمرکز بر سرعت بالا، تایپوگرافی دقیق و تجربه‌ای راحت و بی‌دغدغه برای مطالعه طولانی مانگا و وبتون.',
+    bio: 'کوما (Koma) با تمرکز بر سرعت بالا، تایپوگرافی دقیق و تجربه‌ای راحت و بی‌دغدغه برای مطالعه طولانی مانگا و وبتون ساخته شده است.',
     githubLabel: 'گیت‌هاب (GitHub)',
     telegramLabel: 'تلگرام (Telegram)',
     openLink: 'باز کردن',

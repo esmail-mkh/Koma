@@ -278,18 +278,18 @@ export const api = {
     if (isWailsEnv()) {
       const info = await WailsGetAppInfo()
       return {
-        name: info.name || 'MangaReader',
+        name: info.name || 'Koma',
         version: info.version || '1.0.0',
-        dataDir: info.dataDir || 'Documents\\EMKH_Apps\\MangaReader',
+        dataDir: info.dataDir || 'Documents\\EMKH_Apps\\Koma',
         githubUrl: info.githubUrl || 'https://github.com/esmail-mkh',
         telegramUrl: info.telegramUrl || 'https://t.me/EsMailMKH',
         author: info.author || 'Esmaeil MKH',
       }
     }
     return {
-      name: 'MangaReader',
+      name: 'Koma',
       version: '1.0.0',
-      dataDir: 'Documents\\EMKH_Apps\\MangaReader',
+      dataDir: 'Documents\\EMKH_Apps\\Koma',
       githubUrl: 'https://github.com/esmail-mkh',
       telegramUrl: 'https://t.me/EsMailMKH',
       author: 'Esmaeil MKH',

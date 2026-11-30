@@ -20,6 +20,9 @@ import (
 const (
 	// DefaultMaxHistoryEntries bounds persisted reading history size.
 	DefaultMaxHistoryEntries = 200
+	appCompanyDir            = "EMKH_Apps"
+	appDataDirName           = "Koma"
+	legacyAppDataDirName     = "MangaReader"
 	settingsFileName         = "settings.json"
 	historyFileName          = "history.json"
 )
@@ -33,16 +36,16 @@ type Store struct {
 	history    []models.HistoryEntry
 }
 
-// ResolveDataDir resolves Documents/EMKH_Apps/MangaReader.
+// ResolveDataDir resolves Documents/EMKH_Apps/Koma.
 func ResolveDataDir() (string, error) {
 	docsDir, err := ResolveDocumentsDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve documents dir: %w", err)
 	}
-	return filepath.Join(docsDir, "EMKH_Apps", "MangaReader"), nil
+	return filepath.Join(docsDir, appCompanyDir, appDataDirName), nil
 }
 
-// NewDefaultStore initializes a Store in the OS Documents/EMKH_Apps/MangaReader directory.
+// NewDefaultStore initializes a Store in the OS Documents/EMKH_Apps/Koma directory.
 func NewDefaultStore() (*Store, error) {
 	dir, err := ResolveDataDir()
 	if err != nil {
@@ -59,6 +62,10 @@ func NewStore(dataDir string) (*Store, error) {
 	cleanDir := filepath.Clean(dataDir)
 	if err := os.MkdirAll(cleanDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create data dir %q: %w", cleanDir, err)
+	}
+	if filepath.Base(cleanDir) == appDataDirName {
+		legacyDir := filepath.Join(filepath.Dir(cleanDir), legacyAppDataDirName)
+		migrateLegacyDataDir(legacyDir, cleanDir)
 	}
 
 	s := &Store{
@@ -589,17 +596,50 @@ func hashPathID(key string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func writeJSONAtomic(targetPath string, value any) error {
-	dir := filepath.Dir(targetPath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("ensure dir %q: %w", dir, err)
+// migrateLegacyDataDir non-destructively copies settings and history files from
+// the legacy MangaReader data directory when they do not yet exist in targetDir.
+func migrateLegacyDataDir(legacyDir, targetDir string) {
+	info, err := os.Stat(legacyDir)
+	if err != nil || !info.IsDir() {
+		return
 	}
 
+	for _, name := range []string{settingsFileName, historyFileName} {
+		dst := filepath.Join(targetDir, name)
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+
+		src := filepath.Join(legacyDir, name)
+		srcInfo, err := os.Stat(src)
+		if err != nil || srcInfo.IsDir() {
+			continue
+		}
+
+		data, err := os.ReadFile(src)
+		if err != nil {
+			continue
+		}
+		_ = writeFileAtomic(dst, data)
+	}
+}
+
+func writeJSONAtomic(targetPath string, value any) error {
 	payload, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal json: %w", err)
 	}
 	payload = append(payload, '\n')
+	return writeFileAtomic(targetPath, payload)
+}
+
+func writeFileAtomic(targetPath string, payload []byte) error {
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("ensure dir %q: %w", dir, err)
+	}
 
 	tmpFile, err := os.CreateTemp(dir, filepath.Base(targetPath)+".tmp-*")
 	if err != nil {

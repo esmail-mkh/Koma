@@ -14,14 +14,14 @@ func TestResolveDataDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveDataDir returned error: %v", err)
 	}
-	expectedSuffix := filepath.Join("EMKH_Apps", "MangaReader")
+	expectedSuffix := filepath.Join("EMKH_Apps", "Koma")
 	if !strings.HasSuffix(dir, expectedSuffix) {
 		t.Fatalf("expected dataDir %q to end with %q", dir, expectedSuffix)
 	}
 }
 
 func TestSettingsDefaultsAndAtomicPersistence(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "EMKH_Apps", "MangaReader")
+	dir := filepath.Join(t.TempDir(), "EMKH_Apps", "Koma")
 	store, err := NewStore(dir)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
@@ -190,4 +190,111 @@ func TestStoreConcurrentAccess(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestLegacyMangaReaderMigration(t *testing.T) {
+	root := t.TempDir()
+	legacyDir := filepath.Join(root, "EMKH_Apps", "MangaReader")
+	komaDir := filepath.Join(root, "EMKH_Apps", "Koma")
+
+	legacyStore, err := NewStore(legacyDir)
+	if err != nil {
+		t.Fatalf("NewStore legacy failed: %v", err)
+	}
+	legacySettings := legacyStore.GetSettings()
+	legacySettings.Language = "fa"
+	legacySettings.Theme = "light"
+	legacySettings.FitMode = "custom"
+	legacySettings.Zoom = 65
+	if err := legacyStore.SaveSettings(legacySettings); err != nil {
+		t.Fatalf("SaveSettings legacy failed: %v", err)
+	}
+	chapterPath := filepath.Join(root, "manga", "ch01.cbz")
+	if err := legacyStore.UpdateProgress(chapterPath, "Chapter 1", "archive", 5, 18, 0.42); err != nil {
+		t.Fatalf("UpdateProgress legacy failed: %v", err)
+	}
+	if _, err := legacyStore.ToggleBookmark(chapterPath, "Chapter 1", "archive", 5, 18); err != nil {
+		t.Fatalf("ToggleBookmark legacy failed: %v", err)
+	}
+
+	komaStore, err := NewStore(komaDir)
+	if err != nil {
+		t.Fatalf("NewStore koma failed: %v", err)
+	}
+	gotSettings := komaStore.GetSettings()
+	if gotSettings.Language != "fa" || gotSettings.Theme != "light" || gotSettings.FitMode != "custom" || gotSettings.Zoom != 65 {
+		t.Fatalf("expected migrated settings, got %+v", gotSettings)
+	}
+	gotHist := komaStore.GetHistory()
+	if len(gotHist) != 1 || gotHist[0].LastPage != 5 || !gotHist[0].Bookmarked {
+		t.Fatalf("expected migrated history entry, got %+v", gotHist)
+	}
+
+	// Legacy files must remain intact (non-destructive copy).
+	if _, err := os.Stat(filepath.Join(legacyDir, settingsFileName)); err != nil {
+		t.Fatalf("expected legacy settings.json preserved: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(legacyDir, historyFileName)); err != nil {
+		t.Fatalf("expected legacy history.json preserved: %v", err)
+	}
+
+	// Once Koma has its own files (including cleared history), later reloads must not overwrite them.
+	gotSettings.Zoom = 125
+	if err := komaStore.SaveSettings(gotSettings); err != nil {
+		t.Fatalf("SaveSettings koma failed: %v", err)
+	}
+	if err := komaStore.ClearHistory(); err != nil {
+		t.Fatalf("ClearHistory koma failed: %v", err)
+	}
+
+	reloaded, err := NewStore(komaDir)
+	if err != nil {
+		t.Fatalf("reload NewStore koma failed: %v", err)
+	}
+	if reloaded.GetSettings().Zoom != 125 {
+		t.Fatalf("expected Zoom=125 preserved after reload, got %v", reloaded.GetSettings().Zoom)
+	}
+	if len(reloaded.GetHistory()) != 0 {
+		t.Fatalf("expected cleared history preserved after reload, got %d entries", len(reloaded.GetHistory()))
+	}
+}
+
+func TestLegacyMigrationPartialNonOverwriting(t *testing.T) {
+	root := t.TempDir()
+	legacyDir := filepath.Join(root, "EMKH_Apps", "MangaReader")
+	komaDir := filepath.Join(root, "EMKH_Apps", "Koma")
+
+	legacyStore, err := NewStore(legacyDir)
+	if err != nil {
+		t.Fatalf("NewStore legacy failed: %v", err)
+	}
+	legacySettings := legacyStore.GetSettings()
+	legacySettings.Zoom = 55
+	if err := legacyStore.SaveSettings(legacySettings); err != nil {
+		t.Fatalf("SaveSettings legacy failed: %v", err)
+	}
+	if err := legacyStore.UpdateProgress(filepath.Join(root, "ch02.cbz"), "Ch 2", "archive", 3, 12, 0.25); err != nil {
+		t.Fatalf("UpdateProgress legacy failed: %v", err)
+	}
+
+	// Pre-seed only settings.json in Koma before history.json exists there.
+	if err := os.MkdirAll(komaDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll koma failed: %v", err)
+	}
+	komaSeed := legacyStore.GetSettings()
+	komaSeed.Zoom = 140
+	if err := writeJSONAtomic(filepath.Join(komaDir, settingsFileName), komaSeed); err != nil {
+		t.Fatalf("seed koma settings failed: %v", err)
+	}
+
+	komaStore, err := NewStore(komaDir)
+	if err != nil {
+		t.Fatalf("NewStore koma failed: %v", err)
+	}
+	if komaStore.GetSettings().Zoom != 140 {
+		t.Fatalf("expected existing Koma settings preserved (Zoom=140), got %v", komaStore.GetSettings().Zoom)
+	}
+	if len(komaStore.GetHistory()) != 1 {
+		t.Fatalf("expected missing history.json migrated, got %d entries", len(komaStore.GetHistory()))
+	}
 }

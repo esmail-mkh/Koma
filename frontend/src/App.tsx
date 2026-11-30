@@ -37,9 +37,9 @@ import {
 export function App() {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS)
   const [appInfo, setAppInfo] = useState<AppInfo>({
-    name: 'MangaReader',
+    name: 'Koma',
     version: '1.0.0',
-    dataDir: 'Documents\\EMKH_Apps\\MangaReader',
+    dataDir: 'Documents\\EMKH_Apps\\Koma',
     githubUrl: 'https://github.com/esmail-mkh',
     telegramUrl: 'https://t.me/EsMailMKH',
     author: 'Esmaeil MKH',

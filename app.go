@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	appName        = "MangaReader"
+	appName        = "Koma"
 	appVersion     = "1.0.0"
 	appAuthor      = "Esmaeil MKH"
 	appGithubURL   = "https://github.com/esmail-mkh"
@@ -37,7 +37,7 @@ type App struct {
 func NewApp() *App {
 	store, err := storage.NewDefaultStore()
 	if err != nil {
-		fallbackDir := filepath.Join(os.TempDir(), "EMKH_Apps", "MangaReader")
+		fallbackDir := filepath.Join(os.TempDir(), "EMKH_Apps", "Koma")
 		store, _ = storage.NewStore(fallbackDir)
 	}
 	return NewAppWithStore(store)

@@ -1,7 +1,7 @@
 import { TranslationStrings } from './types'
 
 export const en: TranslationStrings = {
-  appName: 'MangaReader',
+  appName: 'Koma',
   appTagline: 'Fast, distraction-free manga & webtoon reader',
   titleBar: {
     toggleSidebar: 'Toggle sidebar (M)',
@@ -15,7 +15,7 @@ export const en: TranslationStrings = {
     switchLanguage: 'تغییر زبان به فارسی',
     settings: 'Reader Settings (G)',
     shortcuts: 'Keyboard Shortcuts (?)',
-    about: 'About MangaReader',
+    about: 'About Koma',
     fullscreenEnter: 'Zen Fullscreen (F)',
     fullscreenExit: 'Exit Fullscreen (F)',
     minimize: 'Minimize',
@@ -155,10 +155,10 @@ export const en: TranslationStrings = {
     languageLabel: 'Language',
   },
   about: {
-    title: 'About MangaReader',
+    title: 'About Koma',
     close: 'Close',
     role: 'Creator & Developer',
-    bio: 'Crafted with a focus on speed, clean typography, and comfortable long-form manga and webtoon reading.',
+    bio: 'Koma is crafted with a focus on speed, clean typography, and comfortable long-form manga and webtoon reading.',
     githubLabel: 'GitHub',
     telegramLabel: 'Telegram',
     openLink: 'Open',
