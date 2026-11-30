@@ -2,18 +2,27 @@ package main
 
 import (
 	"embed"
+	"log"
+	"net/http"
+	"runtime"
+	"strings"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"manga-reader/internal/models"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func init() {
+	application.RegisterEvent[*models.OpenResult]("files-dropped")
+}
+
 func main() {
-	app := NewApp()
-	settings := app.GetSettings()
+	svc := NewKomaService()
+	settings := svc.GetSettings()
 
 	winWidth := 1360
 	winHeight := 860
@@ -21,37 +30,76 @@ func main() {
 		winWidth = settings.WindowWidth
 		winHeight = settings.WindowHeight
 	}
-	startState := options.Normal
+	startState := application.WindowStateNormal
 	if settings.WindowMaximized {
-		startState = options.Maximised
+		startState = application.WindowStateMaximised
 	}
 
-	err := wails.Run(&options.App{
-		Title:            "Koma",
+	isMobile := runtime.GOOS == "android" || runtime.GOOS == "ios"
+
+	app := application.New(application.Options{
+		Name:        appName,
+		Description: "Fast offline Manga & Comic Reader",
+		Services: []application.Service{
+			application.NewService(svc),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+			Middleware: func(next http.Handler) http.Handler {
+				media := svc.mediaHandler()
+				return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+					if strings.HasPrefix(req.URL.Path, "/manga-media/") {
+						media.ServeHTTP(rw, req)
+						return
+					}
+					next.ServeHTTP(rw, req)
+				})
+			},
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		Linux: application.LinuxOptions{
+			ProgramName:   appName,
+			ApplicationID: "com.esmailmkh.koma",
+		},
+		Android: application.AndroidOptions{
+			BackgroundColour: application.NewRGB(11, 14, 23),
+		},
+	})
+
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "main",
+		Title:            appName,
 		Width:            winWidth,
 		Height:           winHeight,
 		MinWidth:         960,
 		MinHeight:        640,
-		WindowStartState: startState,
-		Frameless:        true,
-		DragAndDrop: &options.DragAndDrop{
-			EnableFileDrop:     true,
-			DisableWebViewDrop: false,
+		StartState:       startState,
+		Frameless:        !isMobile,
+		EnableFileDrop:   !isMobile,
+		BackgroundColour: application.NewRGB(11, 14, 23),
+		URL:              "/",
+		Mac: application.MacWindow{
+			Backdrop: application.MacBackdropNormal,
+			TitleBar: application.MacTitleBarHiddenInset,
 		},
-		AssetServer: &assetserver.Options{
-			Assets:  assets,
-			Handler: app.mediaHandler(),
-		},
-		BackgroundColour: options.NewRGB(11, 14, 23),
-		OnStartup:        app.startup,
-		OnDomReady:       app.domReady,
-		OnBeforeClose:    app.beforeClose,
-		Bind: []interface{}{
-			app,
+		Windows: application.WindowsWindow{
+			Theme: application.Dark,
 		},
 	})
 
-	if err != nil {
-		println("Error:", err.Error())
+	if !isMobile {
+		win.RegisterHook(events.Common.WindowClosing, func(_ *application.WindowEvent) {
+			svc.saveWindowGeometry(win)
+		})
+
+		win.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+			svc.handleDroppedPaths(event.Context().DroppedFiles())
+		})
+	}
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
 	}
 }

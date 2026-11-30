@@ -56,6 +56,8 @@ export const en: TranslationStrings = {
     headline: 'Read manga at full speed.',
     subheadline:
       'Drop folders, CBZ, CBR, ZIP, RAR, 7Z archives, or loose images anywhere in the window to start reading immediately.',
+    subheadlineMobile:
+      'Open CBZ, CBR, CB7, ZIP, RAR, 7Z archives or image files from your device to start reading immediately.',
     openImagesTitle: 'Open Images',
     openImagesDesc: 'Select PNG, JPG, WebP, AVIF, or GIF files',
     openArchivesTitle: 'Open Archives',
@@ -168,7 +170,7 @@ export const en: TranslationStrings = {
     openDataFolder: 'Open Folder',
     versionLabel: 'Version',
     stackLabel: 'Engine',
-    stackValue: 'Go + Wails v2 + React + TypeScript',
+    stackValue: 'Go + Wails v3 + React + TypeScript',
   },
   shortcuts: {
     title: 'Keyboard & Mouse Shortcuts',

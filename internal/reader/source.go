@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -194,6 +195,9 @@ func openArchiveChapter(parentCtx context.Context, cache *LRUCache, archivePath,
 	}
 	if parentDir == "" {
 		parentDir = filepath.Dir(cleanPath)
+	}
+	if runtime.GOOS == "android" || isWailsPickerPath(cleanPath) {
+		parentDir = ""
 	}
 	chapterID := makeChapterID("archive", cleanPath)
 

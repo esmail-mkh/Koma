@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="Koma.exe"
+        Arguments=""
+        InstallLocation="C:\Program Files\EMKH_Apps\Koma">
+    </Installer>
+    <PackageInformation
+        PackageName="Koma"
+        PackageDisplayName="Koma"
+        PublisherName="CN=EMKH_Apps"
+        PublisherDisplayName="EMKH_Apps"
+        Version="1.0.0.0"
+        PackageDescription="Fast offline Manga &amp; Comic Reader">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="com.esmailmkh.koma"
+                Description="Fast offline Manga &amp; Comic Reader"
+                DisplayName="Koma"
+                ExecutableName="Koma.exe"
+                EntryPoint="Windows.FullTrustApplication">
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>Koma</DisplayName>
+            <PublisherDisplayName>EMKH_Apps</PublisherDisplayName>
+            <Description>Fast offline Manga &amp; Comic Reader</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="koma.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Koma
+Comment=Fast offline Manga & Comic Reader
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/Koma %u
+Terminal=false
+Type=Application
+Icon=Koma
+Categories=Graphics;Viewer;
+StartupWMClass=Koma
+MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cb7;

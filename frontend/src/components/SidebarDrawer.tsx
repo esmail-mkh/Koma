@@ -23,6 +23,7 @@ interface SidebarDrawerProps {
   t: TranslationStrings
   language: Language
   isOpen: boolean
+  isMobileViewport: boolean
   activeTab: 'chapters' | 'history'
   onTabChange: (tab: 'chapters' | 'history') => void
   chapters: ChapterSummary[]
@@ -41,6 +42,7 @@ interface SidebarDrawerProps {
   onOpenHistoryEntry: (entry: HistoryEntry) => void
   onToggleHistoryBookmark: (entry: HistoryEntry) => void
   onClearHistory: () => void
+  onCloseDrawer: () => void
 }
 
 function getSourceIcon(sourceType: string) {
@@ -60,6 +62,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   t,
   language,
   isOpen,
+  isMobileViewport,
   activeTab,
   onTabChange,
   chapters,
@@ -78,6 +81,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onOpenHistoryEntry,
   onToggleHistoryBookmark,
   onClearHistory,
+  onCloseDrawer,
 }) => {
   const isRTL = language === 'fa'
   const [bookmarksOnly, setBookmarksOnly] = useState(false)
@@ -91,23 +95,16 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   const activeId = activeChapter?.chapter.id
   const siblings = activeChapter?.siblings ?? []
 
-  return (
-    <aside
-      aria-hidden={!isOpen}
-      inert={!isOpen}
-      className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)] select-none transition-[width,opacity,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isOpen
-          ? 'w-[290px] border-e border-[var(--border-hairline)] opacity-100'
-          : 'pointer-events-none w-0 border-e-0 border-transparent opacity-0'
+  const drawerContent = (
+    <div
+      className={`flex h-full shrink-0 flex-col transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isMobileViewport
+          ? 'w-full'
+          : isOpen
+            ? 'w-[290px] translate-x-0 opacity-100'
+            : 'w-[290px] ltr:-translate-x-5 rtl:translate-x-5 opacity-0'
       }`}
     >
-      <div
-        className={`flex h-full w-[290px] shrink-0 flex-col transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isOpen
-            ? 'translate-x-0 opacity-100'
-            : 'ltr:-translate-x-5 rtl:translate-x-5 opacity-0'
-        }`}
-      >
       {/* Top 2-Tab Bar */}
       <div className="flex items-center gap-1 border-b border-[var(--border-hairline)] p-2">
         <button
@@ -140,6 +137,18 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           <Clock className="h-3.5 w-3.5" />
           <span>{t.sidebar.historyTab}</span>
         </button>
+
+        {isMobileViewport && (
+          <button
+            type="button"
+            onClick={onCloseDrawer}
+            title={t.about.close}
+            aria-label={t.about.close}
+            className="ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Tab Body */}
@@ -494,7 +503,47 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           </div>
         </div>
       )}
-      </div>
+    </div>
+  )
+
+  if (isMobileViewport) {
+    return (
+      <>
+        <div
+          aria-hidden={!isOpen}
+          onClick={onCloseDrawer}
+          className={`fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
+            isOpen
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
+        />
+        <aside
+          aria-hidden={!isOpen}
+          inert={!isOpen}
+          className={`glass-panel fixed inset-y-0 start-0 z-40 flex h-full w-[290px] max-w-[85vw] flex-col overflow-hidden border-e border-[var(--border-strong)] bg-[var(--bg-surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl select-none transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isOpen
+              ? 'pointer-events-auto translate-x-0 opacity-100'
+              : 'pointer-events-none ltr:-translate-x-full rtl:translate-x-full opacity-0'
+          }`}
+        >
+          {drawerContent}
+        </aside>
+      </>
+    )
+  }
+
+  return (
+    <aside
+      aria-hidden={!isOpen}
+      inert={!isOpen}
+      className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)] select-none transition-[width,opacity,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isOpen
+          ? 'w-[290px] border-e border-[var(--border-hairline)] opacity-100'
+          : 'pointer-events-none w-0 border-e-0 border-transparent opacity-0'
+      }`}
+    >
+      {drawerContent}
     </aside>
   )
 }

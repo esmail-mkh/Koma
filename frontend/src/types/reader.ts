@@ -98,6 +98,13 @@ export interface AppInfo {
   author: string
 }
 
+export interface PlatformInfo {
+  os: string
+  isMobile: boolean
+  canPickFolder: boolean
+  canOpenDataFolder: boolean
+}
+
 export interface ToastMessage {
   id: string
   kind: 'info' | 'success' | 'error' | 'warning'

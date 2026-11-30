@@ -21,6 +21,8 @@ interface FloatingHudProps {
   language: Language
   isFullscreen: boolean
   zenVisible: boolean
+  isMobileViewport: boolean
+  mobileHudHidden: boolean
   currentPage: number
   totalPages: number
   isBookmarked: boolean
@@ -58,6 +60,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   language,
   isFullscreen,
   zenVisible,
+  isMobileViewport,
+  mobileHudHidden,
   currentPage,
   totalPages,
   isBookmarked,
@@ -99,7 +103,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
   useEffect(() => {
     if (!speedPopoverOpen && !jumpOpen) return
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       if (speedPopRef.current && !speedPopRef.current.contains(e.target as Node)) {
         setSpeedPopoverOpen(false)
       }
@@ -107,8 +111,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         setJumpOpen(false)
       }
     }
-    window.addEventListener('mousedown', handleOutside)
-    return () => window.removeEventListener('mousedown', handleOutside)
+    window.addEventListener('pointerdown', handleOutside)
+    return () => window.removeEventListener('pointerdown', handleOutside)
   }, [speedPopoverOpen, jumpOpen])
 
   const submitJump = (e: React.FormEvent) => {
@@ -131,16 +135,17 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
       ? '100%'
       : `${Math.round(zoom)}%`
 
-  const hidden = isFullscreen && !zenVisible
+  const hidden =
+    (isFullscreen && !zenVisible) || (isMobileViewport && mobileHudHidden)
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-4 z-30 flex flex-col items-center px-4 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 flex flex-col items-center px-2 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-4 ${
         hidden ? 'translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
       }`}
     >
       <div
-        className={`glass-panel pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-strong)] px-3 py-2 ${
+        className={`glass-panel pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-[var(--border-strong)] px-2 py-1.5 sm:gap-1.5 sm:px-3 sm:py-2 ${
           hidden ? 'pointer-events-none' : ''
         }`}
       >
@@ -178,7 +183,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         </div>
 
         {/* Scrubber + Page Indicator + Jump Popover */}
-        <div className="flex items-center gap-2.5 px-1">
+        <div className="flex items-center gap-2 px-0.5 sm:gap-2.5 sm:px-1">
           <input
             type="range"
             min={1}
@@ -186,7 +191,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             value={Math.min(totalPages, currentPage + 1)}
             onChange={(e) => onSelectPage(Number(e.target.value) - 1)}
             aria-label={t.hud.jumpToPage}
-            className="mr-slider w-28 sm:w-44"
+            className="mr-slider w-20 min-[400px]:w-28 sm:w-44"
           />
 
           <div ref={jumpPopRef} className="relative">
@@ -264,7 +269,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           </button>
         </div>
 
-        <div className="mx-0.5 h-5 w-px bg-[var(--border-hairline)]" />
+        <div className="mx-0.5 hidden h-5 w-px bg-[var(--border-hairline)] sm:block" />
 
         {/* Quick Zoom Controls */}
         <div dir="ltr" className="hidden items-center gap-0.5 sm:flex">
@@ -333,7 +338,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
               {speedMounted && (
                 <div
-                  className={`glass-panel absolute bottom-11 left-1/2 z-40 w-60 -translate-x-1/2 origin-bottom rounded-xl border border-[var(--border-strong)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  className={`glass-panel absolute end-0 bottom-11 z-40 w-60 max-w-[calc(100vw-2rem)] origin-bottom rounded-xl border border-[var(--border-strong)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:left-1/2 sm:end-auto sm:-translate-x-1/2 ${
                     speedEntered
                       ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                       : 'pointer-events-none translate-y-2 scale-95 opacity-0'
@@ -384,7 +389,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           </>
         )}
 
-        <div className="mx-0.5 h-5 w-px bg-[var(--border-hairline)]" />
+        <div className="mx-0.5 hidden h-5 w-px bg-[var(--border-hairline)] sm:block" />
 
         {/* Bookmark & Thumbnails */}
         <button

@@ -21,6 +21,7 @@ interface AboutModalProps {
   t: TranslationStrings
   language: Language
   isOpen: boolean
+  canOpenDataFolder: boolean
   appInfo: AppInfo
   onOpenExternal: (url: string) => void
   onOpenDataFolder: () => void
@@ -32,6 +33,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   t,
   language,
   isOpen,
+  canOpenDataFolder,
   appInfo,
   onOpenExternal,
   onOpenDataFolder,
@@ -76,7 +78,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-modal-title"
-        className={`glass-panel relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`glass-panel relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'scale-100 translate-y-0 opacity-100'
             : 'scale-[0.95] translate-y-3 opacity-0'
@@ -219,14 +221,16 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
                 {t.about.storageLabel}
               </span>
-              <button
-                type="button"
-                onClick={onOpenDataFolder}
-                className="ui-transition inline-flex items-center gap-1 rounded-md bg-[var(--bg-active)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:opacity-90 active:scale-[0.98]"
-              >
-                <FolderOpen className="h-3 w-3" />
-                <span>{t.about.openDataFolder}</span>
-              </button>
+              {canOpenDataFolder && (
+                <button
+                  type="button"
+                  onClick={onOpenDataFolder}
+                  className="ui-transition inline-flex items-center gap-1 rounded-md bg-[var(--bg-active)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:opacity-90 active:scale-[0.98]"
+                >
+                  <FolderOpen className="h-3 w-3" />
+                  <span>{t.about.openDataFolder}</span>
+                </button>
+              )}
             </div>
             <p
               dir="ltr"

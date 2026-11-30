@@ -1,35 +1,6 @@
-import {
-  ActivateChapter as WailsActivateChapter,
-  ClearHistory as WailsClearHistory,
-  CloseAllChapters as WailsCloseAllChapters,
-  CloseChapter as WailsCloseChapter,
-  GetAppInfo as WailsGetAppInfo,
-  GetHistory as WailsGetHistory,
-  GetSettings as WailsGetSettings,
-  OpenAnyFilesDialog as WailsOpenAnyFilesDialog,
-  OpenArchivesDialog as WailsOpenArchivesDialog,
-  OpenDataFolder as WailsOpenDataFolder,
-  OpenExternalURL as WailsOpenExternalURL,
-  OpenFolderDialog as WailsOpenFolderDialog,
-  OpenImageFilesDialog as WailsOpenImageFilesDialog,
-  OpenPaths as WailsOpenPaths,
-  OpenSiblingChapter as WailsOpenSiblingChapter,
-  PrefetchChapter as WailsPrefetchChapter,
-  PrefetchPages as WailsPrefetchPages,
-  SaveSettings as WailsSaveSettings,
-  ToggleBookmark as WailsToggleBookmark,
-  UpdateProgress as WailsUpdateProgress,
-  WindowClose as WailsWindowClose,
-  WindowIsMaximised as WailsWindowIsMaximised,
-  WindowMinimise as WailsWindowMinimise,
-  WindowToggleFullscreen as WailsWindowToggleFullscreen,
-  WindowToggleMaximise as WailsWindowToggleMaximise,
-} from '../../wailsjs/go/main/App'
-import { models } from '../../wailsjs/go/models'
-import {
-  EventsOn as WailsEventsOn,
-  OnFileDrop as WailsOnFileDrop,
-} from '../../wailsjs/runtime/runtime'
+import { Events } from '@wailsio/runtime'
+import { KomaService } from '../../bindings/manga-reader'
+import type * as WailsModels from '../../bindings/manga-reader/internal/models'
 import {
   AppInfo,
   ChapterContent,
@@ -39,6 +10,7 @@ import {
   HistoryEntry,
   OpenResult,
   PageInfo,
+  PlatformInfo,
   ReaderSettings,
 } from '../types/reader'
 
@@ -46,17 +18,47 @@ const LS_SETTINGS_KEY = 'mr_browser_settings_v1'
 const LS_HISTORY_KEY = 'mr_browser_history_v1'
 
 export function isWailsEnv(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    Boolean((window as unknown as { go?: { main?: { App?: unknown } } }).go?.main?.App)
+  if (typeof window === 'undefined') return false
+  const win = window as unknown as {
+    chrome?: { webview?: { postMessage?: unknown } }
+    webkit?: { messageHandlers?: { external?: { postMessage?: unknown } } }
+    wails?: { invoke?: unknown; invokeAsync?: unknown }
+    _wails?: { environment?: unknown }
+  }
+  return Boolean(
+    win._wails?.environment ||
+      win.chrome?.webview?.postMessage ||
+      win.webkit?.messageHandlers?.external?.postMessage ||
+      win.wails?.invoke ||
+      win.wails?.invokeAsync,
   )
 }
 
 export function isWailsRuntimeEnv(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    Boolean((window as unknown as { runtime?: unknown }).runtime)
-  )
+  return isWailsEnv()
+}
+
+function normalizeChapterContent(
+  raw: WailsModels.ChapterContent | null | undefined,
+): ChapterContent | undefined {
+  if (!raw) return undefined
+  return {
+    chapter: raw.chapter,
+    pages: Array.isArray(raw.pages) ? raw.pages : [],
+    siblings: Array.isArray(raw.siblings) ? raw.siblings : [],
+    loadMs: raw.loadMs ?? 0,
+  }
+}
+
+function normalizeOpenResult(
+  raw: WailsModels.OpenResult | null | undefined,
+): OpenResult | null {
+  if (!raw) return null
+  return {
+    chapters: Array.isArray(raw.chapters) ? raw.chapters : [],
+    active: normalizeChapterContent(raw.active),
+    errors: Array.isArray(raw.errors) ? raw.errors : [],
+  }
 }
 
 function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): ReaderSettings {
@@ -238,13 +240,28 @@ export function createBrowserImageFilesResult(files: File[]): OpenResult {
   }
 }
 
-let activeFileDropCallback: ((paths: string[]) => void) | null = null
-let registeredFileDropHandler: unknown = null
-
 export const api = {
+  async getPlatformInfo(): Promise<PlatformInfo> {
+    if (isWailsEnv()) {
+      const info = await KomaService.GetPlatformInfo()
+      return {
+        os: info?.os || 'unknown',
+        isMobile: Boolean(info?.isMobile),
+        canPickFolder: Boolean(info?.canPickFolder),
+        canOpenDataFolder: Boolean(info?.canOpenDataFolder),
+      }
+    }
+    return {
+      os: 'web',
+      isMobile: false,
+      canPickFolder: false,
+      canOpenDataFolder: false,
+    }
+  },
+
   async getSettings(): Promise<ReaderSettings> {
     if (isWailsEnv()) {
-      const res = await WailsGetSettings()
+      const res = await KomaService.GetSettings()
       return normalizeSettings(res as unknown as Partial<ReaderSettings>)
     }
     try {
@@ -264,7 +281,7 @@ export const api = {
       // ignore cache errors
     }
     if (isWailsEnv()) {
-      await WailsSaveSettings(models.ReaderSettings.createFrom(settings))
+      await KomaService.SaveSettings(settings)
       return
     }
     try {
@@ -276,7 +293,7 @@ export const api = {
 
   async getAppInfo(): Promise<AppInfo> {
     if (isWailsEnv()) {
-      const info = await WailsGetAppInfo()
+      const info = await KomaService.GetAppInfo()
       return {
         name: info.name || 'Koma',
         version: info.version || '1.0.0',
@@ -298,7 +315,7 @@ export const api = {
 
   async getHistory(): Promise<HistoryEntry[]> {
     if (isWailsEnv()) {
-      const list = await WailsGetHistory()
+      const list = await KomaService.GetHistory()
       return Array.isArray(list) ? list : []
     }
     try {
@@ -319,7 +336,7 @@ export const api = {
   ): Promise<void> {
     if (!path) return
     if (isWailsEnv()) {
-      await WailsUpdateProgress(path, title, sourceType, page, totalPages, scrollRatio)
+      await KomaService.UpdateProgress(path, title, sourceType, page, totalPages, scrollRatio)
       return
     }
     try {
@@ -353,7 +370,7 @@ export const api = {
   ): Promise<boolean> {
     if (!path) return false
     if (isWailsEnv()) {
-      return await WailsToggleBookmark(path, title, sourceType, page, totalPages)
+      return await KomaService.ToggleBookmark(path, title, sourceType, page, totalPages)
     }
     const list = await api.getHistory()
     const idx = list.findIndex((h) => h.path === path)
@@ -380,7 +397,7 @@ export const api = {
 
   async clearHistory(): Promise<void> {
     if (isWailsEnv()) {
-      await WailsClearHistory()
+      await KomaService.ClearHistory()
       return
     }
     localStorage.removeItem(LS_HISTORY_KEY)
@@ -388,35 +405,35 @@ export const api = {
 
   async openImageFilesDialog(): Promise<OpenResult | null> {
     if (isWailsEnv()) {
-      return (await WailsOpenImageFilesDialog()) ?? null
+      return normalizeOpenResult(await KomaService.OpenImageFilesDialog())
     }
     return null
   },
 
   async openArchivesDialog(): Promise<OpenResult | null> {
     if (isWailsEnv()) {
-      return (await WailsOpenArchivesDialog()) ?? null
+      return normalizeOpenResult(await KomaService.OpenArchivesDialog())
     }
     return null
   },
 
   async openFolderDialog(): Promise<OpenResult | null> {
     if (isWailsEnv()) {
-      return (await WailsOpenFolderDialog()) ?? null
+      return normalizeOpenResult(await KomaService.OpenFolderDialog())
     }
     return null
   },
 
   async openAnyFilesDialog(): Promise<OpenResult | null> {
     if (isWailsEnv()) {
-      return (await WailsOpenAnyFilesDialog()) ?? null
+      return normalizeOpenResult(await KomaService.OpenAnyFilesDialog())
     }
     return null
   },
 
   async openPaths(paths: string[]): Promise<OpenResult | null> {
     if (isWailsEnv()) {
-      return (await WailsOpenPaths(paths)) ?? null
+      return normalizeOpenResult(await KomaService.OpenPaths(paths))
     }
     if (paths.some((p) => p.startsWith('/demo/'))) {
       const targetId = paths[0].includes('02') ? 'demo-ch-2' : 'demo-ch-1'
@@ -432,21 +449,21 @@ export const api = {
 
   async activateChapter(chapterId: string): Promise<ChapterContent | null> {
     if (isWailsEnv()) {
-      return (await WailsActivateChapter(chapterId)) ?? null
+      return normalizeChapterContent(await KomaService.ActivateChapter(chapterId)) ?? null
     }
     return browserChapterCache.get(chapterId) ?? null
   },
 
   async openSiblingChapter(path: string): Promise<OpenResult | null> {
     if (isWailsEnv()) {
-      return (await WailsOpenSiblingChapter(path)) ?? null
+      return normalizeOpenResult(await KomaService.OpenSiblingChapter(path))
     }
     return api.openPaths([path])
   },
 
   async closeChapter(chapterId: string): Promise<void> {
     if (isWailsEnv()) {
-      await WailsCloseChapter(chapterId)
+      await KomaService.CloseChapter(chapterId)
       return
     }
     browserChapterCache.delete(chapterId)
@@ -456,7 +473,7 @@ export const api = {
 
   async closeAllChapters(): Promise<void> {
     if (isWailsEnv()) {
-      await WailsCloseAllChapters()
+      await KomaService.CloseAllChapters()
       return
     }
     browserChapterCache.clear()
@@ -466,45 +483,45 @@ export const api = {
   prefetchChapter(chapterId: string): void {
     if (!chapterId) return
     if (isWailsEnv()) {
-      void WailsPrefetchChapter(chapterId)
+      void KomaService.PrefetchChapter(chapterId)
     }
   },
 
   prefetchPages(chapterId: string, fromPage: number, count: number): void {
     if (!chapterId) return
     if (isWailsEnv()) {
-      void WailsPrefetchPages(chapterId, fromPage, count)
+      void KomaService.PrefetchPages(chapterId, fromPage, count)
     }
   },
 
   windowMinimise(): void {
     if (isWailsEnv()) {
-      void WailsWindowMinimise()
+      void KomaService.WindowMinimise()
     }
   },
 
   windowToggleMaximise(): void {
     if (isWailsEnv()) {
-      void WailsWindowToggleMaximise()
+      void KomaService.WindowToggleMaximise()
     }
   },
 
   windowClose(): void {
     if (isWailsEnv()) {
-      void WailsWindowClose()
+      void KomaService.WindowClose()
     }
   },
 
   async windowIsMaximised(): Promise<boolean> {
     if (isWailsEnv()) {
-      return await WailsWindowIsMaximised()
+      return await KomaService.WindowIsMaximised()
     }
     return Boolean(document.fullscreenElement)
   },
 
   async windowToggleFullscreen(): Promise<boolean> {
     if (isWailsEnv()) {
-      return await WailsWindowToggleFullscreen()
+      return await KomaService.WindowToggleFullscreen()
     }
     try {
       if (document.fullscreenElement) {
@@ -521,7 +538,7 @@ export const api = {
   openExternalURL(url: string): void {
     if (!url) return
     if (isWailsEnv()) {
-      void WailsOpenExternalURL(url)
+      void KomaService.OpenExternalURL(url)
       return
     }
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -529,49 +546,19 @@ export const api = {
 
   async openDataFolder(): Promise<void> {
     if (isWailsEnv()) {
-      await WailsOpenDataFolder()
+      await KomaService.OpenDataFolder()
     }
   },
 
-  registerFileDrop(onDropCallback?: (paths: string[]) => void): () => void {
-    const runtimeObj =
-      typeof window !== 'undefined'
-        ? (
-            window as unknown as {
-              runtime?: {
-                OnFileDrop?: unknown
-              }
-            }
-          ).runtime
-        : undefined
-
-    if (!isWailsRuntimeEnv() || typeof runtimeObj?.OnFileDrop !== 'function') {
-      return () => {}
-    }
-
-    const callback = onDropCallback ?? null
-    activeFileDropCallback = callback
-
-    // Keep WailsOnFileDrop registered across React StrictMode remounts: calling
-    // OnFileDropOff emits EXwails:file-drop, which would unregister Go's OnFileDrop.
-    if (registeredFileDropHandler !== runtimeObj.OnFileDrop) {
-      registeredFileDropHandler = runtimeObj.OnFileDrop
-      WailsOnFileDrop((_x, _y, paths) => {
-        activeFileDropCallback?.(Array.isArray(paths) ? paths : [])
-      }, false)
-    }
-
-    return () => {
-      if (callback !== null && activeFileDropCallback === callback) {
-        activeFileDropCallback = null
-      }
-    }
+  registerFileDrop(_onDropCallback?: (paths: string[]) => void): () => void {
+    return () => {}
   },
 
   onFilesDropped(cb: (result: OpenResult) => void): () => void {
     if (isWailsRuntimeEnv()) {
-      return WailsEventsOn('files-dropped', (payload: OpenResult) => {
-        if (payload) cb(payload)
+      return Events.On('files-dropped', (ev) => {
+        const normalized = normalizeOpenResult(ev.data)
+        if (normalized) cb(normalized)
       })
     }
     return () => {}

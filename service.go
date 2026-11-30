@@ -1,0 +1,441 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"manga-reader/internal/models"
+	"manga-reader/internal/reader"
+	"manga-reader/internal/storage"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	appName        = "Koma"
+	appVersion     = "1.0.0"
+	appAuthor      = "Esmaeil MKH"
+	appGithubURL   = "https://github.com/esmail-mkh"
+	appTelegramURL = "https://t.me/EsMailMKH"
+)
+
+// KomaService exposes the backend API bound to the Wails v3 frontend.
+type KomaService struct {
+	ctx    context.Context
+	store  *storage.Store
+	engine *reader.Engine
+}
+
+// NewKomaService creates a new KomaService backed by the default storage directory.
+func NewKomaService() *KomaService {
+	store, err := storage.NewDefaultStore()
+	if err != nil {
+		fallbackDir := filepath.Join(os.TempDir(), "EMKH_Apps", "Koma")
+		store, _ = storage.NewStore(fallbackDir)
+	}
+	return NewKomaServiceWithStore(store)
+}
+
+// NewKomaServiceWithStore creates a new KomaService backed by the supplied store.
+func NewKomaServiceWithStore(store *storage.Store) *KomaService {
+	return &KomaService{
+		store:  store,
+		engine: reader.NewEngine(store, reader.DefaultCacheBudgetBytes),
+	}
+}
+
+// ServiceStartup implements application.ServiceStartup.
+func (s *KomaService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	s.ctx = ctx
+	return nil
+}
+
+// ServiceShutdown implements application.ServiceShutdown.
+func (s *KomaService) ServiceShutdown() error {
+	if s.engine != nil {
+		s.engine.Close()
+	}
+	return nil
+}
+
+// mediaHandler streams chapter page images at /manga-media/{chapterId}/{pageIndex}.
+func (s *KomaService) mediaHandler() http.Handler {
+	if s.engine != nil {
+		return s.engine.MediaHandler()
+	}
+	return http.NotFoundHandler()
+}
+
+func isMobileRuntime() bool {
+	return runtime.GOOS == "android" || runtime.GOOS == "ios"
+}
+
+// saveWindowGeometry persists window size and maximized state before shutdown.
+func (s *KomaService) saveWindowGeometry(win application.Window) {
+	if isMobileRuntime() || s.store == nil || win == nil {
+		return
+	}
+	w, h := win.Size()
+	maximized := win.IsMaximised()
+	_ = s.store.UpdateWindowGeometry(w, h, maximized)
+}
+
+// handleDroppedPaths opens dropped filesystem paths and emits "files-dropped".
+func (s *KomaService) handleDroppedPaths(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	copied := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if strings.TrimSpace(p) != "" {
+			copied = append(copied, p)
+		}
+	}
+	if len(copied) == 0 {
+		return
+	}
+	go func(dropPaths []string) {
+		result, err := s.OpenPaths(dropPaths)
+		if err != nil {
+			result = &models.OpenResult{
+				Chapters: []models.ChapterSummary{},
+				Errors:   []string{err.Error()},
+			}
+		}
+		if app := application.Get(); app != nil && result != nil {
+			app.Event.Emit("files-dropped", result)
+		}
+	}(copied)
+}
+
+// GetPlatformInfo returns current OS and platform capability flags.
+func (s *KomaService) GetPlatformInfo() models.PlatformInfo {
+	isMobile := isMobileRuntime()
+	return models.PlatformInfo{
+		OS:                runtime.GOOS,
+		IsMobile:          isMobile,
+		CanPickFolder:     !isMobile,
+		CanOpenDataFolder: !isMobile,
+	}
+}
+
+// GetSettings returns the current reader and window settings.
+func (s *KomaService) GetSettings() models.ReaderSettings {
+	if s.store == nil {
+		return models.DefaultReaderSettings()
+	}
+	return s.store.GetSettings()
+}
+
+// SaveSettings persists reader and window settings.
+func (s *KomaService) SaveSettings(settings models.ReaderSettings) error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.SaveSettings(settings)
+}
+
+// GetAppInfo returns application metadata and local data directory info.
+func (s *KomaService) GetAppInfo() models.AppInfo {
+	dataDir := ""
+	if s.store != nil {
+		dataDir = s.store.DataDir()
+	}
+	return models.AppInfo{
+		Name:        appName,
+		Version:     appVersion,
+		DataDir:     dataDir,
+		GithubURL:   appGithubURL,
+		TelegramURL: appTelegramURL,
+		Author:      appAuthor,
+	}
+}
+
+// GetHistory returns persisted reading history entries.
+func (s *KomaService) GetHistory() []models.HistoryEntry {
+	if s.store == nil {
+		return []models.HistoryEntry{}
+	}
+	return s.store.GetHistory()
+}
+
+// UpdateProgress records reading progress for a chapter path.
+func (s *KomaService) UpdateProgress(path, title, sourceType string, page, totalPages int, scrollRatio float64) error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.UpdateProgress(path, title, sourceType, page, totalPages, scrollRatio)
+}
+
+// ToggleBookmark toggles bookmark status for a chapter path.
+func (s *KomaService) ToggleBookmark(path, title, sourceType string, page, totalPages int) (bool, error) {
+	if s.store == nil {
+		return false, errors.New("storage unavailable")
+	}
+	return s.store.ToggleBookmark(path, title, sourceType, page, totalPages)
+}
+
+// ClearHistory clears reading history.
+func (s *KomaService) ClearHistory() error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.ClearHistory()
+}
+
+func (s *KomaService) openMultiFileDialog(app *application.App, dlg *application.OpenFileDialogStruct) (*models.OpenResult, error) {
+	if win := app.Window.Current(); win != nil {
+		dlg.AttachToWindow(win)
+	}
+	paths, err := dlg.PromptForMultipleSelection()
+	if err != nil || len(paths) == 0 {
+		return nil, nil
+	}
+	return s.OpenPaths(paths)
+}
+
+// OpenImageFilesDialog opens a multi-file picker for image files.
+func (s *KomaService) OpenImageFilesDialog() (*models.OpenResult, error) {
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Open Manga Images").
+		CanChooseFiles(true).
+		AddFilter("Images (*.png, *.jpg, *.jpeg, *.webp, *.gif, *.bmp, *.avif)", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif")
+	return s.openMultiFileDialog(app, dlg)
+}
+
+// OpenArchivesDialog opens a multi-file picker for archive/comic files.
+func (s *KomaService) OpenArchivesDialog() (*models.OpenResult, error) {
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Open Comic Archives").
+		CanChooseFiles(true).
+		AddFilter("Comic Archives (*.cbz, *.zip, *.cbr, *.rar, *.cb7, *.7z)", "*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z")
+	return s.openMultiFileDialog(app, dlg)
+}
+
+// OpenFolderDialog opens a folder picker for a chapter or series directory.
+func (s *KomaService) OpenFolderDialog() (*models.OpenResult, error) {
+	if isMobileRuntime() {
+		return nil, errors.New("folder selection is not supported on mobile platforms")
+	}
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Open Manga Folder").
+		CanChooseDirectories(true).
+		CanChooseFiles(false)
+	if win := app.Window.Current(); win != nil {
+		dlg.AttachToWindow(win)
+	}
+	dir, err := dlg.PromptForSingleSelection()
+	if err != nil || strings.TrimSpace(dir) == "" {
+		return nil, nil
+	}
+	return s.OpenPaths([]string{dir})
+}
+
+// OpenAnyFilesDialog opens a file picker for images or archives.
+func (s *KomaService) OpenAnyFilesDialog() (*models.OpenResult, error) {
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Open Manga Files or Archives").
+		CanChooseFiles(true).
+		AddFilter("Manga & Comic Files (*.cbz, *.zip, *.cbr, *.rar, *.cb7, *.7z, Images)", "*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif").
+		AddFilter("Comic Archives (*.cbz, *.zip, *.cbr, *.rar, *.cb7, *.7z)", "*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z").
+		AddFilter("Images (*.png, *.jpg, *.jpeg, *.webp, *.gif, *.bmp, *.avif)", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif")
+	return s.openMultiFileDialog(app, dlg)
+}
+
+// OpenPaths opens files or folders directly from dropped or CLI paths.
+func (s *KomaService) OpenPaths(paths []string) (*models.OpenResult, error) {
+	if s.engine == nil {
+		return nil, errors.New("reader engine unavailable")
+	}
+	return s.engine.OpenPaths(paths)
+}
+
+// ActivateChapter switches the active chapter and returns its pages and siblings.
+func (s *KomaService) ActivateChapter(chapterId string) (*models.ChapterContent, error) {
+	if s.engine == nil {
+		return nil, errors.New("reader engine unavailable")
+	}
+	return s.engine.ActivateChapter(chapterId)
+}
+
+// OpenSiblingChapter opens an adjacent chapter by path.
+func (s *KomaService) OpenSiblingChapter(path string) (*models.OpenResult, error) {
+	if s.engine == nil {
+		return nil, errors.New("reader engine unavailable")
+	}
+	return s.engine.OpenSiblingChapter(path)
+}
+
+// CloseChapter removes a loaded chapter by ID.
+func (s *KomaService) CloseChapter(chapterId string) error {
+	if s.engine == nil {
+		return nil
+	}
+	return s.engine.CloseChapter(chapterId)
+}
+
+// CloseAllChapters clears all loaded chapters.
+func (s *KomaService) CloseAllChapters() error {
+	if s.engine == nil {
+		return nil
+	}
+	return s.engine.CloseAllChapters()
+}
+
+// PrefetchChapter warms the page cache for a chapter.
+func (s *KomaService) PrefetchChapter(chapterId string) {
+	if s.engine != nil {
+		s.engine.PrefetchChapter(chapterId)
+	}
+}
+
+// PrefetchPages warms the page cache for a range of pages.
+func (s *KomaService) PrefetchPages(chapterId string, fromPage int, count int) {
+	if s.engine != nil {
+		s.engine.PrefetchPages(chapterId, fromPage, count)
+	}
+}
+
+func currentWindow() application.Window {
+	app := application.Get()
+	if app == nil {
+		return nil
+	}
+	if win := app.Window.Current(); win != nil {
+		return win
+	}
+	windows := app.Window.GetAll()
+	if len(windows) > 0 {
+		return windows[0]
+	}
+	return nil
+}
+
+// WindowMinimise minimizes the application window.
+func (s *KomaService) WindowMinimise() {
+	if isMobileRuntime() {
+		return
+	}
+	if win := currentWindow(); win != nil {
+		win.Minimise()
+	}
+}
+
+// WindowToggleMaximise toggles between maximized and restored window states.
+func (s *KomaService) WindowToggleMaximise() {
+	if isMobileRuntime() {
+		return
+	}
+	if win := currentWindow(); win != nil {
+		win.ToggleMaximise()
+	}
+}
+
+// WindowClose closes the application window.
+func (s *KomaService) WindowClose() {
+	if isMobileRuntime() {
+		return
+	}
+	if win := currentWindow(); win != nil {
+		s.saveWindowGeometry(win)
+		win.Close()
+		return
+	}
+	if app := application.Get(); app != nil {
+		app.Quit()
+	}
+}
+
+// WindowIsMaximised reports whether the window is currently maximized.
+func (s *KomaService) WindowIsMaximised() bool {
+	if isMobileRuntime() {
+		return false
+	}
+	if win := currentWindow(); win != nil {
+		return win.IsMaximised()
+	}
+	return false
+}
+
+// WindowToggleFullscreen toggles fullscreen mode and returns the resulting state.
+func (s *KomaService) WindowToggleFullscreen() bool {
+	if isMobileRuntime() {
+		return false
+	}
+	win := currentWindow()
+	if win == nil {
+		return false
+	}
+	if win.IsFullscreen() {
+		win.UnFullscreen()
+		return false
+	}
+	win.Fullscreen()
+	return true
+}
+
+// OpenExternalURL opens a URL in the system default browser.
+func (s *KomaService) OpenExternalURL(url string) {
+	trimmed := strings.TrimSpace(url)
+	if !strings.HasPrefix(trimmed, "https://") && !strings.HasPrefix(trimmed, "http://") {
+		return
+	}
+	if isMobileRuntime() {
+		application.Mobile.OpenURL(trimmed)
+		return
+	}
+	if app := application.Get(); app != nil {
+		_ = app.Browser.OpenURL(trimmed)
+	}
+}
+
+// OpenDataFolder opens the application data directory in the OS file manager.
+func (s *KomaService) OpenDataFolder() error {
+	if isMobileRuntime() {
+		return errors.New("opening data folder is not supported on mobile platforms")
+	}
+	var dir string
+	if s.store != nil {
+		dir = s.store.DataDir()
+	}
+	if dir == "" {
+		resolved, err := storage.ResolveDataDir()
+		if err != nil {
+			return err
+		}
+		dir = resolved
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("explorer.exe", dir).Start()
+	case "darwin":
+		return exec.Command("open", dir).Start()
+	default:
+		return exec.Command("xdg-open", dir).Start()
+	}
+}

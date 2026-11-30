@@ -53,6 +53,7 @@ export interface TranslationStrings {
   welcome: {
     headline: string
     subheadline: string
+    subheadlineMobile: string
     openImagesTitle: string
     openImagesDesc: string
     openArchivesTitle: string

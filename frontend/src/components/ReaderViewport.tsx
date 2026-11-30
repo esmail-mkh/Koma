@@ -37,10 +37,12 @@ interface ReaderViewportProps {
   currentPage: number
   coverOffset: boolean
   isLoadingChapter: boolean
+  isMobileViewport: boolean
   canPrevChapter: boolean
   canNextChapter: boolean
   onPageChange: (pageIndex: number, scrollRatio: number) => void
   onZoomDelta: (deltaPercent: number) => void
+  onZoomSet: (zoomPercent: number) => void
   onPrevChapter: () => void
   onNextChapter: () => void
   onMiddleClickArea: () => void
@@ -334,10 +336,12 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       currentPage,
       coverOffset,
       isLoadingChapter,
+      isMobileViewport,
       canPrevChapter,
       canNextChapter,
       onPageChange,
       onZoomDelta,
+      onZoomSet,
       onPrevChapter,
       onNextChapter,
       onMiddleClickArea,
@@ -360,8 +364,35 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       readerMode: ReaderSettings['readerMode']
       layoutKey: string
     } | null>(null)
+    const prevPagedContextRef = useRef<{
+      chId: string
+      readerMode: ReaderSettings['readerMode']
+      zoomKey: string
+    } | null>(null)
+    const pagedAnchorRef = useRef<{
+      centerXRatio: number
+      centerYRatio: number
+    } | null>(null)
     const currentPageRef = useRef<number>(currentPage)
     currentPageRef.current = currentPage
+    const settingsRef = useRef(settings)
+    settingsRef.current = settings
+    const onZoomSetRef = useRef(onZoomSet)
+    onZoomSetRef.current = onZoomSet
+    const pagesLengthRef = useRef(pages.length)
+    pagesLengthRef.current = pages.length
+    const isRTLRef = useRef(isRTL)
+    isRTLRef.current = isRTL
+    const pinchStateRef = useRef({
+      active: false,
+      startDist: 0,
+      startZoom: 100,
+      lastAppliedZoom: 100,
+    })
+    const wasPinchGestureRef = useRef<boolean>(false)
+    const suppressNextTapUntilRef = useRef<number>(0)
+    const pinchBadgeTimerRef = useRef<number | null>(null)
+    const [pinchZoomBadge, setPinchZoomBadge] = useState<number | null>(null)
 
     const [naturalDims, setNaturalDims] = useState<
       Record<number, { width: number; height: number }>
@@ -421,6 +452,109 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       return () => el.removeEventListener('wheel', handleWheel)
     }, [onZoomDelta, settings.readerMode, isLoadingChapter, pages.length])
 
+    // Two-finger touch Pinch-to-Zoom with scroll anchor preservation
+    useEffect(() => {
+      const el = containerRef.current
+      if (!el) return
+
+      const getTouchDist = (t0: Touch, t1: Touch) =>
+        Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+
+      const capturePagedAnchor = () => {
+        const maxX = Math.max(0, el.scrollWidth - el.clientWidth)
+        const normLeft =
+          isRTLRef.current && maxX > 0 && el.scrollLeft <= 0
+            ? maxX + el.scrollLeft
+            : el.scrollLeft
+        pagedAnchorRef.current = {
+          centerXRatio: Math.max(
+            0,
+            Math.min(1, (normLeft + el.clientWidth * 0.5) / Math.max(1, el.scrollWidth)),
+          ),
+          centerYRatio: Math.max(
+            0,
+            Math.min(
+              1,
+              (el.scrollTop + el.clientHeight * 0.5) / Math.max(1, el.scrollHeight),
+            ),
+          ),
+        }
+      }
+
+      const handleTouchStart = (e: TouchEvent) => {
+        setHoverZone(null)
+        if (e.touches.length === 2) {
+          const dist = getTouchDist(e.touches[0], e.touches[1])
+          if (dist < 10) return
+          if (settingsRef.current.readerMode === 'webtoon') {
+            scrollAnchorRef.current = computeScrollAnchor(
+              el,
+              pageElsRef.current,
+              pagesLengthRef.current,
+              isRTLRef.current,
+            )
+          } else {
+            capturePagedAnchor()
+          }
+          const startZoom =
+            settingsRef.current.fitMode === 'custom' ? settingsRef.current.zoom : 100
+          pinchStateRef.current = {
+            active: true,
+            startDist: dist,
+            startZoom,
+            lastAppliedZoom: startZoom,
+          }
+          wasPinchGestureRef.current = true
+        } else if (e.touches.length === 1) {
+          wasPinchGestureRef.current = false
+        }
+      }
+
+      const handleTouchMove = (e: TouchEvent) => {
+        if (!pinchStateRef.current.active || e.touches.length !== 2) return
+        e.preventDefault()
+        const dist = getTouchDist(e.touches[0], e.touches[1])
+        const ratio = dist / pinchStateRef.current.startDist
+        const nextZoom = Math.max(
+          25,
+          Math.min(300, Math.round(pinchStateRef.current.startZoom * ratio)),
+        )
+        if (nextZoom !== pinchStateRef.current.lastAppliedZoom) {
+          pinchStateRef.current.lastAppliedZoom = nextZoom
+          onZoomSetRef.current(nextZoom)
+          setPinchZoomBadge(nextZoom)
+          if (pinchBadgeTimerRef.current !== null) {
+            window.clearTimeout(pinchBadgeTimerRef.current)
+          }
+          pinchBadgeTimerRef.current = window.setTimeout(() => {
+            setPinchZoomBadge(null)
+          }, 900)
+        }
+      }
+
+      const handleTouchEnd = (e: TouchEvent) => {
+        if (e.touches.length < 2 && pinchStateRef.current.active) {
+          pinchStateRef.current.active = false
+          suppressNextTapUntilRef.current = performance.now() + 380
+        }
+        if (e.touches.length === 0 && wasPinchGestureRef.current) {
+          suppressNextTapUntilRef.current = performance.now() + 380
+          wasPinchGestureRef.current = false
+        }
+      }
+
+      el.addEventListener('touchstart', handleTouchStart, { passive: true })
+      el.addEventListener('touchmove', handleTouchMove, { passive: false })
+      el.addEventListener('touchend', handleTouchEnd, { passive: true })
+      el.addEventListener('touchcancel', handleTouchEnd, { passive: true })
+      return () => {
+        el.removeEventListener('touchstart', handleTouchStart)
+        el.removeEventListener('touchmove', handleTouchMove)
+        el.removeEventListener('touchend', handleTouchEnd)
+        el.removeEventListener('touchcancel', handleTouchEnd)
+      }
+    }, [settings.readerMode, isLoadingChapter, pages.length])
+
     const handleDimensions = useCallback((index: number, w: number, h: number) => {
       setNaturalDims((prev) => {
         const existing = prev[index]
@@ -442,7 +576,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     // Compute webtoon column width cleanly
     const webtoonColumnWidth = useMemo(() => {
-      const avail = Math.max(320, viewportSize.w - 32)
+      const sidePad = viewportSize.w < 640 ? 0 : 32
+      const avail = Math.max(240, viewportSize.w - sidePad)
       const cap =
         settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
           ? Math.min(avail, settings.maxContentWidth)
@@ -512,13 +647,21 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       [scrollToPage, scrollStep, stepSpread],
     )
 
-    // Cancel pending animation frames on unmount
+    // Cancel pending animation frames & timers on unmount
     useEffect(() => {
       return () => {
         if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current)
         if (restoreRafRef.current !== null) cancelAnimationFrame(restoreRafRef.current)
+        if (pinchBadgeTimerRef.current !== null) {
+          window.clearTimeout(pinchBadgeTimerRef.current)
+        }
       }
     }, [])
+
+    // Reset paged scroll anchor when page changes
+    useEffect(() => {
+      pagedAnchorRef.current = null
+    }, [chapterContent.chapter.id, settings.readerMode, currentPage])
 
     // Reset dims and load state maps when chapter changes
     useEffect(() => {
@@ -665,9 +808,104 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       isRTL,
     ])
 
+    // Preserve scroll center on zoom changes in single/double paged modes
+    const pagedZoomKey = `${settings.fitMode}|${settings.zoom}|${settings.maxContentWidth}|${viewportSize.w}|${viewportSize.h}`
+
+    useLayoutEffect(() => {
+      const chId = chapterContent.chapter.id
+      if (settings.readerMode === 'webtoon' || isLoadingChapter || pages.length === 0) {
+        prevPagedContextRef.current = null
+        return
+      }
+      const container = containerRef.current
+      if (!container) {
+        prevPagedContextRef.current = null
+        return
+      }
+      const prev = prevPagedContextRef.current
+      if (!prev || prev.chId !== chId || prev.readerMode !== settings.readerMode) {
+        prevPagedContextRef.current = {
+          chId,
+          readerMode: settings.readerMode,
+          zoomKey: pagedZoomKey,
+        }
+        return
+      }
+      if (prev.zoomKey === pagedZoomKey) return
+      prevPagedContextRef.current = {
+        chId,
+        readerMode: settings.readerMode,
+        zoomKey: pagedZoomKey,
+      }
+
+      const anchor = pagedAnchorRef.current ?? { centerXRatio: 0.5, centerYRatio: 0.5 }
+      isRestoringZoomRef.current = true
+      try {
+        if (container.scrollHeight > container.clientHeight) {
+          const maxY = container.scrollHeight - container.clientHeight
+          const targetTop = Math.max(
+            0,
+            Math.min(
+              maxY,
+              anchor.centerYRatio * container.scrollHeight - container.clientHeight * 0.5,
+            ),
+          )
+          container.scrollTop = targetTop
+        }
+        if (container.scrollWidth > container.clientWidth) {
+          const maxX = container.scrollWidth - container.clientWidth
+          const targetLeft = Math.max(
+            0,
+            Math.min(
+              maxX,
+              anchor.centerXRatio * container.scrollWidth - container.clientWidth * 0.5,
+            ),
+          )
+          container.scrollLeft = isRTL ? targetLeft - maxX : targetLeft
+        }
+      } finally {
+        isRestoringZoomRef.current = false
+      }
+    }, [
+      chapterContent.chapter.id,
+      settings.readerMode,
+      isLoadingChapter,
+      pages.length,
+      pagedZoomKey,
+      isRTL,
+    ])
+
     // Webtoon synchronous scroll anchor capture + rAF progress tracker
     const handleScroll = useCallback(() => {
-      if (settings.readerMode !== 'webtoon') return
+      if (settings.readerMode !== 'webtoon') {
+        if (isRestoringZoomRef.current) return
+        const container = containerRef.current
+        if (!container) return
+        const maxX = Math.max(0, container.scrollWidth - container.clientWidth)
+        const normLeft =
+          isRTL && maxX > 0 && container.scrollLeft <= 0
+            ? maxX + container.scrollLeft
+            : container.scrollLeft
+        pagedAnchorRef.current = {
+          centerXRatio: Math.max(
+            0,
+            Math.min(
+              1,
+              (normLeft + container.clientWidth * 0.5) /
+                Math.max(1, container.scrollWidth),
+            ),
+          ),
+          centerYRatio: Math.max(
+            0,
+            Math.min(
+              1,
+              (container.scrollTop + container.clientHeight * 0.5) /
+                Math.max(1, container.scrollHeight),
+            ),
+          ),
+        }
+        return
+      }
       if (isRestoringZoomRef.current || performance.now() < programmaticUntilRef.current) {
         return
       }
@@ -701,11 +939,15 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     }, [settings.readerMode, pages.length, isRTL, onPageChange])
 
     // Compute single/double page sizing styles
+    const fitMaxHeight = isMobileViewport
+      ? 'calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom))'
+      : 'calc(100vh - 116px)'
+
     const pagedImageStyle = useMemo<React.CSSProperties>(() => {
       const zoomFactor = settings.zoom / 100
       if (settings.fitMode === 'height') {
         return {
-          maxHeight: 'calc(100vh - 116px)',
+          maxHeight: fitMaxHeight,
           maxWidth: '100%',
           width: 'auto',
           height: 'auto',
@@ -738,13 +980,19 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         width: 'auto',
         maxWidth: 'none',
       }
-    }, [settings.fitMode, settings.zoom, settings.maxContentWidth, viewportSize.h])
+    }, [
+      settings.fitMode,
+      settings.zoom,
+      settings.maxContentWidth,
+      viewportSize.h,
+      fitMaxHeight,
+    ])
 
     const doubleTwoPageStyle = useMemo<React.CSSProperties>(() => {
       const zoomFactor = settings.zoom / 100
       if (settings.fitMode === 'height') {
         return {
-          maxHeight: 'calc(100vh - 116px)',
+          maxHeight: fitMaxHeight,
           maxWidth: `${Math.max(200, Math.floor((viewportSize.w - 48) / 2))}px`,
           width: 'auto',
           height: 'auto',
@@ -783,6 +1031,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       settings.maxContentWidth,
       viewportSize.w,
       viewportSize.h,
+      fitMaxHeight,
     ])
 
     // Click navigation handler for single / double modes
@@ -828,11 +1077,25 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           ref={containerRef}
           onScroll={handleScroll}
           onClick={(e) => {
+            if (performance.now() < suppressNextTapUntilRef.current) return
             if ((e.target as HTMLElement).closest('button, a, input')) return
             onMiddleClickArea()
           }}
-          className="relative flex-1 overflow-auto bg-[var(--bg-canvas)] px-3 pt-4 pb-28"
+          className={`relative flex-1 overflow-auto bg-[var(--bg-canvas)] ${
+            isMobileViewport
+              ? 'px-0 pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(7.5rem+env(safe-area-inset-bottom))]'
+              : 'px-3 pt-4 pb-28'
+          }`}
+          style={{ touchAction: 'pan-x pan-y' }}
         >
+          {pinchZoomBadge !== null && (
+            <div
+              dir="ltr"
+              className="glass-panel tabular-mono pointer-events-none fixed top-[calc(4rem+env(safe-area-inset-top))] left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-bold text-[var(--text-primary)]"
+            >
+              {pinchZoomBadge}%
+            </div>
+          )}
           <div
             className="mx-auto flex flex-col items-center"
             style={{
@@ -978,6 +1241,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       : [pages[Math.max(0, Math.min(pages.length - 1, currentPage))]].filter(Boolean)
 
     const handlePagedMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+      if (isMobileViewport) return
       const el = containerRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
@@ -992,6 +1256,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     }
 
     const handlePagedClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      if (performance.now() < suppressNextTapUntilRef.current) return
       if ((e.target as HTMLElement).closest('button, a, input')) return
       const el = containerRef.current
       if (!el) return
@@ -1014,14 +1279,28 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       <div className="relative flex flex-1 overflow-hidden bg-[var(--bg-canvas)]">
         <div
           ref={containerRef}
+          onScroll={handleScroll}
           onMouseMove={handlePagedMouseMove}
           onMouseLeave={() => setHoverZone(null)}
           onClick={handlePagedClick}
-          className="relative flex flex-1 overflow-auto px-4 pt-4 pb-24"
+          className={`relative flex flex-1 overflow-auto ${
+            isMobileViewport
+              ? 'px-2 pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(7.5rem+env(safe-area-inset-bottom))]'
+              : 'px-4 pt-4 pb-24'
+          }`}
           style={{
             cursor: hoverZone ? 'pointer' : 'default',
+            touchAction: 'pan-x pan-y',
           }}
         >
+          {pinchZoomBadge !== null && (
+            <div
+              dir="ltr"
+              className="glass-panel tabular-mono pointer-events-none fixed top-[calc(4rem+env(safe-area-inset-top))] left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-bold text-[var(--text-primary)]"
+            >
+              {pinchZoomBadge}%
+            </div>
+          )}
           {/* Paged Center Stage */}
           <div
             key={`${chapterContent.chapter.id}-${settings.readerMode}-${spreadPages.map((p) => p.index).join('-')}`}

@@ -16,6 +16,8 @@ interface WelcomeScreenProps {
   t: TranslationStrings
   history: HistoryEntry[]
   isStandaloneBrowser: boolean
+  isMobile: boolean
+  canPickFolder: boolean
   onOpenImages: () => void
   onOpenArchives: () => void
   onOpenFolder: () => void
@@ -29,6 +31,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   t,
   history,
   isStandaloneBrowser,
+  isMobile,
+  canPickFolder,
   onOpenImages,
   onOpenArchives,
   onOpenFolder,
@@ -40,7 +44,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const recent = history.slice(0, 6)
 
   return (
-    <div className="scrollbar-thin flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-6 py-10">
+    <div className="scrollbar-thin flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 pt-8 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
       <div className="w-full max-w-3xl space-y-8">
         {/* Clean Focal Welcome Header */}
         <div className="mr-fade-up flex flex-col items-center text-center">
@@ -52,7 +56,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             {t.welcome.headline}
           </h1>
           <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-            {t.welcome.subheadline}
+            {canPickFolder ? t.welcome.subheadline : t.welcome.subheadlineMobile}
           </p>
 
           {isStandaloneBrowser && (
@@ -63,12 +67,18 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
 
         {/* Action Grid */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div
+          className={`grid ${
+            canPickFolder
+              ? 'grid-cols-1 gap-3 sm:grid-cols-3'
+              : 'grid-cols-2 gap-2.5 sm:gap-3'
+          }`}
+        >
           <div className="mr-fade-up" style={{ animationDelay: '70ms' }}>
             <button
               type="button"
               onClick={onOpenImages}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985]"
+              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
             >
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                 <ImageIcon className="h-5 w-5" />
@@ -86,7 +96,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={onOpenArchives}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985]"
+              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
             >
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                 <FileArchive className="h-5 w-5" />
@@ -100,23 +110,25 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </button>
           </div>
 
-          <div className="mr-fade-up" style={{ animationDelay: '190ms' }}>
-            <button
-              type="button"
-              onClick={onOpenFolder}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985]"
-            >
-              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
-                <FolderOpen className="h-5 w-5" />
-              </div>
-              <span className="text-sm font-semibold text-[var(--text-primary)]">
-                {t.welcome.openFolderTitle}
-              </span>
-              <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                {t.welcome.openFolderDesc}
-              </span>
-            </button>
-          </div>
+          {canPickFolder && (
+            <div className="mr-fade-up" style={{ animationDelay: '190ms' }}>
+              <button
+                type="button"
+                onClick={onOpenFolder}
+                className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+              >
+                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
+                  <FolderOpen className="h-5 w-5" />
+                </div>
+                <span className="text-sm font-semibold text-[var(--text-primary)]">
+                  {t.welcome.openFolderTitle}
+                </span>
+                <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                  {t.welcome.openFolderDesc}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Standalone Browser Demo Quick Trigger */}
@@ -194,18 +206,20 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
         {/* Footer Hints */}
         <div
-          className="mr-fade-up flex flex-col items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-4 text-xs text-[var(--text-muted)] sm:flex-row"
+          className="mr-fade-up flex flex-col items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-4 text-center text-xs text-[var(--text-muted)] sm:flex-row sm:text-start"
           style={{ animationDelay: '290ms' }}
         >
           <span>{t.welcome.supportedFormats}</span>
-          <button
-            type="button"
-            onClick={onOpenShortcuts}
-            className="ui-transition inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
-          >
-            <Keyboard className="h-3.5 w-3.5" />
-            <span>{t.welcome.shortcutsHint}</span>
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              onClick={onOpenShortcuts}
+              className="ui-transition inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+              <span>{t.welcome.shortcutsHint}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

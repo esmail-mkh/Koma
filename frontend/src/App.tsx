@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { System } from '@wailsio/runtime'
 import { AboutModal } from './components/AboutModal'
 import { DragDropOverlay } from './components/DragDropOverlay'
 import { FloatingHud } from './components/FloatingHud'
@@ -29,31 +30,19 @@ import {
   HistoryEntry,
   ImageFilters,
   OpenResult,
+  PlatformInfo,
   ReaderMode,
   ReaderSettings,
   ToastMessage,
 } from './types/reader'
 
-interface WailsFlags {
-  enableResize?: boolean
-  resizeEdge?: string
-  shouldDrag?: boolean
-}
-
-type WailsWindow = Window & {
-  wails?: {
-    flags?: WailsFlags
+type WailsInternalWindow = Window & {
+  _wails?: {
+    setResizable?: (resizable: boolean) => void
   }
 }
 
 const NO_RESIZE_SELECTOR = '[data-no-drag="true"], button, a, input, select, textarea'
-
-function clearWailsResizeEdge(flags: WailsFlags): void {
-  flags.resizeEdge = undefined
-  if (document.documentElement.style.cursor.endsWith('-resize')) {
-    document.documentElement.style.cursor = ''
-  }
-}
 
 function isProtectedInteractiveTarget(target: EventTarget | null): boolean {
   const el =
@@ -67,6 +56,23 @@ function isProtectedInteractiveTarget(target: EventTarget | null): boolean {
 
 export function App() {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS)
+  const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => {
+    const mobileHint =
+      System.IsMobile() ||
+      (typeof navigator !== 'undefined' &&
+        /android|iphone|ipad|ipod/i.test(navigator.userAgent || ''))
+    return {
+      os: System.IsAndroid() ? 'android' : System.IsIOS() ? 'ios' : 'web',
+      isMobile: mobileHint,
+      canPickFolder: !mobileHint,
+      canOpenDataFolder: !mobileHint,
+    }
+  })
+  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  )
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false)
+  const [mobileHudHidden, setMobileHudHidden] = useState<boolean>(false)
   const [appInfo, setAppInfo] = useState<AppInfo>({
     name: 'Koma',
     version: '1.0.0',
@@ -102,7 +108,7 @@ export function App() {
   const zenTimerRef = useRef<number | null>(null)
   const activeChapterRef = useRef<ChapterContent | null>(null)
   const windowLockedRef = useRef<boolean>(false)
-  windowLockedRef.current = isMaximized || isFullscreen
+  windowLockedRef.current = isMaximized || isFullscreen || platformInfo.isMobile
   const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
   const latestProgressRef = useRef<{
     path: string
@@ -115,6 +121,29 @@ export function App() {
 
   const t = useMemo(() => getTranslations(settings.language), [settings.language])
   const standaloneBrowser = !isWailsEnv()
+  const isMobileViewport = platformInfo.isMobile || isNarrowViewport
+  const effectiveSidebarOpen = isMobileViewport
+    ? mobileSidebarOpen && !isFullscreen
+    : settings.sidebarOpen && !isFullscreen
+
+  useEffect(() => {
+    if (!activeChapter || !isMobileViewport) {
+      setMobileHudHidden(false)
+    }
+  }, [activeChapter, isMobileViewport])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 767px)')
+    const syncViewport = () => setIsNarrowViewport(mq.matches)
+    syncViewport()
+    mq.addEventListener('change', syncViewport)
+    window.addEventListener('resize', syncViewport)
+    return () => {
+      mq.removeEventListener('change', syncViewport)
+      window.removeEventListener('resize', syncViewport)
+    }
+  }, [])
 
   useEffect(() => {
     activeChapterRef.current = activeChapter
@@ -213,9 +242,15 @@ export function App() {
   // Initial Hydration + Wails File Drop Event Listener
   useEffect(() => {
     let mounted = true
-    Promise.all([api.getSettings(), api.getAppInfo(), api.getHistory()])
-      .then(([loadedSettings, loadedInfo, loadedHistory]) => {
+    Promise.all([
+      api.getPlatformInfo(),
+      api.getSettings(),
+      api.getAppInfo(),
+      api.getHistory(),
+    ])
+      .then(([loadedPlatform, loadedSettings, loadedInfo, loadedHistory]) => {
         if (!mounted) return
+        setPlatformInfo(loadedPlatform)
         setSettings(loadedSettings)
         setAppInfo(loadedInfo)
         setHistory(loadedHistory)
@@ -264,45 +299,38 @@ export function App() {
     }
   }, [flushProgress])
 
-  // Sync Wails frameless resize flag when maximized/fullscreen
+  // Sync Wails v3 frameless resizable state when maximized/fullscreen/mobile
   useEffect(() => {
-    const flags = (window as WailsWindow).wails?.flags
-    const locked = isMaximized || isFullscreen
-    if (!flags) return
-    flags.enableResize = !locked
-    if (locked) {
-      flags.shouldDrag = false
-      clearWailsResizeEdge(flags)
-    }
-  }, [isMaximized, isFullscreen])
+    const locked = isMaximized || isFullscreen || platformInfo.isMobile
+    ;(window as WailsInternalWindow)._wails?.setResizable?.(!locked)
+  }, [isMaximized, isFullscreen, platformInfo.isMobile])
 
-  // Prevent Wails 6px resize edge & drag flags from hijacking TitleBar controls or locked window states
+  // Prevent Wails v3 resize border from hijacking TitleBar buttons or locked window states
   useEffect(() => {
-    const guardWailsPointer = (e: MouseEvent, clearDrag: boolean) => {
-      const flags = (window as WailsWindow).wails?.flags
-      if (!flags) return
-      const locked = windowLockedRef.current
-      if (locked) {
-        flags.enableResize = false
-      }
-      if (locked || isProtectedInteractiveTarget(e.target)) {
-        if (clearDrag) {
-          flags.shouldDrag = false
-        }
-        clearWailsResizeEdge(flags)
+    if (platformInfo.isMobile) return
+
+    const guardWailsPointer = (e: MouseEvent, allowEnable: boolean) => {
+      const setResizable = (window as WailsInternalWindow)._wails?.setResizable
+      if (!setResizable) return
+      if (windowLockedRef.current || isProtectedInteractiveTarget(e.target)) {
+        setResizable(false)
+      } else if (allowEnable) {
+        setResizable(true)
       }
     }
 
-    const handleMouseDownCapture = (e: MouseEvent) => guardWailsPointer(e, true)
-    const handleMouseMoveBubble = (e: MouseEvent) => guardWailsPointer(e, false)
+    const handleMouseDownCapture = (e: MouseEvent) => guardWailsPointer(e, false)
+    const handleMouseMoveBubble = (e: MouseEvent) => guardWailsPointer(e, true)
 
     window.addEventListener('mousedown', handleMouseDownCapture, { capture: true })
     window.addEventListener('mousemove', handleMouseMoveBubble)
+    window.addEventListener('mouseover', handleMouseMoveBubble)
     return () => {
       window.removeEventListener('mousedown', handleMouseDownCapture, { capture: true })
       window.removeEventListener('mousemove', handleMouseMoveBubble)
+      window.removeEventListener('mouseover', handleMouseMoveBubble)
     }
-  }, [])
+  }, [platformInfo.isMobile])
 
   // HTML5 Drag & Drop visual overlay (+ browser-only fallback drop)
   useEffect(() => {
@@ -763,6 +791,19 @@ export function App() {
     [scheduleSaveSettings],
   )
 
+  const setZoomLevel = useCallback(
+    (zoomPercent: number) => {
+      const clamped = Math.max(25, Math.min(300, Math.round(zoomPercent)))
+      setSettings((prev) => {
+        if (prev.fitMode === 'custom' && prev.zoom === clamped) return prev
+        const next: ReaderSettings = { ...prev, fitMode: 'custom', zoom: clamped }
+        scheduleSaveSettings(next)
+        return next
+      })
+    },
+    [scheduleSaveSettings],
+  )
+
   const resetZoom = useCallback(() => {
     updateSettings({ fitMode: 'width', zoom: 100 })
   }, [updateSettings])
@@ -791,9 +832,10 @@ export function App() {
       handleOpenResult(createBrowserDemoResult())
       return
     }
+    if (!platformInfo.canPickFolder) return
     const res = await api.openFolderDialog().catch(() => null)
     handleOpenResult(res)
-  }, [standaloneBrowser, handleOpenResult])
+  }, [standaloneBrowser, platformInfo.canPickFolder, handleOpenResult])
 
   const handleOpenAny = useCallback(async () => {
     if (standaloneBrowser) {
@@ -884,9 +926,21 @@ export function App() {
   }, [pushToast, t.toasts.historyCleared])
 
   const toggleFullscreen = useCallback(async () => {
+    if (platformInfo.isMobile) return
     const nextFs = await api.windowToggleFullscreen()
     setIsFullscreen(nextFs)
-  }, [])
+  }, [platformInfo.isMobile])
+
+  const toggleSidebarDrawer = useCallback(() => {
+    if (isFullscreen) {
+      void toggleFullscreen()
+    }
+    if (isMobileViewport) {
+      setMobileSidebarOpen((v) => !v)
+    } else {
+      updateSettings({ sidebarOpen: !settings.sidebarOpen })
+    }
+  }, [isFullscreen, isMobileViewport, settings.sidebarOpen, toggleFullscreen, updateSettings])
 
   // Keyboard Shortcuts
   useKeyboardShortcuts({
@@ -911,8 +965,7 @@ export function App() {
       updateSettings({ readerMode: mode })
     },
     onToggleBookmark: () => void toggleCurrentBookmark(),
-    onToggleSidebar: () =>
-      updateSettings({ sidebarOpen: !settings.sidebarOpen }),
+    onToggleSidebar: toggleSidebarDrawer,
     onToggleThumbnails: () => setThumbnailsOpen((v) => !v),
     onToggleSettings: () => setSettingsOpen((v) => !v),
     onToggleFullscreen: () => void toggleFullscreen(),
@@ -926,6 +979,8 @@ export function App() {
         setSettingsOpen(false)
       } else if (thumbnailsOpen) {
         setThumbnailsOpen(false)
+      } else if (isMobileViewport && mobileSidebarOpen) {
+        setMobileSidebarOpen(false)
       } else if (isFullscreen) {
         void toggleFullscreen()
       }
@@ -937,7 +992,10 @@ export function App() {
     : undefined
 
   return (
-    <div className="wails-drop-zone relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]">
+    <div
+      data-file-drop-target="true"
+      className="wails-drop-zone relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]"
+    >
       {/* Browser Standalone Hidden Image File Picker */}
       {standaloneBrowser && (
         <input
@@ -961,16 +1019,18 @@ export function App() {
         t={t}
         language={settings.language}
         theme={settings.theme}
+        isMobile={platformInfo.isMobile}
+        isMobileViewport={isMobileViewport}
+        canPickFolder={platformInfo.canPickFolder}
+        hasActiveChapter={Boolean(activeChapter)}
+        mobileHudHidden={mobileHudHidden}
         isMaximized={isMaximized}
         isFullscreen={isFullscreen}
         zenVisible={zenVisible}
-        sidebarOpen={settings.sidebarOpen && !isFullscreen}
+        sidebarOpen={effectiveSidebarOpen}
         activeChapterTitle={activeChapter?.chapter.title}
         pageLabel={activePageLabel}
-        onToggleSidebar={() => {
-          if (isFullscreen) void toggleFullscreen()
-          updateSettings({ sidebarOpen: !settings.sidebarOpen })
-        }}
+        onToggleSidebar={toggleSidebarDrawer}
         onOpenImages={() => void handleOpenImages()}
         onOpenArchives={() => void handleOpenArchives()}
         onOpenFolder={() => void handleOpenFolder()}
@@ -1003,25 +1063,36 @@ export function App() {
         <SidebarDrawer
           t={t}
           language={settings.language}
-          isOpen={settings.sidebarOpen && !isFullscreen}
+          isOpen={effectiveSidebarOpen}
+          isMobileViewport={isMobileViewport}
           activeTab={sidebarTab}
           onTabChange={setSidebarTab}
           chapters={chapters}
           activeChapter={activeChapter}
           history={history}
           autoDiscoverSiblings={settings.autoDiscoverSiblings}
-          onSelectChapter={(id) => void selectChapter(id)}
+          onSelectChapter={(id) => {
+            if (isMobileViewport) setMobileSidebarOpen(false)
+            void selectChapter(id)
+          }}
           onCloseChapter={(id) => void closeChapter(id)}
           onCloseOtherChapters={(id) => void closeOtherChapters(id)}
           onCloseAllChapters={() => void closeAllChapters()}
-          onOpenSibling={(path) => void openSibling(path)}
+          onOpenSibling={(path) => {
+            if (isMobileViewport) setMobileSidebarOpen(false)
+            void openSibling(path)
+          }}
           onPrevChapter={goPrevChapter}
           onNextChapter={goNextChapter}
           canPrevChapter={Boolean(prevTarget)}
           canNextChapter={Boolean(nextTarget)}
-          onOpenHistoryEntry={(entry) => void handleOpenHistoryEntry(entry)}
+          onOpenHistoryEntry={(entry) => {
+            if (isMobileViewport) setMobileSidebarOpen(false)
+            void handleOpenHistoryEntry(entry)
+          }}
           onToggleHistoryBookmark={(entry) => void toggleHistoryBookmark(entry)}
           onClearHistory={() => void handleClearHistory()}
+          onCloseDrawer={() => setMobileSidebarOpen(false)}
         />
 
         {activeChapter ? (
@@ -1033,15 +1104,19 @@ export function App() {
             currentPage={currentPage}
             coverOffset={coverOffset}
             isLoadingChapter={isLoadingChapter}
+            isMobileViewport={isMobileViewport}
             canPrevChapter={Boolean(prevTarget)}
             canNextChapter={Boolean(nextTarget)}
             onPageChange={handlePageChange}
             onZoomDelta={applyZoomDelta}
+            onZoomSet={setZoomLevel}
             onPrevChapter={goPrevChapter}
             onNextChapter={goNextChapter}
             onMiddleClickArea={() => {
               if (isFullscreen) {
                 setZenVisible((v) => !v)
+              } else if (isMobileViewport) {
+                setMobileHudHidden((v) => !v)
               }
             }}
           />
@@ -1050,6 +1125,8 @@ export function App() {
             t={t}
             history={history}
             isStandaloneBrowser={standaloneBrowser}
+            isMobile={platformInfo.isMobile}
+            canPickFolder={platformInfo.canPickFolder}
             onOpenImages={() => void handleOpenImages()}
             onOpenArchives={() => void handleOpenArchives()}
             onOpenFolder={() => void handleOpenFolder()}
@@ -1057,7 +1134,11 @@ export function App() {
             onOpenHistoryEntry={(entry) => void handleOpenHistoryEntry(entry)}
             onOpenHistoryTab={() => {
               setSidebarTab('history')
-              updateSettings({ sidebarOpen: true })
+              if (isMobileViewport) {
+                setMobileSidebarOpen(true)
+              } else {
+                updateSettings({ sidebarOpen: true })
+              }
             }}
             onOpenShortcuts={() => setActiveModal('shortcuts')}
           />
@@ -1084,6 +1165,8 @@ export function App() {
             language={settings.language}
             isFullscreen={isFullscreen}
             zenVisible={zenVisible}
+            isMobileViewport={isMobileViewport}
+            mobileHudHidden={mobileHudHidden}
             currentPage={currentPage}
             totalPages={activeChapter.pages.length}
             isBookmarked={isCurrentBookmarked}
@@ -1139,6 +1222,7 @@ export function App() {
         t={t}
         language={settings.language}
         isOpen={activeModal === 'about'}
+        canOpenDataFolder={platformInfo.canOpenDataFolder}
         appInfo={appInfo}
         onOpenExternal={(url) => api.openExternalURL(url)}
         onOpenDataFolder={() => void api.openDataFolder()}

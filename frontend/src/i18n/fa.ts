@@ -56,6 +56,8 @@ export const fa: TranslationStrings = {
     headline: 'خواندن مانگا با نهایت سرعت و تمرکز.',
     subheadline:
       'پوشه‌ها، آرشیوهای CBZ، CBR، ZIP، RAR، 7Z یا تصاویر را به داخل پنجره بکشید و رها کنید تا بلافاصله باز شوند.',
+    subheadlineMobile:
+      'آرشیوهای CBZ، CBR، CB7، ZIP، RAR، 7Z یا فایل‌های تصویر را از دستگاه خود انتخاب کنید تا بلافاصله خواندن را شروع کنید.',
     openImagesTitle: 'باز کردن تصاویر',
     openImagesDesc: 'انتخاب فایل‌های PNG، JPG، WebP، AVIF یا GIF',
     openArchivesTitle: 'باز کردن آرشیو',
@@ -168,7 +170,7 @@ export const fa: TranslationStrings = {
     openDataFolder: 'باز کردن پوشه',
     versionLabel: 'نسخه',
     stackLabel: 'فناوری',
-    stackValue: 'Go + Wails v2 + React + TypeScript',
+    stackValue: 'Go + Wails v3 + React + TypeScript',
   },
   shortcuts: {
     title: 'میانبرهای صفحه‌کلید و ماوس',

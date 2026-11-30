@@ -1,0 +1,367 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  WAILS_CLI_VERSION: v3.1.0
+
+jobs:
+  build-windows:
+    name: Build Windows (amd64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Wails v3 CLI
+        shell: pwsh
+        run: |
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}"
+          $goBin = Join-Path (go env GOPATH) "bin"
+          $goBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Run Go unit tests and vet
+        shell: pwsh
+        run: |
+          go test -v -count=1 ./internal/...
+          go vet ./internal/...
+
+      - name: Build Windows binary
+        shell: pwsh
+        run: |
+          wails3 version
+          wails3 build
+
+      - name: Verify Windows build and full module vet
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -Path "bin/Koma.exe" -PathType Leaf)) {
+            throw "Expected Windows binary not found at bin/Koma.exe"
+          }
+          go vet ./...
+
+      - name: Package Windows release artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          Copy-Item "bin/Koma.exe" "release-out/Koma.exe"
+          Compress-Archive -Path "bin/Koma.exe" -DestinationPath "release-out/Koma-windows-amd64.zip" -Force
+          Get-ChildItem release-out
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koma-windows-amd64
+          path: release-out/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux (amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux system dependencies (GTK4 / WebKitGTK 6.0)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Wails v3 CLI
+        run: |
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run Go unit tests and vet
+        run: |
+          go test -v -count=1 ./internal/...
+          go vet ./internal/...
+
+      - name: Build Linux binary and packages (.deb, .rpm)
+        env:
+          GOARCH: amd64
+        run: |
+          wails3 version
+          wails3 build
+          wails3 task linux:generate:deb
+          wails3 task linux:generate:rpm
+
+      - name: Verify Linux build and full module vet
+        run: |
+          test -x bin/Koma
+          test -s bin/Koma.deb
+          test -s bin/Koma.rpm
+          go vet ./...
+
+      - name: Package Linux release artifacts
+        run: |
+          mkdir -p release-out
+          tar -czf release-out/Koma-linux-amd64.tar.gz -C bin Koma
+          cp bin/Koma.deb release-out/Koma-linux-amd64.deb
+          cp bin/Koma.rpm release-out/Koma-linux-amd64.rpm
+          ls -lh release-out
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koma-linux-amd64
+          path: release-out/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (Universal)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Wails v3 CLI
+        run: |
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run Go unit tests and vet
+        run: |
+          go test -v -count=1 ./internal/...
+          go vet ./internal/...
+
+      - name: Build macOS universal .app bundle
+        run: |
+          wails3 version
+          wails3 task darwin:package:universal
+
+      - name: Verify macOS bundle and full module vet
+        run: |
+          test -x bin/Koma.app/Contents/MacOS/Koma
+          lipo -archs bin/Koma.app/Contents/MacOS/Koma
+          codesign --verify --deep --strict bin/Koma.app
+          go vet ./...
+
+      - name: Package macOS release artifact
+        run: |
+          mkdir -p release-out
+          ditto -c -k --sequesterRsrc --keepParent bin/Koma.app release-out/Koma-macos-universal.zip
+          ls -lh release-out
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koma-macos
+          path: release-out/*
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android (Universal APK)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Java (JDK 21 for AGP 9.0.1 / Gradle 9.2.1)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('build/android/gradle/wrapper/gradle-wrapper.properties', 'build/android/**/*.gradle*') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;29.0.14206865
+
+      - name: Configure Android NDK environment
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          NDK_DIR="${SDK_DIR}/ndk/29.0.14206865"
+          test -d "$NDK_DIR"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Wails v3 CLI
+        run: |
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Configure optional Android release signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${KEYSTORE_B64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/koma-release.keystore"
+            printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_PATH}"
+            test -s "${KEYSTORE_PATH}"
+            echo "ANDROID_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+            echo "Configured release keystore at ${KEYSTORE_PATH}."
+          else
+            echo "Release keystore secrets not fully configured; falling back to debug keystore."
+          fi
+
+      - name: Build universal Android APK (arm64-v8a + x86_64)
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          wails3 version
+          wails3 task android:package:fat
+
+      - name: Verify Android APK and Go vet
+        run: |
+          test -s bin/Koma.apk
+          APK_ENTRIES="$(unzip -l bin/Koma.apk)"
+          grep -q "lib/arm64-v8a/libwails.so" <<< "$APK_ENTRIES"
+          grep -q "lib/x86_64/libwails.so" <<< "$APK_ENTRIES"
+          ls -lh bin/Koma.apk
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet . ./internal/...
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koma-android-apk
+          path: bin/Koma.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux, build-macos, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release assets and generate checksums
+        working-directory: release-assets
+        run: |
+          ls -lh
+          test -s Koma.exe
+          test -s Koma-windows-amd64.zip
+          test -s Koma-linux-amd64.tar.gz
+          test -s Koma-linux-amd64.deb
+          test -s Koma-linux-amd64.rpm
+          test -s Koma-macos-universal.zip
+          test -s Koma.apk
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true

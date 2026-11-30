@@ -102,6 +102,14 @@ type AppInfo struct {
 	Author      string `json:"author"`
 }
 
+// PlatformInfo describes runtime OS capabilities exposed to the frontend.
+type PlatformInfo struct {
+	OS                string `json:"os"`
+	IsMobile          bool   `json:"isMobile"`
+	CanPickFolder     bool   `json:"canPickFolder"`
+	CanOpenDataFolder bool   `json:"canOpenDataFolder"`
+}
+
 // DefaultReaderSettings returns baseline settings for first launch.
 func DefaultReaderSettings() ReaderSettings {
 	return ReaderSettings{

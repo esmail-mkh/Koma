@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	syncDimWindowSize  = 12
-	syncDimTimeout     = 20 * time.Millisecond
-	dimWorkerCount     = 4
-	prefetchPageWindow = 6
-	neighborWarmPages  = 3
+	syncDimWindowSize        = 12
+	syncDimTimeout           = 20 * time.Millisecond
+	dimWorkerCount           = 4
+	prefetchPageWindow       = 6
+	neighborWarmPages        = 3
+	wailsPickerImageGroupKey = "__wails_picker_images__"
 )
 
 // Engine manages open chapters, sibling discovery, prefetching, caching, and HTTP media serving.
@@ -134,6 +135,10 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 		if IsSupportedImage(cleanPath) {
 			dir := filepath.Dir(cleanPath)
 			dirKey := normalizeKey(dir)
+			if isWailsPickerPath(cleanPath) {
+				dir = wailsPickerRootDir(cleanPath)
+				dirKey = wailsPickerImageGroupKey
+			}
 			if _, exists := imageGroupOrder[dirKey]; !exists {
 				imageGroupOrder[dirKey] = len(items)
 				items = append(items, openItem{kind: targetImageGroup, path: dir, dirKey: dirKey})
@@ -179,9 +184,24 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 
 		case targetImageGroup:
 			imgs := imageGroups[item.dirKey]
-			sort.Slice(imgs, func(i, j int) bool {
-				return NaturalPathLess(imgs[i], imgs[j])
-			})
+			if item.dirKey == wailsPickerImageGroupKey {
+				// Android SAF copies each picked file into a separate <nano> subdir;
+				// sort by original filename rather than the arbitrary cache timestamp.
+				sort.Slice(imgs, func(i, j int) bool {
+					bi, bj := filepath.Base(imgs[i]), filepath.Base(imgs[j])
+					if NaturalLess(bi, bj) {
+						return true
+					}
+					if NaturalLess(bj, bi) {
+						return false
+					}
+					return NaturalPathLess(imgs[i], imgs[j])
+				})
+			} else {
+				sort.Slice(imgs, func(i, j int) bool {
+					return NaturalPathLess(imgs[i], imgs[j])
+				})
+			}
 			ch, err := e.buildLooseImagesChapter(item.path, imgs)
 			registerOrActivate(ch, err)
 
@@ -236,6 +256,11 @@ func (e *Engine) buildLooseImagesChapter(parentDir string, sortedImgs []string) 
 		if title == "" {
 			title = base
 		}
+	} else if isWailsPickerPath(sortedImgs[0]) {
+		// Use the first file's unique <nano> dir as the chapter path so distinct
+		// Android image-picker batches get independent history entries.
+		path = filepath.Dir(sortedImgs[0])
+		title = "Selected Images"
 	} else {
 		path = parentDir
 		title = filepath.Base(parentDir)
@@ -804,7 +829,7 @@ func (e *Engine) probeSinglePageDimension(ch *loadedChapter, idx int) {
 }
 
 func (e *Engine) discoverSiblingsForChapter(summary models.ChapterSummary) []models.SiblingChapter {
-	if summary.ParentDir == "" {
+	if summary.ParentDir == "" || runtime.GOOS == "android" || isWailsPickerPath(summary.Path) || isWailsPickerPath(summary.ParentDir) {
 		return []models.SiblingChapter{}
 	}
 	if summary.SourceType != "folder" && summary.SourceType != "archive" {
@@ -818,7 +843,7 @@ func (e *Engine) discoverSiblingsForChapter(summary models.ChapterSummary) []mod
 
 // DiscoverSiblings scans parentDir for sibling archives and sibling folders containing >= 1 image.
 func DiscoverSiblings(parentDir, activePath string) []models.SiblingChapter {
-	if strings.TrimSpace(parentDir) == "" {
+	if strings.TrimSpace(parentDir) == "" || runtime.GOOS == "android" || isWailsPickerPath(parentDir) || isWailsPickerPath(activePath) {
 		return []models.SiblingChapter{}
 	}
 	entries, err := os.ReadDir(parentDir)
@@ -1059,6 +1084,35 @@ func normalizeKey(p string) string {
 		return strings.ToLower(cleaned)
 	}
 	return cleaned
+}
+
+func isWailsPickerPath(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	slashed := strings.ToLower(filepath.ToSlash(filepath.Clean(trimmed)))
+	for _, seg := range strings.Split(slashed, "/") {
+		if seg == "wails-picker" {
+			return true
+		}
+	}
+	return false
+}
+
+func wailsPickerRootDir(p string) string {
+	dir := filepath.Dir(filepath.Clean(p))
+	for dir != "" && dir != "." && dir != string(filepath.Separator) && dir != filepath.VolumeName(dir)+string(filepath.Separator) {
+		if strings.EqualFold(filepath.Base(dir), "wails-picker") {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return filepath.Dir(filepath.Clean(p))
 }
 
 func makeChapterID(kind, key string) string {

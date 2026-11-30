@@ -1,0 +1,66 @@
+# This file contains the configuration for this project.
+# When you update `info` or `fileAssociations`, run `wails3 task common:update:build-assets` to update the assets.
+# Note that this will overwrite any changes you have made to the assets.
+version: '3'
+
+# This information is used to generate the build assets.
+info:
+  companyName: "EMKH_Apps"
+  productName: "Koma"
+  productIdentifier: "com.esmailmkh.koma"
+  description: "Fast offline Manga & Comic Reader"
+  copyright: "Copyright © 2026 Esmaeil MKH"
+  comments: "Fast offline Manga & Comic Reader"
+  version: "1.0.0"
+
+# Dev mode configuration
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - frontend
+      - bin
+      - build
+    file:
+      - .DS_Store
+      - .gitignore
+      - .gitkeep
+      - "*_test.go"
+    watched_extension:
+      - "*.go"
+      - "*.js"
+      - "*.ts"
+    git_ignore: true
+  executes:
+    - cmd: wails3 build DEV=true
+      type: blocking
+    - cmd: wails3 task common:dev:frontend
+      type: background
+    - cmd: wails3 task run
+      type: primary
+      exit_policy: shutdown
+
+# File Associations
+fileAssociations:
+  - ext: cbz
+    name: CBZ Comic Archive
+    description: Comic Book ZIP Archive
+    iconName: icons
+    role: Viewer
+    mimeType: application/vnd.comicbook+zip
+  - ext: cbr
+    name: CBR Comic Archive
+    description: Comic Book RAR Archive
+    iconName: icons
+    role: Viewer
+    mimeType: application/vnd.comicbook-rar
+  - ext: cb7
+    name: CB7 Comic Archive
+    description: Comic Book 7z Archive
+    iconName: icons
+    role: Viewer
+    mimeType: application/x-cb7

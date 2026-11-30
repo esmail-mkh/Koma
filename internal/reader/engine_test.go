@@ -493,3 +493,74 @@ func TestMixedDropsErrorResilienceAndPrefetch(t *testing.T) {
 		t.Fatalf("expected PrefetchPages to warm at least 6 pages in LRU cache, got %d", cnt)
 	}
 }
+
+func TestWailsPickerSiblingsAndImageGrouping(t *testing.T) {
+	engine, _ := newTestEngine(t)
+	pickerRoot := filepath.Join(t.TempDir(), "wails-picker")
+
+	ch1Path := filepath.Join(pickerRoot, "1001", "Chapter 1.cbz")
+	ch2Path := filepath.Join(pickerRoot, "1002", "Chapter 2.cbz")
+	siblingInSameNano := filepath.Join(pickerRoot, "1001", "RandomCache.cbz")
+
+	createTestZipArchive(t, ch1Path, map[string][]byte{"01.webp": makeWebPBytes(600, 900)})
+	createTestZipArchive(t, ch2Path, map[string][]byte{"01.webp": makeWebPBytes(600, 900)})
+	createTestZipArchive(t, siblingInSameNano, map[string][]byte{"01.webp": makeWebPBytes(600, 900)})
+
+	// Direct DiscoverSiblings must return empty for wails-picker directories/paths.
+	if sibs := DiscoverSiblings(filepath.Dir(ch1Path), ch1Path); len(sibs) != 0 {
+		t.Fatalf("expected 0 siblings for wails-picker subdir, got %+v", sibs)
+	}
+	if sibs := DiscoverSiblings(pickerRoot, ch1Path); len(sibs) != 0 {
+		t.Fatalf("expected 0 siblings for wails-picker root, got %+v", sibs)
+	}
+
+	// Opening two archives from wails-picker keeps both chapters for Next/Prev without cache siblings.
+	res, err := engine.OpenPaths([]string{ch1Path, ch2Path})
+	if err != nil {
+		t.Fatalf("OpenPaths wails-picker archives failed: %v", err)
+	}
+	if len(res.Chapters) != 2 {
+		t.Fatalf("expected 2 chapters opened, got %d", len(res.Chapters))
+	}
+	if res.Active == nil || len(res.Active.Siblings) != 0 {
+		t.Fatalf("expected 0 exposed siblings on wails-picker archive, got %+v", res.Active)
+	}
+	if res.Active.Chapter.ParentDir != "" {
+		t.Fatalf("expected empty ParentDir on wails-picker archive, got %q", res.Active.Chapter.ParentDir)
+	}
+
+	// Multiple loose images picked on Android arrive in distinct <nano> subdirs and must group + sort by filename.
+	img10 := filepath.Join(pickerRoot, "2001", "page_10.webp")
+	img2 := filepath.Join(pickerRoot, "2002", "page_2.webp")
+	img1 := filepath.Join(pickerRoot, "2003", "page_1.webp")
+	writeFile(t, img10, makeWebPBytes(500, 800))
+	writeFile(t, img2, makeWebPBytes(500, 800))
+	writeFile(t, img1, makeWebPBytes(500, 800))
+
+	imgRes, err := engine.OpenPaths([]string{img10, img2, img1})
+	if err != nil {
+		t.Fatalf("OpenPaths wails-picker images failed: %v", err)
+	}
+	if len(imgRes.Chapters) != 3 {
+		t.Fatalf("expected 3 total chapters (2 archives + 1 grouped image batch), got %d", len(imgRes.Chapters))
+	}
+	if imgRes.Active == nil || imgRes.Active.Chapter.Title != "Selected Images" || len(imgRes.Active.Pages) != 3 {
+		t.Fatalf("expected grouped 'Selected Images' chapter with 3 pages, got %+v", imgRes.Active)
+	}
+	if imgRes.Active.Pages[0].Name != "page_1.webp" || imgRes.Active.Pages[1].Name != "page_2.webp" || imgRes.Active.Pages[2].Name != "page_10.webp" {
+		t.Fatalf("expected natural filename order, got %+v", imgRes.Active.Pages)
+	}
+
+	// A second separate image batch must not collide with the first batch.
+	batch2A := filepath.Join(pickerRoot, "3001", "a.webp")
+	batch2B := filepath.Join(pickerRoot, "3002", "b.webp")
+	writeFile(t, batch2A, makeWebPBytes(500, 800))
+	writeFile(t, batch2B, makeWebPBytes(500, 800))
+	imgRes2, err := engine.OpenPaths([]string{batch2A, batch2B})
+	if err != nil {
+		t.Fatalf("OpenPaths second wails-picker image batch failed: %v", err)
+	}
+	if len(imgRes2.Chapters) != 4 {
+		t.Fatalf("expected 4 total chapters after second image batch, got %d", len(imgRes2.Chapters))
+	}
+}
