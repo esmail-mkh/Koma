@@ -44,6 +44,7 @@ tasks:
         vars:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
+          ANDROID_BINDINGS: "true"
           PRODUCTION:
             ref: .PRODUCTION
     cmds:

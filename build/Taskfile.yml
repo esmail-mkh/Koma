@@ -90,6 +90,8 @@ tasks:
         vars:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
+          ANDROID_BINDINGS:
+            ref: .ANDROID_BINDINGS
           OBFUSCATED:
             ref: .OBFUSCATED
     cmds:
@@ -188,7 +190,10 @@ tasks:
     generates:
       - frontend/bindings/**/*
     cmds:
-      - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
+      # The binding generator only reads Go types; Android arm64 supports this without cgo.
+      - >-
+        {{if eq .ANDROID_BINDINGS "true"}}GOOS=android GOARCH=arm64 CGO_ENABLED=0 {{end}}wails3 generate bindings
+        -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
 
   generate:icons:
     summary: Generates Mac `.icns` from `appicon.png` while preserving custom `windows/icon.ico`.
