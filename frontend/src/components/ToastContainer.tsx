@@ -28,7 +28,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
         return (
           <div
             key={toast.id}
-            className="glass-panel pointer-events-auto flex items-center gap-2.5 rounded-xl border border-[var(--border-strong)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] shadow-lg"
+            className="mr-toast-in glass-panel pointer-events-auto flex items-center gap-2.5 rounded-xl border border-[var(--border-strong)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] shadow-lg"
           >
             {icon}
             <span className="flex-1 leading-snug">{toast.message}</span>
@@ -36,7 +36,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Dismiss"
-              className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="ui-transition rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
             >
               <X className="h-3.5 w-3.5" />
             </button>

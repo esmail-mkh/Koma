@@ -804,7 +804,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     if (isLoadingChapter) {
       return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+        <div className="mr-fade-in flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
           <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
           <p className="text-sm font-medium">{t.reader.loadingChapter}</p>
         </div>
@@ -813,7 +813,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     if (pages.length === 0) {
       return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
+        <div className="mr-fade-in flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
           <ImageOff className="h-9 w-9 text-[var(--text-muted)]" />
           <p className="text-sm text-[var(--text-secondary)]">
             {t.reader.noPagesInChapter}
@@ -1024,8 +1024,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         >
           {/* Paged Center Stage */}
           <div
+            key={`${chapterContent.chapter.id}-${settings.readerMode}-${spreadPages.map((p) => p.index).join('-')}`}
             dir={settings.readingDirection}
-            className="m-auto flex min-h-full items-center justify-center gap-2"
+            className="mr-fade-in m-auto flex min-h-full items-center justify-center gap-2"
           >
             {spreadPages.map((page) => (
               <div

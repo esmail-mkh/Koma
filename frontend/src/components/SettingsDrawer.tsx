@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { TranslationStrings } from '../i18n'
+import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import {
   DEFAULT_FILTERS,
   FitMode,
@@ -46,14 +47,14 @@ const SwitchRow: React.FC<SwitchRowProps> = ({ label, checked, onChange }) => (
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`ui-transition relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 ${
+      className={`ui-transition relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 active:scale-95 ${
         checked
           ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
           : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
       }`}
     >
       <span
-        className={`h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+        className={`h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
           checked ? 'ltr:translate-x-4 rtl:-translate-x-4' : 'translate-x-0'
         }`}
       />
@@ -71,7 +72,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onUpdateFilters,
   onClose,
 }) => {
-  if (!isOpen) return null
+  const { shouldRender, isEntered } = useAnimatedMount(isOpen, 250)
+
+  if (!shouldRender) return null
 
   const modeOptions: { id: ReaderMode; label: string; icon: React.ReactNode }[] = [
     { id: 'webtoon', label: t.settings.modeWebtoon, icon: <ScrollText className="h-3.5 w-3.5" /> },
@@ -87,12 +90,25 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   ]
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
+    <div
+      aria-hidden={!isOpen}
+      className={`fixed inset-0 z-40 flex justify-end ${
+        isEntered ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
+    >
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-black/35 backdrop-blur-[2px]"
+        className={`fixed inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
+          isEntered ? 'opacity-100' : 'opacity-0'
+        }`}
       />
-      <aside className="glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col border-s border-[var(--border-strong)]">
+      <aside
+        className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col border-s border-[var(--border-strong)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isEntered
+            ? 'translate-x-0 opacity-100'
+            : 'ltr:translate-x-full rtl:-translate-x-full opacity-95'
+        }`}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
           <h2 className="text-sm font-bold text-[var(--text-primary)]">
@@ -103,7 +119,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             onClick={onClose}
             title={t.settings.close}
             aria-label={t.settings.close}
-            className="ui-transition flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="ui-transition flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
           >
             <X className="h-4 w-4" />
           </button>
@@ -125,7 +141,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateSettings({ readerMode: opt.id })}
-                    className={`ui-transition flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold ${
+                    className={`ui-transition flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold active:scale-[0.97] ${
                       active
                         ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -150,7 +166,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       key={dir}
                       type="button"
                       onClick={() => onUpdateSettings({ readingDirection: dir })}
-                      className={`ui-transition rounded-lg py-1.5 text-[11px] font-semibold ${
+                      className={`ui-transition rounded-lg py-1.5 text-[11px] font-semibold active:scale-[0.97] ${
                         active
                           ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -186,7 +202,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateSettings({ fitMode: opt.id })}
-                    className={`ui-transition rounded-lg py-1.5 text-[11px] font-semibold ${
+                    className={`ui-transition rounded-lg py-1.5 text-[11px] font-semibold active:scale-[0.97] ${
                       active
                         ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -260,7 +276,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => onUpdateSettings({ pageGap: 0 })}
-                    className={`ui-transition rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    className={`ui-transition rounded px-1.5 py-0.5 text-[10px] font-semibold active:scale-[0.97] ${
                       settings.pageGap === 0
                         ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
                         : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -325,7 +341,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => onUpdateFilters({ ...DEFAULT_FILTERS })}
-                className="ui-transition inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="ui-transition inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-[0.97]"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>{t.settings.resetFilters}</span>
@@ -454,7 +470,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     key={th}
                     type="button"
                     onClick={() => onUpdateSettings({ theme: th })}
-                    className={`ui-transition flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold ${
+                    className={`ui-transition flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.97] ${
                       active
                         ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -481,7 +497,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     key={lang}
                     type="button"
                     onClick={() => onUpdateSettings({ language: lang })}
-                    className={`ui-transition flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold ${
+                    className={`ui-transition flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.97] ${
                       active
                         ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

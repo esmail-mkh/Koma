@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
+import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import { interpolate, TranslationStrings } from '../i18n'
 import { PageInfo } from '../types/reader'
 
@@ -21,6 +22,10 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
   onClose,
 }) => {
   const itemRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
+  const { shouldRender, isEntered } = useAnimatedMount(
+    isOpen && pages.length > 0,
+    220,
+  )
 
   useEffect(() => {
     if (!isOpen) return
@@ -30,10 +35,17 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
     }
   }, [isOpen, currentPage])
 
-  if (!isOpen || pages.length === 0) return null
+  if (!shouldRender || pages.length === 0) return null
 
   return (
-    <div className="fixed inset-x-0 bottom-20 z-30 mx-auto max-w-4xl px-4">
+    <div
+      aria-hidden={!isOpen}
+      className={`fixed inset-x-0 bottom-20 z-30 mx-auto max-w-4xl px-4 transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isEntered
+          ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+          : 'pointer-events-none translate-y-4 scale-[0.97] opacity-0'
+      }`}
+    >
       <div className="glass-panel rounded-2xl border border-[var(--border-strong)] p-3">
         <div className="mb-2 flex items-center justify-between px-1">
           <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -44,7 +56,7 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
             onClick={onClose}
             title={t.thumbnails.close}
             aria-label={t.thumbnails.close}
-            className="ui-transition flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="ui-transition flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -63,7 +75,7 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
                 type="button"
                 onClick={() => onSelectPage(page.index)}
                 title={interpolate(t.thumbnails.pageLabel, { page: page.index + 1 })}
-                className={`group ui-transition relative flex shrink-0 flex-col items-center gap-1 rounded-xl border p-1 ${
+                className={`group ui-transition relative flex shrink-0 flex-col items-center gap-1 rounded-xl border p-1 active:scale-[0.97] ${
                   isActive
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-active)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
@@ -76,7 +88,7 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
                     loading="lazy"
                     decoding="async"
                     draggable={false}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                   />
                 </div>
                 <span

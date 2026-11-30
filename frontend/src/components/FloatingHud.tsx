@@ -12,6 +12,7 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react'
+import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import { TranslationStrings } from '../i18n'
 import { FitMode, Language, ReaderMode } from '../types/reader'
 
@@ -87,6 +88,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   const [speedPopoverOpen, setSpeedPopoverOpen] = useState(false)
   const speedPopRef = useRef<HTMLDivElement>(null)
   const jumpPopRef = useRef<HTMLDivElement>(null)
+  const { shouldRender: jumpMounted, isEntered: jumpEntered } = useAnimatedMount(
+    jumpOpen,
+    170,
+  )
+  const { shouldRender: speedMounted, isEntered: speedEntered } = useAnimatedMount(
+    speedPopoverOpen,
+    170,
+  )
 
   useEffect(() => {
     if (!speedPopoverOpen && !jumpOpen) return
@@ -126,7 +135,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-4 z-30 flex flex-col items-center px-4 transition-[transform,opacity] duration-200 ${
+      className={`pointer-events-none fixed inset-x-0 bottom-4 z-30 flex flex-col items-center px-4 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         hidden ? 'translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
       }`}
     >
@@ -143,7 +152,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onPrevChapter}
             title={t.hud.prevChapter}
             aria-label={t.hud.prevChapter}
-            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-30"
+            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:pointer-events-none disabled:opacity-30"
           >
             {isRTL ? (
               <ChevronsRight className="h-4 w-4" />
@@ -158,7 +167,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onPrevPage}
             title={t.hud.prevPage}
             aria-label={t.hud.prevPage}
-            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-30"
+            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:pointer-events-none disabled:opacity-30"
           >
             {isRTL ? (
               <ChevronRight className="h-4 w-4" />
@@ -189,15 +198,19 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 setJumpOpen((v) => !v)
               }}
               title={t.hud.jumpToPage}
-              className="tabular-mono ui-transition rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+              className="tabular-mono ui-transition rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:scale-95"
             >
               {currentPage + 1} / {totalPages}
             </button>
 
-            {jumpOpen && (
+            {jumpMounted && (
               <form
                 onSubmit={submitJump}
-                className="glass-panel absolute bottom-11 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-[var(--border-strong)] p-2"
+                className={`glass-panel absolute bottom-11 left-1/2 z-40 flex -translate-x-1/2 origin-bottom items-center gap-1.5 rounded-xl border border-[var(--border-strong)] p-2 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  jumpEntered
+                    ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                    : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+                }`}
               >
                 <input
                   type="number"
@@ -210,7 +223,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)]"
+                  className="ui-transition rounded-lg bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)] active:scale-95"
                 >
                   {t.hud.go}
                 </button>
@@ -226,7 +239,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onNextPage}
             title={t.hud.nextPage}
             aria-label={t.hud.nextPage}
-            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-30"
+            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:pointer-events-none disabled:opacity-30"
           >
             {isRTL ? (
               <ChevronLeft className="h-4 w-4" />
@@ -241,7 +254,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onNextChapter}
             title={t.hud.nextChapter}
             aria-label={t.hud.nextChapter}
-            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-30"
+            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:pointer-events-none disabled:opacity-30"
           >
             {isRTL ? (
               <ChevronsLeft className="h-4 w-4" />
@@ -260,7 +273,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onZoomOut}
             title={t.hud.zoomOut}
             aria-label={t.hud.zoomOut}
-            className="ui-transition flex h-8 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="ui-transition flex h-8 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -268,7 +281,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             type="button"
             onClick={onZoomReset}
             title={t.hud.resetZoom}
-            className="tabular-mono ui-transition min-w-[52px] rounded-lg px-1.5 py-1 text-center text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="tabular-mono ui-transition min-w-[52px] rounded-lg px-1.5 py-1 text-center text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
           >
             {zoomText}
           </button>
@@ -277,7 +290,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onZoomIn}
             title={t.hud.zoomIn}
             aria-label={t.hud.zoomIn}
-            className="ui-transition flex h-8 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="ui-transition flex h-8 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -295,7 +308,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 aria-label={
                   autoScrollPlaying ? t.hud.autoScrollPause : t.hud.autoScrollPlay
                 }
-                className={`ui-transition flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold ${
+                className={`ui-transition flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold active:scale-95 ${
                   autoScrollPlaying
                     ? 'bg-[var(--accent-primary)] text-white shadow-sm'
                     : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -313,13 +326,19 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 onClick={() => setSpeedPopoverOpen((v) => !v)}
                 title={t.hud.autoScrollSpeed}
                 dir="ltr"
-                className="tabular-mono ui-transition h-8 rounded-lg px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="tabular-mono ui-transition h-8 rounded-lg px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
               >
                 {Math.round(autoScrollSpeed)}
               </button>
 
-              {speedPopoverOpen && (
-                <div className="glass-panel absolute bottom-11 left-1/2 z-40 w-60 -translate-x-1/2 rounded-xl border border-[var(--border-strong)] p-3">
+              {speedMounted && (
+                <div
+                  className={`glass-panel absolute bottom-11 left-1/2 z-40 w-60 -translate-x-1/2 origin-bottom rounded-xl border border-[var(--border-strong)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    speedEntered
+                      ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                      : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+                  }`}
+                >
                   <div className="mb-2 flex items-center justify-between text-xs">
                     <span className="font-semibold text-[var(--text-primary)]">
                       {t.hud.autoScrollSpeed}
@@ -348,7 +367,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                           key={preset.label}
                           type="button"
                           onClick={() => onChangeAutoScrollSpeed(preset.speed)}
-                          className={`tabular-mono ui-transition rounded-md py-1 text-[11px] font-semibold ${
+                          className={`tabular-mono ui-transition rounded-md py-1 text-[11px] font-semibold active:scale-95 ${
                             active
                               ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
                               : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
@@ -373,7 +392,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           onClick={onToggleBookmark}
           title={isBookmarked ? t.hud.bookmarked : t.hud.bookmark}
           aria-label={isBookmarked ? t.hud.bookmarked : t.hud.bookmark}
-          className={`ui-transition flex h-8 w-8 items-center justify-center rounded-lg ${
+          className={`ui-transition flex h-8 w-8 items-center justify-center rounded-lg active:scale-95 ${
             isBookmarked
               ? 'bg-amber-500/15 text-amber-400'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -390,7 +409,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           onClick={onToggleThumbnails}
           title={t.hud.thumbnails}
           aria-label={t.hud.thumbnails}
-          className={`ui-transition flex h-8 w-8 items-center justify-center rounded-lg ${
+          className={`ui-transition flex h-8 w-8 items-center justify-center rounded-lg active:scale-95 ${
             thumbnailsOpen
               ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -405,7 +424,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onZoomReset}
             title={t.hud.resetZoom}
             aria-label={t.hud.resetZoom}
-            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] sm:hidden"
+            className="ui-transition flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 sm:hidden"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>

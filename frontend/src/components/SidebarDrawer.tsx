@@ -91,18 +91,29 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   const activeId = activeChapter?.chapter.id
   const siblings = activeChapter?.siblings ?? []
 
-  if (!isOpen) return null
-
   return (
     <aside
-      className="flex h-full w-[290px] shrink-0 flex-col border-e border-[var(--border-hairline)] bg-[var(--bg-surface)] select-none"
+      aria-hidden={!isOpen}
+      inert={!isOpen}
+      className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)] select-none transition-[width,opacity,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isOpen
+          ? 'w-[290px] border-e border-[var(--border-hairline)] opacity-100'
+          : 'pointer-events-none w-0 border-e-0 border-transparent opacity-0'
+      }`}
     >
+      <div
+        className={`flex h-full w-[290px] shrink-0 flex-col transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isOpen
+            ? 'translate-x-0 opacity-100'
+            : 'ltr:-translate-x-5 rtl:translate-x-5 opacity-0'
+        }`}
+      >
       {/* Top 2-Tab Bar */}
       <div className="flex items-center gap-1 border-b border-[var(--border-hairline)] p-2">
         <button
           type="button"
           onClick={() => onTabChange('chapters')}
-          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold ${
+          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.98] ${
             activeTab === 'chapters'
               ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -120,7 +131,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         <button
           type="button"
           onClick={() => onTabChange('history')}
-          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold ${
+          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.98] ${
             activeTab === 'history'
               ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -133,7 +144,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
       {/* Tab Body */}
       {activeTab === 'chapters' ? (
-        <div className="scrollbar-thin flex flex-1 flex-col overflow-y-auto">
+        <div key="chapters" className="mr-fade-in scrollbar-thin flex flex-1 flex-col overflow-y-auto">
           {/* Open Chapters Header */}
           <div className="flex items-center justify-between px-3 pt-3 pb-1.5">
             <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
@@ -190,7 +201,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         onSelectChapter(ch.id)
                       }
                     }}
-                    className={`group ui-transition relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 ${
+                    className={`group ui-transition relative flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 active:scale-[0.985] ${
                       isActive
                         ? 'border-[var(--accent-primary)]/40 bg-[var(--bg-active)]'
                         : 'border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]'
@@ -273,7 +284,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                   onClick={onPrevChapter}
                   title={t.sidebar.prevChapter}
                   aria-label={t.sidebar.prevChapter}
-                  className="ui-transition flex h-6 w-6 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 disabled:pointer-events-none"
+                  className="ui-transition flex h-6 w-6 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] active:scale-90 disabled:opacity-30 disabled:pointer-events-none"
                 >
                   {isRTL ? (
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -287,7 +298,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                   onClick={onNextChapter}
                   title={t.sidebar.nextChapter}
                   aria-label={t.sidebar.nextChapter}
-                  className="ui-transition flex h-6 w-6 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 disabled:pointer-events-none"
+                  className="ui-transition flex h-6 w-6 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] active:scale-90 disabled:opacity-30 disabled:pointer-events-none"
                 >
                   {isRTL ? (
                     <ChevronLeft className="h-3.5 w-3.5" />
@@ -316,7 +327,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       type="button"
                       onClick={() => onOpenSibling(sib.path)}
                       title={sib.path}
-                      className={`ui-transition flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start ${
+                      className={`ui-transition flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start active:scale-[0.985] ${
                         sib.isCurrent
                           ? 'bg-[var(--bg-active)] text-[var(--accent-primary)] font-semibold'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
@@ -338,13 +349,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         </div>
       ) : (
         /* History & Bookmarks Tab */
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <div key="history" className="mr-fade-in flex flex-1 flex-col overflow-hidden">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-2">
             <div className="flex rounded-lg bg-[var(--bg-subtle)] p-0.5 text-[11px] font-medium">
               <button
                 type="button"
                 onClick={() => setBookmarksOnly(false)}
-                className={`ui-transition rounded-md px-2 py-1 ${
+                className={`ui-transition rounded-md px-2 py-1 active:scale-95 ${
                   !bookmarksOnly
                     ? 'bg-[var(--bg-elevated-solid)] text-[var(--text-primary)] shadow-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -355,7 +366,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setBookmarksOnly(true)}
-                className={`ui-transition flex items-center gap-1 rounded-md px-2 py-1 ${
+                className={`ui-transition flex items-center gap-1 rounded-md px-2 py-1 active:scale-95 ${
                   bookmarksOnly
                     ? 'bg-[var(--bg-elevated-solid)] text-amber-400 shadow-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -432,7 +443,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         onOpenHistoryEntry(entry)
                       }
                     }}
-                    className="group ui-transition flex cursor-pointer items-start gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
+                    className="group ui-transition flex cursor-pointer items-start gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
                   >
                     <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
                     <div className="min-w-0 flex-1">
@@ -483,6 +494,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           </div>
         </div>
       )}
+      </div>
     </aside>
   )
 }

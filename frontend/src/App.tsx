@@ -1043,7 +1043,7 @@ export function App() {
       {/* Zen Mode Entry Banner */}
       {isFullscreen && zenBannerVisible && (
         <div className="pointer-events-none fixed top-14 left-1/2 z-40 -translate-x-1/2">
-          <div className="glass-panel rounded-full border border-[var(--border-strong)] px-4 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+          <div className="mr-fade-up glass-panel rounded-full border border-[var(--border-strong)] px-4 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
             {t.hud.zenHint}
           </div>
         </div>

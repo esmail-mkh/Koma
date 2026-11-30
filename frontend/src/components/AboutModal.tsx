@@ -7,6 +7,7 @@ import {
   Send,
   X,
 } from 'lucide-react'
+import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import { TranslationStrings } from '../i18n'
 import { AppInfo, Language } from '../types/reader'
 
@@ -38,8 +39,9 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   onClose,
 }) => {
   const [copiedKey, setCopiedKey] = useState<'github' | 'telegram' | null>(null)
+  const { shouldRender, isEntered } = useAnimatedMount(isOpen, 220)
 
-  if (!isOpen) return null
+  if (!shouldRender) return null
 
   const authorDisplay =
     language === 'fa' ? 'اسماعیل (esmail-mkh)' : `${appInfo.author || 'Esmaeil MKH'} (esmail-mkh)`
@@ -58,16 +60,27 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      aria-hidden={!isOpen}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        isEntered ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
+    >
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+        className={`fixed inset-0 bg-black/55 backdrop-blur-xs transition-opacity duration-200 ease-out ${
+          isEntered ? 'opacity-100' : 'opacity-0'
+        }`}
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-modal-title"
-        className="glass-panel relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-strong)] shadow-2xl"
+        className={`glass-panel relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isEntered
+            ? 'scale-100 translate-y-0 opacity-100'
+            : 'scale-[0.95] translate-y-3 opacity-0'
+        }`}
       >
         {/* Top Ambient Accent Header */}
         <div className="relative border-b border-[var(--border-hairline)] bg-gradient-to-br from-indigo-500/12 via-violet-500/8 to-rose-500/12 px-6 pt-6 pb-5">
@@ -76,7 +89,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             onClick={onClose}
             title={t.about.close}
             aria-label={t.about.close}
-            className="ui-transition absolute top-4 end-4 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="ui-transition absolute top-4 end-4 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
           >
             <X className="h-4 w-4" />
           </button>
@@ -109,13 +122,17 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         {/* Social & Storage Body */}
         <div className="space-y-3 p-5">
           {/* GitHub Card */}
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
+          <div className="group ui-transition relative flex items-center gap-2 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-md">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.06] to-transparent transition-transform duration-500 ease-out group-hover:translate-x-full rtl:translate-x-full rtl:group-hover:-translate-x-full"
+            />
             <button
               type="button"
               onClick={() => onOpenExternal(appInfo.githubUrl)}
-              className="ui-transition flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-start hover:bg-[var(--bg-subtle)]"
+              className="ui-transition relative flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-start hover:bg-[var(--bg-subtle)] active:scale-[0.98]"
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-hover)] text-[var(--text-primary)]">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-hover)] text-[var(--text-primary)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105">
                 <GitHubMark className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1">
@@ -137,7 +154,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               onClick={() => handleCopy('github', appInfo.githubUrl)}
               title={t.about.copyLink}
               aria-label={t.about.copyLink}
-              className="ui-transition flex h-8 items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="ui-transition relative flex h-8 items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-[0.98]"
             >
               {copiedKey === 'github' ? (
                 <>
@@ -151,13 +168,17 @@ export const AboutModal: React.FC<AboutModalProps> = ({
           </div>
 
           {/* Telegram Card */}
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
+          <div className="group ui-transition relative flex items-center gap-2 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-md">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.06] to-transparent transition-transform duration-500 ease-out group-hover:translate-x-full rtl:translate-x-full rtl:group-hover:-translate-x-full"
+            />
             <button
               type="button"
               onClick={() => onOpenExternal(appInfo.telegramUrl)}
-              className="ui-transition flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-start hover:bg-[var(--bg-subtle)]"
+              className="ui-transition relative flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-start hover:bg-[var(--bg-subtle)] active:scale-[0.98]"
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105">
                 <Send className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1">
@@ -179,7 +200,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               onClick={() => handleCopy('telegram', appInfo.telegramUrl)}
               title={t.about.copyLink}
               aria-label={t.about.copyLink}
-              className="ui-transition flex h-8 items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="ui-transition relative flex h-8 items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-[0.98]"
             >
               {copiedKey === 'telegram' ? (
                 <>
@@ -201,7 +222,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               <button
                 type="button"
                 onClick={onOpenDataFolder}
-                className="ui-transition inline-flex items-center gap-1 rounded-md bg-[var(--bg-active)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:opacity-90"
+                className="ui-transition inline-flex items-center gap-1 rounded-md bg-[var(--bg-active)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:opacity-90 active:scale-[0.98]"
               >
                 <FolderOpen className="h-3 w-3" />
                 <span>{t.about.openDataFolder}</span>

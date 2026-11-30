@@ -184,11 +184,82 @@ input[type="range"].mr-slider:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px var(--accent-primary-glow);
 }
 
+/* Motion Primitives & Smooth Spring-Like Easing */
+:root {
+  --ease-spring-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mr-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--mr-toast-x, 18px)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes mr-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mr-soft-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes mr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mr-toast-in {
+  --mr-toast-x: 18px;
+  animation: mr-toast-in 240ms var(--ease-spring-out) both;
+}
+
+html[dir="rtl"] .mr-toast-in {
+  --mr-toast-x: -18px;
+}
+
+.mr-fade-up {
+  animation: mr-fade-up 320ms var(--ease-spring-out) both;
+}
+
+.mr-soft-float {
+  animation: mr-soft-float 2.4s ease-in-out infinite;
+}
+
+.mr-fade-in {
+  animation: mr-fade-in 190ms var(--ease-spring-out) both;
+}
+
+.mr-ease {
+  transition-timing-function: var(--ease-spring-out);
+}
+
 /* Explicit Smooth Transitions */
 .ui-transition {
-  transition-property: background-color, border-color, color, opacity, transform;
+  transition-property: background-color, border-color, color, opacity, transform, translate, scale, rotate, box-shadow;
   transition-duration: 180ms;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-timing-function: var(--ease-spring-out);
 }
 
 .tabular-mono {
