@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -93,10 +94,10 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 		targetImageGroup
 	)
 	type openItem struct {
-		kind     targetKind
-		path     string
-		dirKey   string
-		images   []string
+		kind   targetKind
+		path   string
+		dirKey string
+		images []string
 	}
 
 	seenInput := make(map[string]struct{}, len(paths))
@@ -109,12 +110,19 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 		if trimmed == "" {
 			continue
 		}
-		cleanPath := filepath.Clean(trimmed)
+		cleanPath := trimmed
+		if !isZipChapterPath(trimmed) {
+			cleanPath = filepath.Clean(trimmed)
+		}
 		key := normalizeKey(cleanPath)
 		if _, dup := seenInput[key]; dup {
 			continue
 		}
 		seenInput[key] = struct{}{}
+		if isZipChapterPath(cleanPath) {
+			items = append(items, openItem{kind: targetArchive, path: cleanPath})
+			continue
+		}
 
 		info, err := os.Stat(cleanPath)
 		if err != nil {
@@ -179,8 +187,14 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 				}
 				continue
 			}
-			ch, err := openArchiveChapter(e.baseCtx, e.cache, item.path, filepath.Dir(item.path))
-			registerOrActivate(ch, err)
+			chapters, err := openArchiveChapters(e.baseCtx, e.cache, item.path, "")
+			if err != nil {
+				result.Errors = append(result.Errors, err.Error())
+				continue
+			}
+			for _, ch := range chapters {
+				registerOrActivate(ch, nil)
+			}
 
 		case targetImageGroup:
 			imgs := imageGroups[item.dirKey]
@@ -369,11 +383,11 @@ func (e *Engine) openDirectorySmart(dirPath string) ([]*loadedChapter, []string)
 						continue
 					}
 				}
-				ch, err := openArchiveChapter(e.baseCtx, e.cache, child.fullPath, cleanDir)
+				chapters, err := openArchiveChapters(e.baseCtx, e.cache, child.fullPath, cleanDir)
 				if err != nil {
 					errs = append(errs, err.Error())
 				} else {
-					opened = append(opened, ch)
+					opened = append(opened, chapters...)
 				}
 			}
 		}
@@ -469,7 +483,7 @@ func (e *Engine) ActivateChapter(chapterID string) (*models.ChapterContent, erro
 		e.PrefetchChapter(nextID)
 	}
 
-	siblings := e.discoverSiblingsForChapter(summary)
+	siblings := e.discoverSiblingsForChapter(ch)
 
 	return &models.ChapterContent{
 		Chapter:  summary,
@@ -484,6 +498,9 @@ func (e *Engine) OpenSiblingChapter(path string) (*models.OpenResult, error) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
 		return nil, errors.New("sibling chapter path cannot be empty")
+	}
+	if isZipChapterPath(trimmed) {
+		return e.OpenPaths([]string{trimmed})
 	}
 	cleanPath := filepath.Clean(trimmed)
 
@@ -509,14 +526,10 @@ func (e *Engine) OpenSiblingChapter(path string) (*models.OpenResult, error) {
 		}, nil
 	}
 
-	var ch *loadedChapter
-	if info.IsDir() {
-		ch, err = e.openFolderChapter(cleanPath, filepath.Dir(cleanPath))
-	} else if IsSupportedArchive(cleanPath) {
-		ch, err = openArchiveChapter(e.baseCtx, e.cache, cleanPath, filepath.Dir(cleanPath))
-	} else {
+	if !info.IsDir() {
 		return e.OpenPaths([]string{cleanPath})
 	}
+	ch, err := e.openFolderChapter(cleanPath, filepath.Dir(cleanPath))
 
 	if err != nil {
 		return &models.OpenResult{
@@ -828,14 +841,23 @@ func (e *Engine) probeSinglePageDimension(ch *loadedChapter, idx int) {
 	}
 }
 
-func (e *Engine) discoverSiblingsForChapter(summary models.ChapterSummary) []models.SiblingChapter {
+func (e *Engine) discoverSiblingsForChapter(ch *loadedChapter) []models.SiblingChapter {
+	if e.store != nil && !e.store.GetSettings().AutoDiscoverSiblings {
+		return []models.SiblingChapter{}
+	}
+	summary := ch.summary
+	if len(ch.zipSiblings) > 0 {
+		siblings := slices.Clone(ch.zipSiblings)
+		for i := range siblings {
+			siblings[i].IsCurrent = siblings[i].Path == summary.Path
+		}
+		return siblings
+	}
+
 	if summary.ParentDir == "" || runtime.GOOS == "android" || isWailsPickerPath(summary.Path) || isWailsPickerPath(summary.ParentDir) {
 		return []models.SiblingChapter{}
 	}
 	if summary.SourceType != "folder" && summary.SourceType != "archive" {
-		return []models.SiblingChapter{}
-	}
-	if e.store != nil && !e.store.GetSettings().AutoDiscoverSiblings {
 		return []models.SiblingChapter{}
 	}
 	return DiscoverSiblings(summary.ParentDir, summary.Path)
@@ -1079,7 +1101,10 @@ func resolveEntryKind(entry os.DirEntry, fullPath string) (isDir, isRegular bool
 }
 
 func normalizeKey(p string) string {
-	cleaned := filepath.Clean(strings.TrimSpace(p))
+	cleaned := strings.TrimSpace(p)
+	if !isZipChapterPath(cleaned) {
+		cleaned = filepath.Clean(cleaned)
+	}
 	if runtime.GOOS == "windows" {
 		return strings.ToLower(cleaned)
 	}

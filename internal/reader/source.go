@@ -57,12 +57,13 @@ type loadedChapter struct {
 	mu    sync.RWMutex
 	pages []internalPage
 
-	zipReader  *zip.ReadCloser
-	szReader   *sevenzip.ReadCloser
-	szMu       sync.Mutex
-	szSolid    bool
-	szOrder    []int
-	rarManager *rarManager
+	releaseZip  func()
+	zipSiblings []models.SiblingChapter
+	szReader    *sevenzip.ReadCloser
+	szMu        sync.Mutex
+	szSolid     bool
+	szOrder     []int
+	rarManager  *rarManager
 
 	inflightMu sync.Mutex
 	inflight   map[int]*inflightCall
@@ -78,9 +79,8 @@ func (c *loadedChapter) close(cache *LRUCache) {
 	if c.rarManager != nil {
 		c.rarManager.Close()
 	}
-	if c.zipReader != nil {
-		_ = c.zipReader.Close()
-		c.zipReader = nil
+	if c.releaseZip != nil {
+		c.releaseZip()
 	}
 	if c.szReader != nil {
 		c.szMu.Lock()
@@ -185,9 +185,20 @@ func openDiskChapter(parentCtx context.Context, chapterID, path, parentDir, titl
 	}, nil
 }
 
-func openArchiveChapter(parentCtx context.Context, cache *LRUCache, archivePath, parentDir string) (*loadedChapter, error) {
+func openArchiveChapters(parentCtx context.Context, cache *LRUCache, archivePath, parentDir string) ([]*loadedChapter, error) {
+	var folder string
+	if isZipChapterPath(archivePath) {
+		var err error
+		archivePath, folder, err = parseZipChapterPath(archivePath)
+		if err != nil {
+			return nil, err
+		}
+	}
 	cleanPath := filepath.Clean(archivePath)
 	ext := strings.ToLower(filepath.Ext(cleanPath))
+	if folder != "" && ext != ".zip" {
+		return nil, fmt.Errorf("ZIP chapter path must refer to a ZIP archive")
+	}
 	base := filepath.Base(cleanPath)
 	title := strings.TrimSuffix(base, filepath.Ext(base))
 	if title == "" {
@@ -199,79 +210,30 @@ func openArchiveChapter(parentCtx context.Context, cache *LRUCache, archivePath,
 	if runtime.GOOS == "android" || isWailsPickerPath(cleanPath) {
 		parentDir = ""
 	}
-	chapterID := makeChapterID("archive", cleanPath)
-
 	var fileSize int64
 	if st, err := os.Stat(cleanPath); err == nil {
 		fileSize = st.Size()
 	}
 
+	if ext == ".zip" || ext == ".cbz" {
+		return openZipChapters(parentCtx, cleanPath, parentDir, title, ext, folder, fileSize)
+	}
+
+	chapterID := makeChapterID("archive", cleanPath)
+	var ch *loadedChapter
+	var err error
 	switch ext {
-	case ".zip", ".cbz":
-		return openZipChapter(parentCtx, chapterID, cleanPath, parentDir, title, ext, fileSize)
 	case ".7z", ".cb7":
-		return openSevenZipChapter(parentCtx, chapterID, cleanPath, parentDir, title, ext, fileSize)
+		ch, err = openSevenZipChapter(parentCtx, chapterID, cleanPath, parentDir, title, ext, fileSize)
 	case ".rar", ".cbr":
-		return openRarChapter(parentCtx, cache, chapterID, cleanPath, parentDir, title, ext, fileSize)
+		ch, err = openRarChapter(parentCtx, cache, chapterID, cleanPath, parentDir, title, ext, fileSize)
 	default:
 		return nil, fmt.Errorf("unsupported archive format: %s", ext)
 	}
-}
-
-func openZipChapter(parentCtx context.Context, chapterID, archivePath, parentDir, title, ext string, archiveSize int64) (*loadedChapter, error) {
-	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
-		return nil, fmt.Errorf("open zip %q: %w", filepath.Base(archivePath), err)
+		return nil, err
 	}
-
-	var matched []*zip.File
-	for _, f := range zr.File {
-		if f.FileInfo().IsDir() || IsJunkPath(f.Name) || !IsSupportedImage(f.Name) {
-			continue
-		}
-		matched = append(matched, f)
-	}
-	if len(matched) == 0 {
-		_ = zr.Close()
-		return nil, fmt.Errorf("no supported images found in %s", filepath.Base(archivePath))
-	}
-
-	sort.Slice(matched, func(i, j int) bool {
-		return NaturalPathLess(matched[i].Name, matched[j].Name)
-	})
-
-	pages := make([]internalPage, len(matched))
-	for i, f := range matched {
-		pages[i] = internalPage{
-			index:            i,
-			name:             filepath.Base(strings.ReplaceAll(f.Name, "\\", "/")),
-			url:              pageMediaURL(chapterID, i),
-			archiveEntryName: f.Name,
-			sizeBytes:        int64(f.UncompressedSize64),
-			modTime:          f.Modified,
-			zipFile:          f,
-		}
-	}
-
-	ctx, cancel := context.WithCancel(parentCtx)
-	return &loadedChapter{
-		summary: models.ChapterSummary{
-			ID:         chapterID,
-			Title:      title,
-			Path:       archivePath,
-			ParentDir:  parentDir,
-			SourceType: "archive",
-			Extension:  ext,
-			PageCount:  len(pages),
-			SizeBytes:  archiveSize,
-		},
-		kind:      kindZip,
-		pages:     pages,
-		zipReader: zr,
-		inflight:  make(map[int]*inflightCall),
-		ctx:       ctx,
-		cancel:    cancel,
-	}, nil
+	return []*loadedChapter{ch}, nil
 }
 
 func openSevenZipChapter(parentCtx context.Context, chapterID, archivePath, parentDir, title, ext string, archiveSize int64) (*loadedChapter, error) {

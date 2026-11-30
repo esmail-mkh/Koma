@@ -584,6 +584,7 @@ export function App() {
     const openIdx = chapters.findIndex((c) => c.id === activeId)
     const siblings = activeChapter.siblings || []
     const sibIdx = siblings.findIndex((s) => s.isCurrent)
+    const hasZipNeighbors = sibIdx >= 0 && activeChapter.chapter.path.startsWith('koma-zip://')
 
     type NavTarget =
       | { kind: 'open'; id: string; title: string }
@@ -591,6 +592,15 @@ export function App() {
       | null
 
     const resolve = (delta: -1 | 1): NavTarget => {
+      const nextSib = sibIdx >= 0 ? siblings[sibIdx + delta] : undefined
+      if (hasZipNeighbors) {
+        if (!nextSib) return null
+        const open = chapters.find((chapter) => chapter.path === nextSib.path)
+        return open
+          ? { kind: 'open', id: open.id, title: open.title }
+          : { kind: 'sibling', path: nextSib.path, title: nextSib.title }
+      }
+
       const nextOpen =
         openIdx >= 0 &&
         openIdx + delta >= 0 &&
@@ -598,16 +608,6 @@ export function App() {
           ? chapters[openIdx + delta]
           : null
 
-      const nextSib =
-        sibIdx >= 0 &&
-        sibIdx + delta >= 0 &&
-        sibIdx + delta < siblings.length
-          ? siblings[sibIdx + delta]
-          : null
-
-      if (nextOpen && nextSib && nextOpen.path === nextSib.path) {
-        return { kind: 'open', id: nextOpen.id, title: nextOpen.title }
-      }
       if (nextOpen) {
         return { kind: 'open', id: nextOpen.id, title: nextOpen.title }
       }
