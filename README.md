@@ -287,7 +287,7 @@ wails3 task android:package:fat
 | `build-windows` | `windows-latest` | Runs `go test` + `go vet`, builds `Koma.exe` & `Koma-windows-amd64.zip` |
 | `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-linux-amd64.tar.gz`, `.deb`, `.rpm` |
 | `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-macos-universal.zip` |
-| `build-android` | `ubuntu-latest` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma.apk` + `GOOS=android go vet` |
+| `build-android` | `ubuntu-24.04` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma.apk` + `GOOS=android go vet` |
 | `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | Runs when `create_draft_release` is enabled and all 4 builds pass; generates `SHA256SUMS.txt` and release notes, then creates/updates a **draft** release (`draft: true`) |
 
 **Draft Release & Automated Notes Behavior**:
@@ -574,7 +574,7 @@ wails3 task android:package:fat
 | `build-windows` | `windows-latest` | اجرای `go test` و `go vet`، ساخت `Koma.exe` و `Koma-windows-amd64.zip` |
 | `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-linux-amd64.tar.gz`، `.deb` و `.rpm` |
 | `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-macos-universal.zip` |
-| `build-android` | `ubuntu-latest` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma.apk` و `go vet` اندروید |
+| `build-android` | `ubuntu-24.04` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma.apk` و `go vet` اندروید |
 | `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | در صورت فعال بودن `create_draft_release` و پس از موفقیت هر ۴ جاب اجرا می‌شود؛ `SHA256SUMS.txt` و توضیحات انتشار را می‌سازد و **پیش‌نویس انتشار** (`draft: true`) را ثبت یا به‌روزرسانی می‌کند |
 
 **جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:
