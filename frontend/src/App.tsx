@@ -34,6 +34,37 @@ import {
   ToastMessage,
 } from './types/reader'
 
+interface WailsFlags {
+  enableResize?: boolean
+  resizeEdge?: string
+  shouldDrag?: boolean
+}
+
+type WailsWindow = Window & {
+  wails?: {
+    flags?: WailsFlags
+  }
+}
+
+const NO_RESIZE_SELECTOR = '[data-no-drag="true"], button, a, input, select, textarea'
+
+function clearWailsResizeEdge(flags: WailsFlags): void {
+  flags.resizeEdge = undefined
+  if (document.documentElement.style.cursor.endsWith('-resize')) {
+    document.documentElement.style.cursor = ''
+  }
+}
+
+function isProtectedInteractiveTarget(target: EventTarget | null): boolean {
+  const el =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null
+  return Boolean(el?.closest(NO_RESIZE_SELECTOR))
+}
+
 export function App() {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS)
   const [appInfo, setAppInfo] = useState<AppInfo>({
@@ -70,6 +101,8 @@ export function App() {
   const progressTimerRef = useRef<number | null>(null)
   const zenTimerRef = useRef<number | null>(null)
   const activeChapterRef = useRef<ChapterContent | null>(null)
+  const windowLockedRef = useRef<boolean>(false)
+  windowLockedRef.current = isMaximized || isFullscreen
   const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
   const latestProgressRef = useRef<{
     path: string
@@ -230,6 +263,46 @@ export function App() {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
     }
   }, [flushProgress])
+
+  // Sync Wails frameless resize flag when maximized/fullscreen
+  useEffect(() => {
+    const flags = (window as WailsWindow).wails?.flags
+    const locked = isMaximized || isFullscreen
+    if (!flags) return
+    flags.enableResize = !locked
+    if (locked) {
+      flags.shouldDrag = false
+      clearWailsResizeEdge(flags)
+    }
+  }, [isMaximized, isFullscreen])
+
+  // Prevent Wails 6px resize edge & drag flags from hijacking TitleBar controls or locked window states
+  useEffect(() => {
+    const guardWailsPointer = (e: MouseEvent, clearDrag: boolean) => {
+      const flags = (window as WailsWindow).wails?.flags
+      if (!flags) return
+      const locked = windowLockedRef.current
+      if (locked) {
+        flags.enableResize = false
+      }
+      if (locked || isProtectedInteractiveTarget(e.target)) {
+        if (clearDrag) {
+          flags.shouldDrag = false
+        }
+        clearWailsResizeEdge(flags)
+      }
+    }
+
+    const handleMouseDownCapture = (e: MouseEvent) => guardWailsPointer(e, true)
+    const handleMouseMoveBubble = (e: MouseEvent) => guardWailsPointer(e, false)
+
+    window.addEventListener('mousedown', handleMouseDownCapture, { capture: true })
+    window.addEventListener('mousemove', handleMouseMoveBubble)
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDownCapture, { capture: true })
+      window.removeEventListener('mousemove', handleMouseMoveBubble)
+    }
+  }, [])
 
   // HTML5 Drag & Drop visual overlay (+ browser-only fallback drop)
   useEffect(() => {

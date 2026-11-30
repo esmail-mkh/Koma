@@ -111,13 +111,15 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleSidebar}
         title={t.titleBar.toggleSidebar}
         aria-label={t.titleBar.toggleSidebar}
-        className={`ui-transition flex h-7 w-7 items-center justify-center rounded-md border active:scale-90 ${
+        className={`group ui-transition flex h-7 w-7 items-center justify-center rounded-md border ${
           sidebarOpen
             ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--accent-primary)]'
             : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
         }`}
       >
-        {isRTL ? <PanelRight className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
+        <span className="flex items-center justify-center transition-transform duration-150 group-active:scale-90">
+          {isRTL ? <PanelRight className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
+        </span>
       </button>
 
       <div className="flex items-center gap-2 px-1.5 select-none">
@@ -136,15 +138,17 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           type="button"
           onClick={() => setOpenMenuVisible((v) => !v)}
-          className="ui-transition flex h-7 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:scale-[0.97]"
+          className="group ui-transition flex h-7 items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
         >
-          <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-          <span>{t.titleBar.openMenu}</span>
-          <ChevronDown
-            className={`h-3 w-3 text-[var(--text-muted)] ui-transition ${
-              openMenuVisible ? 'rotate-180' : ''
-            }`}
-          />
+          <span className="flex items-center gap-1.5 transition-transform duration-150 group-active:scale-[0.97]">
+            <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+            <span>{t.titleBar.openMenu}</span>
+            <ChevronDown
+              className={`h-3 w-3 text-[var(--text-muted)] ui-transition ${
+                openMenuVisible ? 'rotate-180' : ''
+              }`}
+            />
+          </span>
         </button>
 
         {menuMounted && (
@@ -164,12 +168,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 setOpenMenuVisible(false)
                 onOpenAny()
               }}
-              className="ui-transition flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.98]"
+              className="group ui-transition flex w-full items-center rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <Files className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
-              <span className="flex-1 truncate">{t.titleBar.openAny}</span>
-              <span className="tabular-mono text-[11px] text-[var(--text-muted)]" dir="ltr">
-                Ctrl+O
+              <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
+                <Files className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                <span className="flex-1 truncate">{t.titleBar.openAny}</span>
+                <span className="tabular-mono text-[11px] text-[var(--text-muted)]" dir="ltr">
+                  Ctrl+O
+                </span>
               </span>
             </button>
             <button
@@ -178,10 +184,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 setOpenMenuVisible(false)
                 onOpenImages()
               }}
-              className="ui-transition flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.98]"
+              className="group ui-transition flex w-full items-center rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <ImageIcon className="h-4 w-4 shrink-0 text-sky-400" />
-              <span className="flex-1 truncate">{t.titleBar.openImages}</span>
+              <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
+                <ImageIcon className="h-4 w-4 shrink-0 text-sky-400" />
+                <span className="flex-1 truncate">{t.titleBar.openImages}</span>
+              </span>
             </button>
             <button
               type="button"
@@ -189,10 +197,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 setOpenMenuVisible(false)
                 onOpenArchives()
               }}
-              className="ui-transition flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.98]"
+              className="group ui-transition flex w-full items-center rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <FileArchive className="h-4 w-4 shrink-0 text-amber-400" />
-              <span className="flex-1 truncate">{t.titleBar.openArchives}</span>
+              <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
+                <FileArchive className="h-4 w-4 shrink-0 text-amber-400" />
+                <span className="flex-1 truncate">{t.titleBar.openArchives}</span>
+              </span>
             </button>
             <div className="my-1 h-px bg-[var(--border-hairline)]" />
             <button
@@ -201,12 +211,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 setOpenMenuVisible(false)
                 onOpenFolder()
               }}
-              className="ui-transition flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.98]"
+              className="group ui-transition flex w-full items-center rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <FolderOpen className="h-4 w-4 shrink-0 text-rose-400" />
-              <span className="flex-1 truncate">{t.titleBar.openFolder}</span>
-              <span className="tabular-mono text-[11px] text-[var(--text-muted)]" dir="ltr">
-                Ctrl+Shift+O
+              <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
+                <FolderOpen className="h-4 w-4 shrink-0 text-rose-400" />
+                <span className="flex-1 truncate">{t.titleBar.openFolder}</span>
+                <span className="tabular-mono text-[11px] text-[var(--text-muted)]" dir="ltr">
+                  Ctrl+Shift+O
+                </span>
               </span>
             </button>
           </div>
@@ -226,11 +238,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleLanguage}
         title={t.titleBar.switchLanguage}
         aria-label={t.titleBar.switchLanguage}
-        className="ui-transition flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+        className="group ui-transition flex h-7 items-center rounded-md px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        <Languages className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-        <span className="tabular-mono text-[11px] uppercase">
-          {language === 'en' ? 'EN' : 'FA'}
+        <span className="flex items-center gap-1 transition-transform duration-150 group-active:scale-90">
+          <Languages className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+          <span className="tabular-mono text-[11px] uppercase">
+            {language === 'en' ? 'EN' : 'FA'}
+          </span>
         </span>
       </button>
 
@@ -239,23 +253,25 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleTheme}
         title={theme === 'dark' ? t.titleBar.switchToLight : t.titleBar.switchToDark}
         aria-label={theme === 'dark' ? t.titleBar.switchToLight : t.titleBar.switchToDark}
-        className="group ui-transition flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+        className="group ui-transition flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        <span className="relative flex h-3.5 w-3.5 items-center justify-center transition-transform duration-200 group-hover:rotate-12 group-hover:scale-110">
-          <Sun
-            className={`absolute h-3.5 w-3.5 text-amber-400 transition-[transform,scale,rotate,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              theme === 'dark'
-                ? 'rotate-0 scale-100 opacity-100'
-                : '-rotate-90 scale-50 opacity-0'
-            }`}
-          />
-          <Moon
-            className={`absolute h-3.5 w-3.5 text-indigo-600 transition-[transform,scale,rotate,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              theme === 'light'
-                ? 'rotate-0 scale-100 opacity-100'
-                : 'rotate-90 scale-50 opacity-0'
-            }`}
-          />
+        <span className="flex h-3.5 w-3.5 items-center justify-center transition-transform duration-150 group-active:scale-90">
+          <span className="relative flex h-3.5 w-3.5 items-center justify-center transition-transform duration-200 group-hover:rotate-12 group-hover:scale-110">
+            <Sun
+              className={`absolute h-3.5 w-3.5 text-amber-400 transition-[transform,scale,rotate,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                theme === 'dark'
+                  ? 'rotate-0 scale-100 opacity-100'
+                  : '-rotate-90 scale-50 opacity-0'
+              }`}
+            />
+            <Moon
+              className={`absolute h-3.5 w-3.5 text-indigo-600 transition-[transform,scale,rotate,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                theme === 'light'
+                  ? 'rotate-0 scale-100 opacity-100'
+                  : 'rotate-90 scale-50 opacity-0'
+              }`}
+            />
+          </span>
         </span>
       </button>
 
@@ -264,9 +280,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleSettings}
         title={t.titleBar.settings}
         aria-label={t.titleBar.settings}
-        className="ui-transition flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+        className="group ui-transition flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        <SlidersHorizontal className="h-3.5 w-3.5" />
+        <SlidersHorizontal className="h-3.5 w-3.5 transition-transform duration-150 group-active:scale-90" />
       </button>
 
       <button
@@ -274,17 +290,19 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleFullscreen}
         title={isFullscreen ? t.titleBar.fullscreenExit : t.titleBar.fullscreenEnter}
         aria-label={isFullscreen ? t.titleBar.fullscreenExit : t.titleBar.fullscreenEnter}
-        className={`ui-transition flex h-7 w-7 items-center justify-center rounded-md active:scale-90 ${
+        className={`group ui-transition flex h-7 w-7 items-center justify-center rounded-md ${
           isFullscreen
             ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
         }`}
       >
-        {isFullscreen ? (
-          <Minimize2 className="h-3.5 w-3.5" />
-        ) : (
-          <Maximize2 className="h-3.5 w-3.5" />
-        )}
+        <span className="flex items-center justify-center transition-transform duration-150 group-active:scale-90">
+          {isFullscreen ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+        </span>
       </button>
 
       <button
@@ -292,9 +310,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onOpenShortcuts}
         title={t.titleBar.shortcuts}
         aria-label={t.titleBar.shortcuts}
-        className="ui-transition flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+        className="group ui-transition flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        <HelpCircle className="h-3.5 w-3.5" />
+        <HelpCircle className="h-3.5 w-3.5 transition-transform duration-150 group-active:scale-90" />
       </button>
 
       <button
@@ -302,10 +320,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onOpenAbout}
         title={t.titleBar.about}
         aria-label={t.titleBar.about}
-        className="ui-transition flex h-7 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+        className="group ui-transition flex h-7 items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-indigo-400 to-rose-400" />
-        <span className="tabular-mono hidden sm:inline">esmail-mkh</span>
+        <span className="flex items-center gap-1.5 transition-transform duration-150 group-active:scale-95">
+          <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-indigo-400 to-rose-400" />
+          <span className="tabular-mono hidden sm:inline">esmail-mkh</span>
+        </span>
       </button>
     </div>
   )
@@ -322,31 +342,33 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onMinimize}
         title={t.titleBar.minimize}
         aria-label={t.titleBar.minimize}
-        className="ui-transition flex w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+        className="group ui-transition flex h-full w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        <Minus className="h-3.5 w-3.5" />
+        <Minus className="h-3.5 w-3.5 transition-transform duration-150 group-active:scale-90" />
       </button>
       <button
         type="button"
         onClick={onToggleMaximize}
         title={isMaximized ? t.titleBar.restore : t.titleBar.maximize}
         aria-label={isMaximized ? t.titleBar.restore : t.titleBar.maximize}
-        className="ui-transition flex w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+        className="group ui-transition flex h-full w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
-        {isMaximized ? (
-          <Copy className="h-3 w-3 rotate-180" />
-        ) : (
-          <Square className="h-3 w-3" />
-        )}
+        <span className="flex items-center justify-center transition-transform duration-150 group-active:scale-90">
+          {isMaximized ? (
+            <Copy className="h-3 w-3 rotate-180" />
+          ) : (
+            <Square className="h-3 w-3" />
+          )}
+        </span>
       </button>
       <button
         type="button"
         onClick={onClose}
         title={t.titleBar.close}
         aria-label={t.titleBar.close}
-        className="ui-transition flex w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-rose-600 hover:text-white active:scale-90"
+        className="group ui-transition flex h-full w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-rose-600 hover:text-white"
       >
-        <X className="h-4 w-4" />
+        <X className="h-4 w-4 transition-transform duration-150 group-active:scale-90" />
       </button>
     </div>
   )
