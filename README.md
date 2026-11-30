@@ -1,19 +1,573 @@
-# README
+<div align="center">
+  <img src="build/appicon.png" width="108" height="108" alt="Koma" />
+  <h1>Koma • کوما</h1>
+  <p>
+    <strong>Fast, distraction-free offline Manga, Manhwa &amp; Comic Reader</strong><br />
+    مانگاخوان، وبتون‌خوان و کمیک‌خوان سریع، آفلاین و بدون حواس‌پرتی
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.26+" />
+    <img src="https://img.shields.io/badge/Wails-v3.1.0-DF0000?style=for-the-badge" alt="Wails v3.1.0" />
+    <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=111827" alt="React 19" />
+    <img src="https://img.shields.io/badge/Platforms-Windows%20%E2%80%A2%20Linux%20%E2%80%A2%20macOS%20%E2%80%A2%20Android-4F46E5?style=for-the-badge" alt="Windows • Linux • macOS • Android" />
+    <img src="https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="GitHub Actions" />
+  </p>
+  <p>
+    <a href="#-english">English Documentation</a> ·
+    <a href="#-فارسی">مستندات فارسی</a> ·
+    <a href="#-keyboard--mouse-shortcuts">Shortcuts</a> ·
+    <a href="#-building-from-source">Build &amp; CI</a>
+  </p>
+</div>
 
-## About
+---
 
-This is the official Wails React-TS template.
+## 🇬🇧 English
 
-You can configure the project by editing `wails.json`. More information about the project settings can be found
-here: https://wails.io/docs/reference/project-config
+### ✨ About Koma
 
-## Live Development
+**Koma** (`v1.0.0`, `com.esmailmkh.koma`) is a high-speed, offline Manga, Manhwa, Webtoon, and Comic Reader built with **Go 1.26**, **Wails v3.1.0**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
 
-To run in live development mode, run `wails dev` in the project directory. This will run a Vite development
-server that will provide very fast hot reload of your frontend changes. If you want to develop in a browser
-and have access to your Go methods, there is also a dev server that runs on http://localhost:34115. Connect
-to this in your browser, and you can call your Go code from devtools.
+Designed from the ground up for effortless long-form reading across desktop and Android, Koma opens folders and comic archives directly from disk and memory without unpacking temporary images to your drive—combining instant startup, smooth scroll anchoring, eye-care filters, and a bilingual English (`LTR`) / Persian (`RTL`) interface.
 
-## Building
+---
 
-To build a redistributable, production mode package, use `wails build`.
+### 🚀 Features
+
+#### 📦 Formats & Opening
+- **Supported Images**: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.avif`
+- **Supported Archives**: `.cbz`, `.zip`, `.cbr`, `.rar`, `.cb7`, `.7z` (with desktop file associations registered for `.cbz`, `.cbr`, and `.cb7`)
+- **Folders & Nested Series**: Open a single chapter image folder directly, or open a series directory containing chapter subdirectories and/or archive files (with symlink resolution and automatic filtering of OS metadata junk such as `__MACOSX`, `._*`, `.DS_Store`, `Thumbs.db`, and `desktop.ini`)
+- **Drag & Drop & Pickers**: Drop folders, archives, or loose images anywhere in the desktop window, or open via native multi-file and folder pickers (`Ctrl + O` / `Ctrl + Shift + O`)
+
+#### ⚡ Zero-Temp-Disk Architecture
+- **Direct HTTP Media Streaming**: Serves pages over `/manga-media/{chapterId}/{pageIndex}` via Wails asset middleware (`main.go`, `internal/reader/media.go`) with `ETag` and `Cache-Control: public, max-age=3600` headers and magic-byte MIME detection (including AVIF `ftyp` brands)—no Base64 IPC overhead and **zero extracted image files written to disk**
+- **384 MiB RAM-Only LRU Cache**: Bounded in-memory page cache (`DefaultCacheBudgetBytes = 384 MiB` in `internal/reader/cache.go`) tracked per chapter so closing a chapter frees its cached bytes immediately
+- **Single-Pass Solid Archive Streaming**:
+  - **RAR / CBR (`internal/reader/rar_stream.go`)**: Uses direct random access for non-solid RAR entries and a single cancelable background sequential pass for solid RAR archives with per-page readiness signaling
+  - **7z / CB7 (`internal/reader/source.go`, `internal/reader/engine.go`)**: Detects solid streams and warms pages sequentially in archive stream order with per-page `singleflight` deduplication
+- **Header-Only Dimension Probing**: Probes image width/height from headers (`image.DecodeConfig` in `internal/reader/dimensions.go`) without decoding full pixels—probing `12` pages around the opening page within a `20ms` synchronous window (`4` workers) and completing remaining pages asynchronously to prevent Webtoon scrollbar jump and layout shift
+- **Predictive Prefetch & Browser Decode Cache**: Backend prefetches the next `6` pages and warms `3` opening pages of the next queued chapter; frontend (`frontend/src/hooks/useImagePreloader.ts`) preloads the next `6` and previous `2` pages via `img.decode()` inside a bounded `72`-image handle cache, paired with CSS `content-visibility: auto`
+- **Unicode & Persian-Aware Natural Sorting**: `NaturalLess` and `NaturalPathLess` (`internal/reader/sort.go`) compare numeric runs without integer overflow and recognize ASCII (`0–9`), Persian (`۰–۹`), and Arabic-Indic (`٠–٩`) digits across both filenames and folder paths
+
+#### 📚 Chapter Queue, History & Bookmarks
+- **Multi-Chapter Queue**: Load multiple files, archives, or folder chapters at once; view page counts, format badges, and reading progress percentages; close individual chapters (`×`), `Close Others`, or `Close All`
+- **Folder Neighbor Discovery**: Automatically discovers adjacent chapters (`DiscoverSiblings` in `internal/reader/engine.go`) in the same parent directory on desktop (toggleable in Settings)
+- **Reading History & Bookmarks**: Persists up to `200` recent entries (`history.json`) deduplicated by normalized path with bookmarked items prioritized on capping, exact `lastPage` and `scrollRatio` resume, a Bookmarks-only filter, and two-step clear confirmation
+
+#### 📖 Reading Experience
+- **3 Reading Modes**:
+  - **Webtoon**: Continuous vertical strip with `0px` seamless default gap (adjustable `0–40px` in Settings) and configurable max content width (`480–1800px` or `Full`)
+  - **Single Page**: Centered single-page reader with direction-aware edge click/tap zones (`< 28%` / `> 72%`)
+  - **Double Spread**: Two-page book view with automatic wide-page solo detection (`width > height * 1.15`), `Solo First Page (Cover)` offset toggle, and `LTR` / `RTL` (Manga) ordering
+- **Zoom, Fit & Focal Anchoring**: `Fit Width` (default), `Fit Height`, `Original 100%`, and `Custom` (`25%–300%`) zoom with focal scroll-position preservation across zoom/layout changes, `Ctrl + Wheel` smooth zoom, and **two-finger Touch Pinch-to-Zoom** with live zoom percentage badge
+- **Smooth rAF Auto-Scroll**: Frame-accurate `requestAnimationFrame` sub-pixel scroller for Webtoon mode (`20–600 px/s`, `0.5×` / `1×` / `2×` / `3×` presets) that automatically pauses on manual wheel, touch, middle-click, or scrollbar interaction, with optional auto-advance to the next chapter
+- **Eye-Care Comfort Filters**: Real-time Brightness (`50%–150%`), Contrast (`50%–150%`), Warm Paper Tint (`0%–80%` sepia + warm multiply overlay), Grayscale, Invert Colors, and one-click filter reset
+- **Page Strip, Jump & Zen Mode**: Horizontal thumbnail strip drawer (`T`), interactive page scrubber & jump-to-page popover, optional page number badges, end-of-chapter navigation card, and auto-hiding **Zen Fullscreen** (`F` / `F11`)
+
+#### 🎨 Desktop & Mobile UI
+- **Frameless Desktop Titlebar**: Custom draggable titlebar (`1360×860` default, `960×640` minimum, window geometry persisted) with protected interactive button hitboxes
+- **Responsive Android & Narrow-Viewport UI**: Slide-over sidebar & settings drawers, tap-to-hide HUD, and `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` padding
+- **Themes & Bilingual Localization**: `Dark` (*Deep Ink-Obsidian*) & `Light` (*Warm Archival Paper*) themes, instant switching between **English (`LTR`)** and **Persian (`RTL`)** with bundled offline `Plus Jakarta Sans`, `Vazirmatn`, and `JetBrains Mono` fonts, and spring-like animations respecting `prefers-reduced-motion`
+
+---
+
+### 💻 Supported Platforms & Android Requirements
+
+| Platform | Architecture / Target | Distribution Outputs | Requirements & Notes |
+| :--- | :--- | :--- | :--- |
+| **Windows** | `amd64` | `Koma.exe`, `Koma-windows-amd64.zip` | Windows 10/11 (WebView2 runtime); native `CGO_ENABLED=0` build |
+| **Linux** | `amd64` | Binary (`tar.gz`), `.deb`, `.rpm` | **GTK4** & **WebKitGTK 6.0** (`libgtk-4-1`, `libwebkitgtk-6.0-4` / `gtk4`, `webkitgtk6.0`) |
+| **macOS** | Universal (`arm64` + `amd64`) | `Koma.app` (`Koma-macos-universal.zip`) | macOS **12.0 Monterey+** (`LSMinimumSystemVersion: 12.0.0`) |
+| **Android** | Universal (`arm64-v8a` + `x86_64`) | `Koma.apk` (`com.esmailmkh.koma`) | `minSdk 21` (Android 5.0+) · `targetSdk 36` |
+
+> [!NOTE]
+> **Android Recommendations & Behavior**: While `Koma.apk` targets `minSdk 21` (Android 5.0+), **Android 8.0+ with an up-to-date Android System WebView** is recommended for the smoothest WebP/AVIF decoding and modern CSS rendering. Because mobile apps use Android's Storage Access Framework (SAF) file picker (`Open Images` / `Open Archives`), desktop-only folder picking, sibling folder scanning, and `Open Data Folder` are automatically disabled on mobile.
+
+---
+
+### 💾 Data Storage Paths
+
+Koma **never extracts manga pages to disk**. Only two lightweight JSON files—`settings.json` and `history.json`—are persisted using atomic write-sync-rename operations (`internal/storage/store.go`):
+
+| Platform | Resolved Storage Directory | Notes |
+| :--- | :--- | :--- |
+| **Windows** | `%USERPROFILE%\Documents\EMKH_Apps\Koma\` | Resolved via `FOLDERID_Documents`; automatically copies legacy `Documents\EMKH_Apps\MangaReader\` files if present |
+| **Linux** | `$XDG_CONFIG_HOME/EMKH_Apps/Koma/` *(if absolute)*<br />otherwise `~/Documents/EMKH_Apps/Koma/` | Falls back to `os.UserConfigDir()` or temp directory |
+| **macOS** | `~/Documents/EMKH_Apps/Koma/` *(when `~/Documents` exists)*<br />otherwise `~/Library/Application Support/EMKH_Apps/Koma/` | Falls back to `os.UserConfigDir()` or temp directory |
+| **Android** | `<App Private Internal Storage>/EMKH_Apps/Koma/` | Resolved via Android `Context.getFilesDir()` (`application.Mobile.StoragePath()`) |
+
+---
+
+### ⌨️ Keyboard & Mouse Shortcuts
+
+#### Navigation
+| Shortcut | Action |
+| :--- | :--- |
+| `←` / `→` or `A` / `D` | Previous / Next page *(automatically respects RTL Manga direction in Single/Double modes)* |
+| `↑` / `↓` or `W` / `S` | Smooth scroll step (`±220px`) in Webtoon mode · Previous / Next page in Single/Double mode |
+| `PageUp` / `PageDown` | Large scroll step (`±640px`) in Webtoon mode · Previous / Next page in Single/Double mode |
+| `[` / `]` | Previous / Next chapter (open queue & folder siblings) |
+| `Space` | Play / Pause auto-scroll in Webtoon mode · Next page in Single/Double mode (`Shift + Space` = Previous page) |
+
+#### Zoom & Display
+| Shortcut | Action |
+| :--- | :--- |
+| `+` (`=`) / `-` | Zoom in / Zoom out (`±15%`) |
+| `0` | Reset zoom (`Fit Width`, `100%`) |
+| `Ctrl + Wheel` *(or `Cmd + Wheel`)* | Smooth zoom (`±10%` per step) |
+| `1` / `2` / `3` | Switch reading mode: `Webtoon` / `Single` / `Double` |
+
+#### Workspace & Files
+| Shortcut | Action |
+| :--- | :--- |
+| `B` | Toggle bookmark for current chapter |
+| `M` | Toggle Chapters & History sidebar |
+| `T` | Toggle Page Thumbnail strip drawer |
+| `G` | Toggle Reader Settings drawer |
+| `F` or `F11` | Toggle Zen Fullscreen mode *(Desktop)* |
+| `Ctrl + O` *(or `Cmd + O`)* | Open images or comic archives |
+| `Ctrl + Shift + O` *(or `Cmd + Shift + O`)* | Open manga folder *(Desktop)* |
+| `?` | Show Keyboard Shortcuts modal |
+| `Esc` | Close active modal, Settings, Thumbnails, or Mobile Drawer, or exit Fullscreen |
+
+#### Mouse & Touch Gestures
+| Gesture | Action |
+| :--- | :--- |
+| **Left / Right Zone Click** | In Single/Double modes, clicking the outer `28%` edges turns pages (direction-aware for LTR/RTL) |
+| **Center Tap / Click** | Toggles HUD visibility on mobile or Zen controls in Fullscreen |
+| **Double-Click Titlebar** | Maximize / Restore window *(Desktop)* |
+| **Two-Finger Pinch** | Smooth Touch Pinch-to-Zoom (`25%–300%`) with focal scroll anchor preservation |
+| **Drag & Drop** | Drop folders, `.cbz`/`.cbr`/`.cb7`/`.zip`/`.rar`/`.7z` archives, or images anywhere *(Desktop)* |
+
+---
+
+### 🧱 Tech Stack & Architecture
+
+| Layer | Technology / Package | Purpose |
+| :--- | :--- | :--- |
+| **Runtime & Shell** | Go `1.26.0` · Wails `v3.1.0` (`@wailsio/runtime 3.1.0`) | Native Desktop & Android app lifecycle, dialogs, file drop, HTTP asset middleware |
+| **Archive Engines** | `archive/zip` · `rardecode/v2 v2.4.6` · `sevenzip v1.6.5` | Direct & solid-stream extraction for ZIP/CBZ, RAR/CBR, and 7z/CB7 |
+| **Image Probing** | `image` (`gif`, `jpeg`, `png`) · `golang.org/x/image v0.48.0` (`bmp`, `webp`) | Zero-pixel-decode header dimension probing |
+| **Frontend UI** | React `19.1.0` · TypeScript `5.6+` · Tailwind CSS `4.3.5` · Vite `7.0+` · `lucide-react` | Responsive reader viewport, drawers, HUD, and bilingual UI |
+| **Bundled Fonts** | `@fontsource/plus-jakarta-sans` · `@fontsource/vazirmatn` · `@fontsource/jetbrains-mono` | 100% offline typography for English, Persian, and tabular counters |
+| **Build Orchestration** | `wails3` Taskfiles (`Taskfile.yml`, `build/*/Taskfile.yml`) · Gradle `9.2.1` / AGP `9.0.1` | Cross-platform desktop packaging & universal Android APK/AAB builds |
+
+<details>
+<summary>📁 Project Directory Layout</summary>
+
+```text
+.
+├── .github/workflows/build.yml        # 4-OS CI & tag-based GitHub Release pipeline
+├── main.go                            # Wails v3 app bootstrap, /manga-media/ middleware, window hooks
+├── service.go                         # KomaService Go<->JS bindings, dialogs, file drop & platform info
+├── Taskfile.yml                       # Root Wails v3 task dispatcher
+├── go.mod                             # Go 1.26.0 module & archive/image dependencies
+├── internal/
+│   ├── models/types.go                # Shared data models & DefaultReaderSettings
+│   ├── reader/
+│   │   ├── cache.go                   # 384 MiB byte-bounded per-chapter LRU cache
+│   │   ├── dimensions.go              # Header-only image dimension decoder
+│   │   ├── engine.go                  # Chapter opening, sibling discovery, prefetch & sync dim probing
+│   │   ├── formats.go                 # Image/archive extension checks, junk filter & MIME detection
+│   │   ├── media.go                   # /manga-media/{chapterId}/{pageIndex} HTTP streaming handler
+│   │   ├── rar_stream.go              # Direct non-solid + single-pass solid RAR/CBR stream manager
+│   │   ├── sort.go                    # Unicode & Persian/Arabic digit natural sorting
+│   │   └── source.go                  # Disk, ZIP, 7z, and RAR chapter source adapters
+│   └── storage/
+│       ├── store.go                   # Atomic settings.json & history.json persistence + migration
+│       ├── documents_windows.go       # Windows FOLDERID_Documents resolver
+│       ├── documents_other.go         # Linux ($XDG_CONFIG_HOME / ~/Documents) & macOS resolver
+│       └── documents_android.go       # Android internal files directory resolver
+├── frontend/
+│   ├── package.json                   # React 19, Tailwind v4, Vite 7 & bundled Fontsource fonts
+│   └── src/
+│       ├── App.tsx                    # Workspace state, shortcuts, Zen mode & Wails resize/drop guards
+│       ├── style.css                  # Light/Dark theme tokens, RTL/LTR rules, glassmorphism & animations
+│       ├── api/wailsBridge.ts         # Wails v3 service bridge + browser preview fallback
+│       ├── components/                # TitleBar, SidebarDrawer, ReaderViewport, FloatingHud, Drawers & Modals
+│       ├── hooks/                     # useImagePreloader, useAutoScroll, useKeyboardShortcuts, useAnimatedMount
+│       └── i18n/                      # Complete English (en.ts) & Persian (fa.ts) translations
+└── build/
+    ├── config.yml                     # Wails v3 app metadata & .cbz/.cbr/.cb7 file associations
+    ├── appicon.png                    # Application icon
+    ├── Taskfile.yml                   # Shared build, bindings & icon tasks
+    ├── windows/                       # Windows icon, manifest, NSIS & MSIX packaging tasks
+    ├── linux/                         # Linux .desktop, AppImage & nfpm (.deb/.rpm) packaging
+    ├── darwin/                        # macOS universal bundle, Info.plist & DMG packaging
+    └── android/                       # Gradle project (compileSdk 36, minSdk 21) & NDK build tasks
+```
+
+</details>
+
+---
+
+### 🛠️ Building from Source
+
+#### Common Prerequisites
+- **Go** `1.26+`
+- **Node.js** `22+` (with `npm`)
+- **Wails v3 CLI** `v3.1.0`:
+  ```bash
+  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+  ```
+- Install frontend dependencies:
+  ```bash
+  cd frontend && npm ci && cd ..
+  ```
+
+#### Live Development & Testing
+```bash
+# Run Go unit tests and static analysis
+go test -v -count=1 ./internal/...
+go vet ./...
+
+# Start live development mode (Vite on port 9245 + hot reload)
+wails3 dev
+```
+
+#### Platform Builds
+
+##### Windows (`amd64`)
+- Requires **WebView2 Runtime** (preinstalled on Windows 10/11).
+```powershell
+wails3 build
+# Output: bin/Koma.exe
+```
+
+##### Linux (`amd64` — Binary, `.deb`, `.rpm`)
+- Install **GTK4** and **WebKitGTK 6.0** development headers (Ubuntu 24.04+ / Debian 13+):
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential \
+  pkg-config \
+  libgtk-4-dev \
+  libwebkitgtk-6.0-dev
+
+wails3 build
+wails3 task linux:generate:deb
+wails3 task linux:generate:rpm
+# Outputs: bin/Koma, bin/Koma.deb, bin/Koma.rpm
+```
+
+##### macOS (`Universal arm64 + amd64`)
+- Requires **Xcode Command Line Tools** (targets macOS `12.0+`):
+```bash
+wails3 task darwin:package:universal
+# Output: bin/Koma.app (Universal arm64 + x86_64)
+```
+
+##### Android (`Universal APK: arm64-v8a + x86_64`)
+- Built on Linux/macOS with **JDK 21** (required by AGP `9.0.1` / Gradle `9.2.1`), **Android SDK 36** (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), and **Android NDK `29.0.14206865`**:
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+
+wails3 task android:package:fat
+# Output: bin/Koma.apk (includes lib/arm64-v8a/libwails.so & lib/x86_64/libwails.so)
+```
+
+> [!TIP]
+> For single-architecture `arm64` Android builds or Play Store AAB bundles, run `wails3 task android:package` or `wails3 task android:bundle:fat`. Release builds automatically sign with `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` when set, falling back to the debug keystore for local testing.
+
+---
+
+### ⚙️ CI/CD & GitHub Actions Releases
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml) automates cross-platform testing, packaging, and tagged releases on pushes to `main`/`master` (ignoring `**.md`, `docs/**`, `LICENSE`), pull requests, `workflow_dispatch`, and version tags (`v*`):
+
+| Job | Runner | Verification & Outputs |
+| :--- | :--- | :--- |
+| `build-windows` | `windows-latest` | Runs `go test` + `go vet`, builds `Koma.exe` & `Koma-windows-amd64.zip` |
+| `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-linux-amd64.tar.gz`, `.deb`, `.rpm` |
+| `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-macos-universal.zip` |
+| `build-android` | `ubuntu-latest` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma.apk` + `GOOS=android go vet` |
+| `release` | `ubuntu-latest` | Triggered on `v*` tags after all 4 builds pass; generates `SHA256SUMS.txt` and publishes the GitHub Release |
+
+**Optional Android Release Signing Secrets**: Configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in repository secrets to sign release APKs in CI with your production keystore instead of the debug fallback.
+
+---
+
+### 👤 Author
+
+**Esmaeil MKH** (`esmail-mkh`)
+
+- GitHub: [https://github.com/esmail-mkh](https://github.com/esmail-mkh)
+- Telegram: [https://t.me/EsMailMKH](https://t.me/EsMailMKH)
+
+---
+
+## 🇮🇷 فارسی
+
+### ✨ معرفی کوما
+
+**کوما (Koma)** (نسخه `1.0.0`، شناسه `com.esmailmkh.koma`) یک مانگاخوان، وبتون‌خوان و کمیک‌خوان آفلاین و فوق‌سریع است که با **Go 1.26**، **Wails v3.1.0**، **React 19**، **TypeScript** و **Tailwind CSS v4** توسعه یافته است.
+
+کوما با تمرکز بر سرعت، تمرکز و خواندن طولانی‌مدت روی دسکتاپ و اندروید طراحی شده است. تصاویر و آرشیوها بدون استخراج فایل موقت روی حافظه ذخیره‌سازی، مستقیماً از رم و دیسک استریم می‌شوند و امکاناتی مانند چیدمان پیوسته `0px` وبتون، اسکرول خودکار نرم، فیلترهای محافظ چشم و رابط کاربری دوزبانه فارسی (راست‌به‌چپ با فونت آفلاین `Vazirmatn`) و انگلیسی را در اختیار شما می‌گذارد.
+
+---
+
+### 🚀 امکانات و ویژگی‌ها
+
+#### 📦 فرمت‌های پشتیبانی‌شده و باز کردن فایل‌ها
+- **تصاویر**: `.png`، `.jpg`، `.jpeg`، `.webp`، `.gif`، `.bmp`، `.avif`
+- **آرشیوها**: `.cbz`، `.zip`، `.cbr`، `.rar`، `.cb7`، `.7z` (همراه با ثبت فایل‌های مرتبط سیستمی برای `.cbz`، `.cbr` و `.cb7`)
+- **پوشه‌ها و مجموعه‌چپترهای تودرتو**: باز کردن مستقیم پوشه تصاویر یک چپتر یا باز کردن پوشه اصلی یک مجموعه که شامل زیرپوشه‌ها و/یا فایل‌های آرشیو چپترها است (با پشتیبانی از Symlink و حذف خودکار فایل‌های اضافه سیستم‌عامل مانند `__MACOSX`، `._*`، `.DS_Store`، `Thumbs.db` و `desktop.ini`)
+- **کشیدن و رها کردن (Drag & Drop)**: رها کردن پوشه، آرشیو یا تصاویر در هر نقطه از پنجره دسکتاپ و یا انتخاب از طریق پنجره استاندارد سیستم (`Ctrl + O` و `Ctrl + Shift + O`)
+
+#### ⚡ معماری فوق‌سریع بدون فایل موقت (Zero-Temp-Disk)
+- **استریم مستقیم HTTP به‌جای Base64**: صفحات چپتر از مسیر `/manga-media/{chapterId}/{pageIndex}` (`main.go` و `internal/reader/media.go`) با هدرهای `ETag` و `Cache-Control: public, max-age=3600` و تشخیص نوع تصویر از روی بایت‌های اولیه (شامل `AVIF`) سرو می‌شوند؛ بدون سربار Base64 در IPC و **بدون نوشتن هیچ تصویر موقتی روی دیسک**
+- **کش هوشمند ۳۸۴ مگابایتی فقط در رم (RAM LRU)**: کش محدود ۳۸۴ مگابایتی (`DefaultCacheBudgetBytes` در `internal/reader/cache.go`) به تفکیک هر چپتر مدیریت می‌شود و با بستن چپتر، حافظه آن بلافاصله آزاد می‌گردد
+- **استریم تک‌مرحله‌ای آرشیوهای Solid**:
+  - **RAR / CBR (`internal/reader/rar_stream.go`)**: دسترسی تصادفی سریع برای آرشیوهای عادی و یک گذر پس‌زمینه قابل لغو برای آرشیوهای Solid RAR با همگام‌سازی سطح صفحه
+  - **7z / CB7 (`internal/reader/source.go` و `internal/reader/engine.go`)**: تشخیص آرشیوهای Solid و استخراج ترتیبی بر اساس جریان آرشیو همراه با جلوگیری از پردازش تکراری درخواست‌های هم‌زمان (`singleflight`)
+- **تشخیص ابعاد تصویر فقط از هدر**: خواندن طول و عرض تصاویر با `image.DecodeConfig` (`internal/reader/dimensions.go`) بدون دیکد کامل پیکسل‌ها — بررسی سریع `12` صفحه نخست در بازه زمانی `20ms` (با `4` پردازشگر هم‌زمان) و ادامه بررسی سایر صفحات در پس‌زمینه برای جلوگیری از پرش اسکرول در حالت وبتون
+- **پیش‌بارگذاری هوشمند و کش دیکدشده مرورگر**: بک‌اند `6` صفحه بعدی و `3` صفحه ابتدایی چپتر بعدی را آماده می‌کند و فرانت‌اند (`frontend/src/hooks/useImagePreloader.ts`) تا `72` تصویر دیکدشده (`img.decode()`) را برای `6` صفحه پیش‌رو و `2` صفحه قبلی در حافظه نگه می‌دارد (همراه با بهینه‌سازی CSS `content-visibility: auto`)
+- **مرتب‌سازی عددی هوشمند با پشتیبانی از اعداد فارسی**: توابع `NaturalLess` و `NaturalPathLess` (`internal/reader/sort.go`) نام فایل‌ها و پوشه‌ها را به‌صورت طبیعی (`ch2` پیش از `ch10`) و با پشتیبانی کامل از ارقام انگلیسی (`0–9`)، فارسی (`۰–۹`) و عربی (`٠–٩`) مرتب می‌کنند
+
+#### 📚 مدیریت صف چپترها، تاریخچه و نشان‌شده‌ها
+- **صف چندچپتری**: باز کردن هم‌زمان چندین فایل، آرشیو یا پوشه، مشاهده تعداد صفحات، نوع منبع و درصد پیشرفت خواندن، با دکمه بستن تکی (`×`) و گزینه‌های `بستن بقیه` و `بستن همه`
+- **شناسایی خودکار چپترهای هم‌جوار (`DiscoverSiblings`)**: یافتن خودکار چپترهای موجود در همان پوشه در نسخه دسکتاپ (قابل تنظیم در بخش تنظیمات)
+- **تاریخچه و نشانه‌گذاری (Bookmarks)**: ذخیره خودکار تا `200` چپتر اخیر در `history.json` (با اولویت حفظ موارد نشان‌شده)، بازگشت دقیق به آخرین صفحه و نسبت اسکرول (`scrollRatio`)، فیلتر `نشان‌شده‌ها` و تأیید دومرحله‌ای برای پاک‌سازی تاریخچه
+
+#### 📖 تجربه خواندن و شخصی‌سازی
+- **۳ حالت نمایش**:
+  - **وبتون پیوسته (Webtoon)**: نمایش عمودی با فاصله پیش‌فرض `0px` (قابل تنظیم از `0` تا `40px`) و حداکثر عرض قابل تنظیم (`480px` تا `1800px` یا `تمام عرض`)
+  - **تک‌صفحه‌ای (Single)**: نمایش متمرکز تک‌صفحه‌ای با نواحی کلیک/لمس راست‌چین و چپ‌چین (`28%` کناری صفحه)
+  - **دوصفحه‌ای (Double)**: نمایش کتابی با تشخیص هوشمند صفحات عریض (`width > height * 1.15`)، گزینه `نمایش تکی صفحه جلد اول` و انتخاب جهت ورق زدن `چپ به راست (LTR)` یا `راست به چپ (مانگا RTL)`
+- **بزرگ‌نمایی و حفظ موقعیت اسکرول**: حالت‌های `تطبیق با عرض` (پیش‌فرض)، `تطبیق با ارتفاع`، `اندازه واقعی ۱۰۰٪` و `دلخواه` (`25%` تا `300%`) همراه با حفظ دقیق نقطه کانونی خواندن هنگام تغییر بزرگ‌نمایی، زوم با `Ctrl + اسکرول ماوس` و **بزرگ‌نمایی دو انگشتی لمسی (Pinch-to-Zoom)** در موبایل
+- **اسکرول خودکار نرم (rAF Auto-Scroll)**: حرکت پیوسته و روان در حالت وبتون با سرعت قابل تنظیم (`20` تا `600 px/s` و پیش‌تنظیم‌های `0.5×`، `1×`، `2×` و `3×`)، توقف خودکار با اسکرول دستی، لمس یا کلیک وسط، و امکان `رفتن خودکار به چپتر بعدی در انتهای چپتر`
+- **فیلترهای محافظ چشم**: تنظیم لحظه‌ای روشنایی (`50%–150%`)، کنتراست (`50%–150%`)، گرمای رنگ / کاغذ گرم (`0%–80%`)، حالت سیاه‌وسفید، معکوس‌سازی رنگ‌ها و بازنشانی سریع
+- **نوار بندانگشتی، پرش به صفحه و حالت تمام‌صفحه بدون حاشیه (Zen)**: نوار افقی پیش‌نمایش صفحات (`T`)، اسلایدر و پنجره پرش به صفحه، نمایش اختیاری شماره صفحه روی تصاویر، کارت پایان چپتر و حالت تمام‌صفحه با پنهان شدن خودکار کنترل‌ها (`F` / `F11`)
+
+#### 🎨 رابط کاربری دسکتاپ و موبایل
+- **نوار عنوان اختصاصی و بدون حاشیه روی دسکتاپ**: پنجره پیش‌فرض `1360×860` (حداقل `960×640`) با ذخیره اندازه و وضعیت پنجره و محافظت از ناحیه کلیک دکمه‌های پنجره
+- **طراحی واکنش‌گرا برای اندروید و صفحه‌نمایش‌های کوچک**: منوهای کشویی (`Drawer`)، مخفی‌سازی ابزارها با لمس وسط صفحه و رعایت حاشیه ناچ و نوار ناوبری (`safe-area-inset`)
+- **پوسته‌ها و تایپوگرافی کاملاً آفلاین**: پوسته **تاریک** و **روشن**، زبان **فارسی (RTL)** و **انگلیسی (LTR)** با فونت‌های توکار و آفلاین `Vazirmatn`، `Plus Jakarta Sans` و `JetBrains Mono` و انیمیشن‌های نرم مطابق `prefers-reduced-motion`
+
+---
+
+### 💻 پلتفرم‌های پشتیبانی‌شده و نیازمندی‌های اندروید
+
+| پلتفرم | معماری / هدف | خروجی‌های انتشار | پیش‌نیازها و نکات |
+| :--- | :--- | :--- | :--- |
+| **ویندوز (Windows)** | `amd64` | `Koma.exe` و `Koma-windows-amd64.zip` | ویندوز 10/11 (دارای WebView2)؛ ساخت بدون نیاز به CGO |
+| **لینوکس (Linux)** | `amd64` | باینری (`tar.gz`)، `.deb`، `.rpm` | نیازمند **GTK4** و **WebKitGTK 6.0** (`libgtk-4-1` و `libwebkitgtk-6.0-4` یا `gtk4` و `webkitgtk6.0`) |
+| **مک‌اواس (macOS)** | یونیورسال (`arm64` + `amd64`) | `Koma.app` (`Koma-macos-universal.zip`) | macOS **12.0 Monterey** یا جدیدتر (`LSMinimumSystemVersion: 12.0.0`) |
+| **اندروید (Android)** | یونیورسال (`arm64-v8a` + `x86_64`) | `Koma.apk` (`com.esmailmkh.koma`) | `minSdk 21` (اندروید 5.0+) · `targetSdk 36` |
+
+> [!NOTE]
+> **نکات مهم نسخه اندروید**: اگرچه کمینه نسخه پشتیبانی‌شده `minSdk 21` (اندروید 5.0 به بالا) است، برای بهترین عملکرد در نمایش تصاویر `WebP`/`AVIF` و رندر روان رابط کاربری، **اندروید 8.0 به بالا با System WebView به‌روز** پیشنهاد می‌شود. در اندروید انتخاب فایل از طریق فایل‌پیکر سیستمی اندروید (SAF) انجام می‌شود و قابلیت‌های مخصوص دسکتاپ مانند انتخاب پوشه، شناسایی پوشه‌های هم‌جوار و باز کردن پوشه داده به‌طور خودکار غیرفعال هستند.
+
+---
+
+### 💾 مسیر ذخیره اطلاعات
+
+کوما **هیچ تصویر استخراج‌شده‌ای را روی حافظه ذخیره نمی‌کند**. فقط دو فایل تنظیمات و تاریخچه (`settings.json` و `history.json`) به‌صورت امن و اتمیک (`internal/storage/store.go`) ذخیره می‌شوند:
+
+| پلتفرم | مسیر ذخیره داده‌ها | توضیحات |
+| :--- | :--- | :--- |
+| **ویندوز** | `%USERPROFILE%\Documents\EMKH_Apps\Koma\` | دریافت از طریق `FOLDERID_Documents`؛ انتقال خودکار داده‌های نسخه قدیمی `EMKH_Apps\MangaReader` در صورت وجود |
+| **لینوکس** | `$XDG_CONFIG_HOME/EMKH_Apps/Koma/` *(در صورت مسیر مطلق)*<br />در غیر این صورت `~/Documents/EMKH_Apps/Koma/` | در صورت نبود، بازگشت به `os.UserConfigDir()` |
+| **مک‌اواس** | `~/Documents/EMKH_Apps/Koma/` *(در صورت وجود `~/Documents`)*<br />در غیر این صورت `~/Library/Application Support/EMKH_Apps/Koma/` | در صورت نبود، بازگشت به `os.UserConfigDir()` |
+| **اندروید** | `<حافظه داخلی خصوصی برنامه>/EMKH_Apps/Koma/` | از طریق `Context.getFilesDir()` در اندروید |
+
+---
+
+### ⌨️ میانبرهای صفحه‌کلید، ماوس و لمس
+
+#### ناوبری و جابه‌جایی
+| میانبر | عملکرد |
+| :--- | :--- |
+| `←` / `→` یا `A` / `D` | صفحه قبلی / بعدی *(در حالت تک‌صفحه‌ای و دوصفحه‌ای به‌طور خودکار با جهت RTL مانگا هماهنگ می‌شود)* |
+| `↑` / `↓` یا `W` / `S` | اسکرول نرم (`±220px`) در حالت وبتون · صفحه قبلی / بعدی در حالت تک‌صفحه‌ای و دوصفحه‌ای |
+| `PageUp` / `PageDown` | اسکرول سریع (`±640px`) در حالت وبتون · صفحه قبلی / بعدی در حالت تک‌صفحه‌ای و دوصفحه‌ای |
+| `[` / `]` | چپتر قبلی / بعدی (در صف چپترهای باز و هم‌جوار) |
+| `Space` | شروع یا توقف اسکرول خودکار در وبتون · صفحه بعدی در حالت صفحه‌ای (`Shift + Space` = صفحه قبلی) |
+
+#### بزرگ‌نمایی و حالت نمایش
+| میانبر | عملکرد |
+| :--- | :--- |
+| `+` (`=`) / `-` | بزرگ‌نمایی / کوچک‌نمایی (`±15%`) |
+| `0` | بازگردانی بزرگ‌نمایی (`تطبیق با عرض`، `100%`) |
+| `Ctrl + اسکرول ماوس` *(یا `Cmd + Wheel`)* | بزرگ‌نمایی نرم (`±10%` در هر حرکت) |
+| `1` / `2` / `3` | تغییر حالت خواندن: `وبتون پیوسته` / `تک‌صفحه‌ای` / `دوصفحه‌ای` |
+
+#### محیط کار و فایل‌ها
+| میانبر | عملکرد |
+| :--- | :--- |
+| `B` | نشانه‌گذاری یا حذف نشان چپتر فعلی |
+| `M` | باز و بسته کردن نوار کناری چپترها و تاریخچه |
+| `T` | باز و بسته کردن نوار بندانگشتی صفحات |
+| `G` | باز و بسته کردن پنل تنظیمات خواندن |
+| `F` یا `F11` | ورود/خروج از حالت تمام‌صفحه بدون حاشیه (Zen) *(دسکتاپ)* |
+| `Ctrl + O` *(یا `Cmd + O`)* | باز کردن تصاویر یا آرشیوهای کمیک |
+| `Ctrl + Shift + O` *(یا `Cmd + Shift + O`)* | باز کردن پوشه مانگا *(دسکتاپ)* |
+| `?` | نمایش پنجره راهنمای میانبرها |
+| `Esc` | بستن پنجره فعال، تنظیمات، نوار بندانگشتی یا منوی موبایل، یا خروج از تمام‌صفحه |
+
+#### تعاملات ماوس و لمس
+| حرکت | عملکرد |
+| :--- | :--- |
+| **کلیک در لبه‌های چپ و راست** | در حالت تک‌صفحه‌ای و دوصفحه‌ای، کلیک در `28%` کناری صفحه ورق می‌زند (هماهنگ با LTR/RTL) |
+| **لمس یا کلیک در مرکز صفحه** | نمایش/مخفی کردن نوار ابزار در موبایل یا حالت تمام‌صفحه |
+| **دابل‌کلیک روی نوار عنوان** | بزرگ‌نمایی / بازگردانی اندازه پنجره *(دسکتاپ)* |
+| **بزرگ‌نمایی دو انگشتی (Pinch)** | زوم لمسی (`25%` تا `300%`) همراه با حفظ موقعیت خواندن |
+| **کشیدن و رها کردن (Drag & Drop)** | باز کردن فوری پوشه، آرشیو یا فایل‌های تصویر در دسکتاپ |
+
+---
+
+### 🧱 پشته فناوری و معماری پروژه
+
+| بخش | فناوری / کتابخانه | نقش در برنامه |
+| :--- | :--- | :--- |
+| **هسته و پوسته بومی** | Go `1.26.0` · Wails `v3.1.0` (`@wailsio/runtime 3.1.0`) | چرخه عمر برنامه روی دسکتاپ و اندروید، دیالوگ فایل، Drag & Drop و میدل‌ویر استریم مدیا |
+| **موتور آرشیوها** | `archive/zip` · `rardecode/v2 v2.4.6` · `sevenzip v1.6.5` | خواندن مستقیم و استریم تک‌گذره آرشیوهای ZIP/CBZ، RAR/CBR و 7z/CB7 |
+| **تشخیص ابعاد تصویر** | `image` (`gif`, `jpeg`, `png`) · `golang.org/x/image v0.48.0` (`bmp`, `webp`) | خواندن ابعاد تصویر فقط از هدر بدون نیاز به دیکد کامل تصویر |
+| **رابط کاربری** | React `19.1.0` · TypeScript `5.6+` · Tailwind CSS `4.3.5` · Vite `7.0+` · `lucide-react` | رندر صفحات، منوها، نوار ابزار شناور و رابط کاربری دوزبانه |
+| **فونت‌های توکار آفلاین** | `@fontsource/plus-jakarta-sans` · `@fontsource/vazirmatn` · `@fontsource/jetbrains-mono` | تایپوگرافی کاملاً آفلاین برای فارسی، انگلیسی و اعداد مونو |
+| **سیستم ساخت** | `wails3` (`Taskfile.yml`, `build/*/Taskfile.yml`) · Gradle `9.2.1` / AGP `9.0.1` | بسته‌بندی خودکار برای ۴ سیستم‌عامل و ساخت APK/AAB اندروید |
+
+<details>
+<summary>📁 ساختار فایل‌ها و پوشه‌های پروژه</summary>
+
+```text
+.
+├── .github/workflows/build.yml        # پایپ‌لاین CI/CD برای ۴ سیستم‌عامل و انتشار GitHub Release
+├── main.go                            # راه‌اندازی Wails v3، میدل‌ویر /manga-media/ و هوک‌های پنجره
+├── service.go                         # سرویس KomaService متصل به فرانت‌اند، دیالوگ‌ها و اطلاعات پلتفرم
+├── Taskfile.yml                       # تسک‌فایل اصلی Wails v3
+├── go.mod                             # وابستگی‌های ماژول Go 1.26.0
+├── internal/
+│   ├── models/types.go                # مدل‌های داده و تنظیمات پیش‌فرض
+│   ├── reader/
+│   │   ├── cache.go                   # کش LRU مبتنی بر رم با سقف ۳۸۴ مگابایت
+│   │   ├── dimensions.go              # خواندن ابعاد از هدر فایل‌های تصویر
+│   │   ├── engine.go                  # باز کردن چپترها، چپترهای هم‌جوار، پیش‌بارگذاری و بررسی ابعاد
+│   │   ├── formats.go                 # بررسی فرمت‌های تصویر/آرشیو، فیلتر فایل‌های زائد و MIME
+│   │   ├── media.go                   # هندلر استریم HTTP در مسیر /manga-media/{chapterId}/{pageIndex}
+│   │   ├── rar_stream.go              # مدیریت استریم آرشیوهای RAR/CBR عادی و Solid
+│   │   ├── sort.go                    # مرتب‌سازی عددی طبیعی با پشتیبانی از ارقام فارسی و عربی
+│   │   └── source.go                  # آداپتورهای دیسک، ZIP، 7z و RAR
+│   └── storage/
+│       ├── store.go                   # ذخیره‌سازی اتمیک settings.json و history.json و انتقال از نسخه قدیمی
+│       ├── documents_windows.go       # مسیریابی FOLDERID_Documents در ویندوز
+│       ├── documents_other.go         # مسیریابی لینوکس و مک‌اواس
+│       └── documents_android.go       # مسیریابی حافظه داخلی اختصاصی اندروید
+├── frontend/
+│   ├── package.json                   # پکیج‌های React 19، Tailwind v4، Vite 7 و Fontsource
+│   └── src/
+│       ├── App.tsx                    # مدیریت وضعیت برنامه، میانبرها، حالت Zen و کنترل رویدادهای پنجره
+│       ├── style.css                  # توکن‌های رنگ روشن/تاریک، قوانین RTL/LTR و انیمیشن‌ها
+│       ├── api/wailsBridge.ts         # پل ارتباطی با Wails v3 و حالت پیش‌نمایش مرورگر
+│       ├── components/                # TitleBar، SidebarDrawer، ReaderViewport، FloatingHud و مودال‌ها
+│       ├── hooks/                     # هوک‌های پیش‌بارگذاری، اسکرول خودکار و میانبرهای صفحه‌کلید
+│       └── i18n/                      # ترجمه‌های کامل انگلیسی (en.ts) و فارسی (fa.ts)
+└── build/
+    ├── config.yml                     # تنظیمات پروژه Wails v3 و فایل‌های مرتبط (.cbz/.cbr/.cb7)
+    ├── appicon.png                    # آیکون برنامه
+    ├── Taskfile.yml                   # تسک‌های مشترک ساخت فرانت‌اند، بایندینگ و آیکون
+    ├── windows/                       # تنظیمات آیکون، مانیفست و بسته‌بندی NSIS/MSIX ویندوز
+    ├── linux/                         # فایل .desktop و پیکربندی AppImage / .deb / .rpm
+    ├── darwin/                        # پیکربندی باندل یونیورسال macOS و DMG
+    └── android/                       # پروژه Gradle (compileSdk 36، minSdk 21) و ساخت کتابخانه NDK
+```
+
+</details>
+
+---
+
+### 🛠️ اجرا و ساخت از سورس (Build from Source)
+
+#### پیش‌نیازهای مشترک
+- **Go** نسخه `1.26` یا بالاتر
+- **Node.js** نسخه `22` یا بالاتر (به همراه `npm`)
+- نصب ابزار **Wails v3 CLI** نسخه `v3.1.0`:
+  ```bash
+  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+  ```
+- نصب وابستگی‌های فرانت‌اند:
+  ```bash
+  cd frontend && npm ci && cd ..
+  ```
+
+#### اجرای حالت توسعه و تست‌ها
+```bash
+# اجرای تست‌های واحد و بررسی کد Go
+go test -v -count=1 ./internal/...
+go vet ./...
+
+# اجرای برنامه در حالت توسعه (Vite روی پورت 9245)
+wails3 dev
+```
+
+#### دستورات ساخت برای هر سیستم‌عامل
+
+##### ویندوز (`amd64`)
+- نیازمند **WebView2 Runtime** (به‌طور پیش‌فرض در ویندوز 10 و 11 نصب است).
+```powershell
+wails3 build
+# خروجی: bin/Koma.exe
+```
+
+##### لینوکس (`amd64` — باینری، `.deb` و `.rpm`)
+- نصب کتابخانه‌های **GTK4** و **WebKitGTK 6.0** (در اوبونتو 24.04+ / دبیان 13+):
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential \
+  pkg-config \
+  libgtk-4-dev \
+  libwebkitgtk-6.0-dev
+
+wails3 build
+wails3 task linux:generate:deb
+wails3 task linux:generate:rpm
+# خروجی‌ها: bin/Koma، bin/Koma.deb و bin/Koma.rpm
+```
+
+##### مک‌اواس (`Universal arm64 + amd64`)
+- نیازمند **Xcode Command Line Tools** (حداقل هدف macOS `12.0`):
+```bash
+wails3 task darwin:package:universal
+# خروجی: bin/Koma.app (باینری یونیورسال برای Apple Silicon و Intel)
+```
+
+##### اندروید (`APK یونیورسال: arm64-v8a + x86_64`)
+- قابل ساخت روی لینوکس یا مک‌اواس با **JDK 21** (لازم برای AGP `9.0.1` و Gradle `9.2.1`)، **Android SDK 36** (`platform-tools`، `platforms;android-36`، `build-tools;36.0.0`) و **Android NDK `29.0.14206865`**:
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+
+wails3 task android:package:fat
+# خروجی: bin/Koma.apk (دارای کتابخانه‌های بومی arm64-v8a و x86_64)
+```
+
+> [!TIP]
+> برای ساخت تک‌معماری `arm64` از `wails3 task android:package` و برای خروجی AAB از `wails3 task android:bundle:fat` استفاده کنید. در صورت تنظیم متغیرهای محیطی `ANDROID_KEYSTORE_FILE`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` و `ANDROID_KEY_PASSWORD` خروجی با کلید اصلی امضا می‌شود و در غیر این صورت برای تست با کلید دیباگ امضا خواهد شد.
+
+---
+
+### ⚙️ یکپارچه‌سازی مداوم و انتشار خودکار (GitHub Actions CI/CD)
+
+فایل [`.github/workflows/build.yml`](.github/workflows/build.yml) به‌طور خودکار در پوش به شاخه‌های `main`/`master` (به جز فایل‌های `**.md`، `docs/**` و `LICENSE`)، درخواست‌های Pull Request، اجرای دستی و تگ‌های نسخه (`v*`) اجرا می‌شود:
+
+| جاب (Job) | اجراکننده | بررسی‌ها و خروجی‌ها |
+| :--- | :--- | :--- |
+| `build-windows` | `windows-latest` | اجرای `go test` و `go vet`، ساخت `Koma.exe` و `Koma-windows-amd64.zip` |
+| `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-linux-amd64.tar.gz`، `.deb` و `.rpm` |
+| `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-macos-universal.zip` |
+| `build-android` | `ubuntu-latest` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma.apk` و `go vet` اندروید |
+| `release` | `ubuntu-latest` | اجرا روی تگ‌های `v*` پس از موفقیت هر ۴ جاب؛ تولید `SHA256SUMS.txt` و انتشار GitHub Release |
+
+**تنظیم امضای اختیاری اندروید در CI**: با تعریف سکرت‌های `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` و `ANDROID_KEY_PASSWORD` در مخزن گیت‌هاب، فایل APK منتشرشده با کلید اختصاصی شما امضا می‌شود.
+
+---
+
+### 👤 سازنده و توسعه‌دهنده
+
+**اسماعیل MKH** (`esmail-mkh`)
+
+- گیت‌هاب: [https://github.com/esmail-mkh](https://github.com/esmail-mkh)
+- تلگرام: [https://t.me/EsMailMKH](https://t.me/EsMailMKH)
