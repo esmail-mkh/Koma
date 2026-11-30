@@ -1,20 +1,6 @@
 name: Build and Release
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*'
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
-  pull_request:
-    branches:
-      - main
-      - master
   workflow_dispatch:
     inputs:
       create_draft_release:
@@ -273,7 +259,7 @@ jobs:
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
+          packages: >-
             platform-tools
             platforms;android-36
             build-tools;36.0.0
@@ -341,7 +327,7 @@ jobs:
   release:
     name: Create Draft GitHub Release
     needs: [build-windows, build-linux, build-macos, build-android]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release)
+    if: inputs.create_draft_release
     runs-on: ubuntu-latest
     permissions:
       contents: write

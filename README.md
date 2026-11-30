@@ -280,7 +280,7 @@ wails3 task android:package:fat
 
 ### ⚙️ CI/CD & GitHub Actions Releases
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) automates cross-platform testing, packaging, and **Draft GitHub Releases** on pushes to `main`/`master` (ignoring `**.md`, `docs/**`, `LICENSE`), pull requests, `workflow_dispatch`, and version tags (`v*`):
+[`.github/workflows/build.yml`](.github/workflows/build.yml) runs only on manual dispatch: **Actions → Build and Release → Run workflow**. It tests and packages all four platforms and can create a **Draft GitHub Release**:
 
 | Job | Runner | Verification & Outputs |
 | :--- | :--- | :--- |
@@ -288,7 +288,7 @@ wails3 task android:package:fat
 | `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-linux-amd64.tar.gz`, `.deb`, `.rpm` |
 | `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-macos-universal.zip` |
 | `build-android` | `ubuntu-latest` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma.apk` + `GOOS=android go vet` |
-| `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | Runs on `v*` tags or `workflow_dispatch` (`create_draft_release: true`) after all 4 builds pass; generates `SHA256SUMS.txt` and release notes, then creates/updates a **draft** release (`draft: true`) |
+| `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | Runs when `create_draft_release` is enabled and all 4 builds pass; generates `SHA256SUMS.txt` and release notes, then creates/updates a **draft** release (`draft: true`) |
 
 **Draft Release & Automated Notes Behavior**:
 - **Manual `workflow_dispatch` Options**:
@@ -567,7 +567,7 @@ wails3 task android:package:fat
 
 ### ⚙️ یکپارچه‌سازی مداوم و پیش‌نویس انتشار (GitHub Actions CI/CD)
 
-فایل [`.github/workflows/build.yml`](.github/workflows/build.yml) به‌طور خودکار در پوش به شاخه‌های `main`/`master` (به جز فایل‌های `**.md`، `docs/**` و `LICENSE`)، درخواست‌های Pull Request، اجرای دستی (`workflow_dispatch`) و تگ‌های نسخه (`v*`) اجرا می‌شود:
+گردش کار [`.github/workflows/build.yml`](.github/workflows/build.yml) فقط به‌صورت دستی از مسیر **Actions → Build and Release → Run workflow** اجرا می‌شود. هر چهار پلتفرم را تست و بسته‌بندی می‌کند و می‌تواند پیش‌نویس انتشار بسازد:
 
 | جاب (Job) | اجراکننده | بررسی‌ها و خروجی‌ها |
 | :--- | :--- | :--- |
@@ -575,7 +575,7 @@ wails3 task android:package:fat
 | `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-linux-amd64.tar.gz`، `.deb` و `.rpm` |
 | `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-macos-universal.zip` |
 | `build-android` | `ubuntu-latest` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma.apk` و `go vet` اندروید |
-| `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | اجرا روی تگ‌های `v*` یا اجرای دستی (`create_draft_release: true`) پس از موفقیت هر ۴ جاب؛ تولید `SHA256SUMS.txt` و توضیحات انتشار، و ثبت یا به‌روزرسانی **پیش‌نویس انتشار** (`draft: true`) |
+| `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | در صورت فعال بودن `create_draft_release` و پس از موفقیت هر ۴ جاب اجرا می‌شود؛ `SHA256SUMS.txt` و توضیحات انتشار را می‌سازد و **پیش‌نویس انتشار** (`draft: true`) را ثبت یا به‌روزرسانی می‌کند |
 
 **جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:
 - **گزینه‌های اجرای دستی (`workflow_dispatch`)**:
