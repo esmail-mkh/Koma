@@ -28,6 +28,7 @@ interface TitleBarProps {
   t: TranslationStrings
   language: Language
   theme: Theme
+  version: string
   isMobile: boolean
   isMobileViewport: boolean
   canPickFolder: boolean
@@ -59,6 +60,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   t,
   language,
   theme,
+  version,
   isMobile,
   isMobileViewport,
   canPickFolder,
@@ -86,6 +88,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onClose,
 }) => {
   const isRTL = language === 'fa'
+  const versionLabel = `v${version}`
   const [openMenuVisible, setOpenMenuVisible] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const { shouldRender: menuMounted, isEntered: menuEntered } = useAnimatedMount(
@@ -137,7 +140,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-sm">
           <BookOpen className="h-3.5 w-3.5" />
         </div>
-        <span className="whitespace-nowrap text-[13px] font-bold tracking-tight text-[var(--text-primary)]">
+        <span className="sr-only whitespace-nowrap text-[13px] font-bold tracking-tight text-[var(--text-primary)] min-[400px]:not-sr-only">
           {t.appName}
         </span>
       </div>
@@ -153,7 +156,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           <span className="flex items-center gap-1 transition-transform duration-150 group-active:scale-[0.97] sm:gap-1.5">
             <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
-            <span>{t.titleBar.openMenu}</span>
+            <span className="sr-only min-[400px]:not-sr-only">{t.titleBar.openMenu}</span>
             <ChevronDown
               className={`h-3 w-3 shrink-0 text-[var(--text-muted)] ui-transition ${
                 openMenuVisible ? 'rotate-180' : ''
@@ -342,12 +345,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         type="button"
         onClick={onOpenAbout}
         title={t.titleBar.about}
-        aria-label={t.titleBar.about}
+        aria-label={`${t.titleBar.about} (${versionLabel})`}
         className="group ui-transition flex h-7 shrink-0 items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
         <span className="flex items-center gap-1.5 transition-transform duration-150 group-active:scale-95">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-indigo-400 to-rose-400" />
-          <span className="tabular-mono hidden sm:inline">esmail-mkh</span>
+          <span dir="ltr" className="tabular-mono whitespace-nowrap">
+            {versionLabel}
+          </span>
         </span>
       </button>
     </div>

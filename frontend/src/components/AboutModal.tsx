@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import {
+  BookOpen,
   Check,
   Copy,
   ExternalLink,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react'
 import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import { TranslationStrings } from '../i18n'
-import { AppInfo, Language } from '../types/reader'
+import { AppInfo } from '../types/reader'
 
 const GitHubMark: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
@@ -19,7 +20,6 @@ const GitHubMark: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' })
 
 interface AboutModalProps {
   t: TranslationStrings
-  language: Language
   isOpen: boolean
   canOpenDataFolder: boolean
   appInfo: AppInfo
@@ -31,7 +31,6 @@ interface AboutModalProps {
 
 export const AboutModal: React.FC<AboutModalProps> = ({
   t,
-  language,
   isOpen,
   canOpenDataFolder,
   appInfo,
@@ -44,9 +43,6 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   const { shouldRender, isEntered } = useAnimatedMount(isOpen, 220)
 
   if (!shouldRender) return null
-
-  const authorDisplay =
-    language === 'fa' ? 'اسماعیل (esmail-mkh)' : `${appInfo.author || 'Esmaeil MKH'} (esmail-mkh)`
 
   const handleCopy = async (key: 'github' | 'telegram', url: string) => {
     try {
@@ -98,9 +94,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
 
           <div className="flex items-center gap-4">
             <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-lg">
-              <span className="tabular-mono text-sm font-bold tracking-wider">
-                EMKH
-              </span>
+              <BookOpen aria-hidden="true" className="h-7 w-7" />
             </div>
 
             <div className="min-w-0">
@@ -108,7 +102,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
                 id="about-modal-title"
                 className="text-base font-bold text-[var(--text-primary)]"
               >
-                {authorDisplay}
+                <bdi dir="ltr">{appInfo.author}</bdi>
               </h2>
               <p className="mt-0.5 text-xs font-medium text-[var(--accent-primary)]">
                 {t.about.role}

@@ -15,6 +15,7 @@ import {
   api,
   createBrowserDemoResult,
   createBrowserImageFilesResult,
+  DEFAULT_APP_INFO,
   isWailsEnv,
 } from './api/wailsBridge'
 import { useAutoScroll } from './hooks/useAutoScroll'
@@ -23,7 +24,6 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { getTranslations, interpolate } from './i18n'
 import {
   ActiveModal,
-  AppInfo,
   ChapterContent,
   ChapterSummary,
   DEFAULT_SETTINGS,
@@ -73,14 +73,7 @@ export function App() {
   )
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false)
   const [mobileHudHidden, setMobileHudHidden] = useState<boolean>(false)
-  const [appInfo, setAppInfo] = useState<AppInfo>({
-    name: 'Koma',
-    version: '1.0.0',
-    dataDir: 'Documents\\EMKH_Apps\\Koma',
-    githubUrl: 'https://github.com/esmail-mkh',
-    telegramUrl: 'https://t.me/EsMailMKH',
-    author: 'Esmaeil MKH',
-  })
+  const [appInfo, setAppInfo] = useState(DEFAULT_APP_INFO)
   const [chapters, setChapters] = useState<ChapterSummary[]>([])
   const [activeChapter, setActiveChapter] = useState<ChapterContent | null>(null)
   const [history, setHistory] = useState<HistoryEntry[]>([])
@@ -1019,6 +1012,7 @@ export function App() {
         t={t}
         language={settings.language}
         theme={settings.theme}
+        version={appInfo.version}
         isMobile={platformInfo.isMobile}
         isMobileViewport={isMobileViewport}
         canPickFolder={platformInfo.canPickFolder}
@@ -1220,7 +1214,6 @@ export function App() {
       {/* Modals */}
       <AboutModal
         t={t}
-        language={settings.language}
         isOpen={activeModal === 'about'}
         canOpenDataFolder={platformInfo.canOpenDataFolder}
         appInfo={appInfo}

@@ -20,7 +20,7 @@ import (
 const (
 	appName        = "Koma"
 	appVersion     = "1.0.0"
-	appAuthor      = "Esmaeil MKH"
+	appAuthor      = "E.MKH"
 	appGithubURL   = "https://github.com/esmail-mkh"
 	appTelegramURL = "https://t.me/EsMailMKH"
 )

@@ -17,6 +17,15 @@ import {
 const LS_SETTINGS_KEY = 'mr_browser_settings_v1'
 const LS_HISTORY_KEY = 'mr_browser_history_v1'
 
+export const DEFAULT_APP_INFO: AppInfo = {
+  name: 'Koma',
+  version: '1.0.0',
+  dataDir: 'Documents\\EMKH_Apps\\Koma',
+  githubUrl: 'https://github.com/esmail-mkh',
+  telegramUrl: 'https://t.me/EsMailMKH',
+  author: 'E.MKH',
+}
+
 export function isWailsEnv(): boolean {
   if (typeof window === 'undefined') return false
   const win = window as unknown as {
@@ -295,22 +304,15 @@ export const api = {
     if (isWailsEnv()) {
       const info = await KomaService.GetAppInfo()
       return {
-        name: info.name || 'Koma',
-        version: info.version || '1.0.0',
-        dataDir: info.dataDir || 'Documents\\EMKH_Apps\\Koma',
-        githubUrl: info.githubUrl || 'https://github.com/esmail-mkh',
-        telegramUrl: info.telegramUrl || 'https://t.me/EsMailMKH',
-        author: info.author || 'Esmaeil MKH',
+        name: info.name || DEFAULT_APP_INFO.name,
+        version: info.version || DEFAULT_APP_INFO.version,
+        dataDir: info.dataDir || DEFAULT_APP_INFO.dataDir,
+        githubUrl: info.githubUrl || DEFAULT_APP_INFO.githubUrl,
+        telegramUrl: info.telegramUrl || DEFAULT_APP_INFO.telegramUrl,
+        author: info.author || DEFAULT_APP_INFO.author,
       }
     }
-    return {
-      name: 'Koma',
-      version: '1.0.0',
-      dataDir: 'Documents\\EMKH_Apps\\Koma',
-      githubUrl: 'https://github.com/esmail-mkh',
-      telegramUrl: 'https://t.me/EsMailMKH',
-      author: 'Esmaeil MKH',
-    }
+    return DEFAULT_APP_INFO
   },
 
   async getHistory(): Promise<HistoryEntry[]> {
