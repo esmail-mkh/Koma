@@ -111,7 +111,7 @@ func DefaultReaderSettings() ReaderSettings {
 		FitMode:              "width",
 		ReaderMode:           "webtoon",
 		ReadingDirection:     "rtl",
-		PageGap:              8,
+		PageGap:              0,
 		MaxContentWidth:      960,
 		AutoScrollSpeed:      140,
 		AutoDiscoverSiblings: true,

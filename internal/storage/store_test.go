@@ -41,7 +41,7 @@ func TestSettingsDefaultsAndAtomicPersistence(t *testing.T) {
 	if def.Language != "en" || def.Theme != "dark" || def.FitMode != "width" || def.ReaderMode != "webtoon" {
 		t.Fatalf("unexpected default settings: %+v", def)
 	}
-	if def.Zoom != 100 || def.PageGap != 8 || def.MaxContentWidth != 960 {
+	if def.Zoom != 100 || def.PageGap != 0 || def.MaxContentWidth != 960 {
 		t.Fatalf("unexpected default numeric settings: %+v", def)
 	}
 	if !def.AutoDiscoverSiblings || def.AutoNextChapter || !def.ShowPageNumbers || !def.SidebarOpen {
@@ -54,7 +54,7 @@ func TestSettingsDefaultsAndAtomicPersistence(t *testing.T) {
 	custom := def
 	custom.Language = "fa"
 	custom.Theme = "light"
-	custom.PageGap = 0
+	custom.PageGap = 12
 	custom.AutoScrollSpeed = 220
 	custom.WindowWidth = 1440
 	custom.WindowHeight = 900
@@ -86,7 +86,7 @@ func TestSettingsDefaultsAndAtomicPersistence(t *testing.T) {
 		t.Fatalf("reload NewStore failed: %v", err)
 	}
 	got := reloaded.GetSettings()
-	if got.Language != "fa" || got.Theme != "light" || got.PageGap != 0 || got.AutoScrollSpeed != 220 {
+	if got.Language != "fa" || got.Theme != "light" || got.PageGap != 12 || got.AutoScrollSpeed != 220 {
 		t.Fatalf("reloaded settings mismatch: %+v", got)
 	}
 	if got.WindowWidth != 1440 || got.WindowHeight != 900 || !got.WindowMaximized {

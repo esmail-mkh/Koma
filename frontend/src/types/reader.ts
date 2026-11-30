@@ -121,7 +121,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   fitMode: 'width',
   readerMode: 'webtoon',
   readingDirection: 'rtl',
-  pageGap: 8,
+  pageGap: 0,
   maxContentWidth: 960,
   autoScrollSpeed: 140,
   autoDiscoverSiblings: true,

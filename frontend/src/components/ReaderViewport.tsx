@@ -51,11 +51,13 @@ interface PageImageProps {
   filterStyle: string
   warmth: number
   className?: string
+  wrapperClassName?: string
   style?: React.CSSProperties
   showPageBadge: boolean
   retryLabel: string
   failedLabel: string
   onDimensions?: (index: number, w: number, h: number) => void
+  onStatusChange?: (index: number, status: 'loading' | 'loaded' | 'error') => void
   eager?: boolean
 }
 
@@ -65,20 +67,36 @@ const PageImage: React.FC<PageImageProps> = React.memo(
     filterStyle,
     warmth,
     className = '',
+    wrapperClassName,
     style,
     showPageBadge,
     retryLabel,
     failedLabel,
     onDimensions,
+    onStatusChange,
     eager = false,
   }) => {
     const [retryCount, setRetryCount] = useState(0)
     const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+    const imgRef = useRef<HTMLImageElement>(null)
+    const prevUrlRef = useRef<string>(page.url)
 
     useEffect(() => {
+      const urlChanged = prevUrlRef.current !== page.url
+      prevUrlRef.current = page.url
+      if (urlChanged) {
+        setRetryCount(0)
+      }
+      const img = imgRef.current
+      if (img && img.complete && img.naturalWidth > 0) {
+        setStatus('loaded')
+        onStatusChange?.(page.index, 'loaded')
+        onDimensions?.(page.index, img.naturalWidth, img.naturalHeight)
+        return
+      }
       setStatus('loading')
-      setRetryCount(0)
-    }, [page.url])
+      onStatusChange?.(page.index, 'loading')
+    }, [page.url, page.index, onDimensions, onStatusChange])
 
     const imgSrc = useMemo(() => {
       if (retryCount === 0) return page.url
@@ -87,7 +105,7 @@ const PageImage: React.FC<PageImageProps> = React.memo(
     }, [page.url, retryCount])
 
     return (
-      <div className="relative flex items-center justify-center">
+      <div className={wrapperClassName ?? 'relative flex items-center justify-center'}>
         {status === 'loading' && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-subtle)]">
             <Loader2 className="h-5 w-5 animate-spin text-[var(--text-muted)] opacity-60" />
@@ -102,6 +120,7 @@ const PageImage: React.FC<PageImageProps> = React.memo(
               type="button"
               onClick={() => {
                 setStatus('loading')
+                onStatusChange?.(page.index, 'loading')
                 setRetryCount((c) => c + 1)
               }}
               className="ui-transition inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated-solid)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
@@ -112,6 +131,7 @@ const PageImage: React.FC<PageImageProps> = React.memo(
           </div>
         ) : (
           <img
+            ref={imgRef}
             src={imgSrc}
             alt={page.name || `Page ${page.index + 1}`}
             decoding="async"
@@ -119,14 +139,22 @@ const PageImage: React.FC<PageImageProps> = React.memo(
             draggable={false}
             onLoad={(e) => {
               setStatus('loaded')
+              onStatusChange?.(page.index, 'loaded')
               const img = e.currentTarget
               if (onDimensions && img.naturalWidth > 0 && img.naturalHeight > 0) {
                 onDimensions(page.index, img.naturalWidth, img.naturalHeight)
               }
             }}
-            onError={() => setStatus('error')}
+            onError={() => {
+              setStatus('error')
+              onStatusChange?.(page.index, 'error')
+            }}
             className={`block select-none ${className}`}
             style={{
+              display: 'block',
+              verticalAlign: 'top',
+              margin: 0,
+              padding: 0,
               ...style,
               filter: filterStyle || undefined,
             }}
@@ -338,6 +366,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const [naturalDims, setNaturalDims] = useState<
       Record<number, { width: number; height: number }>
     >({})
+    const [pageStatuses, setPageStatuses] = useState<
+      Record<number, 'loading' | 'loaded' | 'error'>
+    >({})
     const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
       w: 1000,
       h: 720,
@@ -397,6 +428,17 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         return { ...prev, [index]: { width: w, height: h } }
       })
     }, [])
+
+    const handlePageStatusChange = useCallback(
+      (index: number, nextStatus: 'loading' | 'loaded' | 'error') => {
+        setPageStatuses((prev) => {
+          const cur = prev[index] ?? 'loading'
+          if (cur === nextStatus) return prev
+          return { ...prev, [index]: nextStatus }
+        })
+      },
+      [],
+    )
 
     // Compute webtoon column width cleanly
     const webtoonColumnWidth = useMemo(() => {
@@ -478,9 +520,10 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       }
     }, [])
 
-    // Reset dims map when chapter changes
+    // Reset dims and load state maps when chapter changes
     useEffect(() => {
       setNaturalDims({})
+      setPageStatuses({})
     }, [chapterContent.chapter.id])
 
     // Restore webtoon scroll/page position once per (chapterId, readerMode)
@@ -836,6 +879,15 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 }
               }
 
+              const pageStatus = pageStatuses[page.index] ?? 'loading'
+              const isUnloaded = pageStatus === 'loading'
+              const pageWrapperClass =
+                settings.fitMode === 'height'
+                  ? undefined
+                  : settings.fitMode === 'original'
+                  ? `relative block w-fit mx-auto leading-none${isUnloaded ? ' h-full' : ''}`
+                  : `relative block w-full leading-none${isUnloaded ? ' h-full' : ''}`
+
               return (
                 <div
                   key={`${chapterContent.chapter.id}-${page.index}`}
@@ -843,9 +895,16 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                     if (el) pageElsRef.current.set(page.index, el)
                     else pageElsRef.current.delete(page.index)
                   }}
-                  className="webtoon-page-frame relative w-full overflow-hidden bg-[var(--bg-subtle)]"
+                  className={`webtoon-page-frame relative w-full${
+                    isUnloaded ? ' overflow-hidden bg-[var(--bg-subtle)]' : ''
+                  }`}
                   style={{
-                    aspectRatio: settings.fitMode === 'height' ? undefined : aspectRatio,
+                    width:
+                      isUnloaded && settings.fitMode === 'original' && w > 0
+                        ? `${w}px`
+                        : undefined,
+                    aspectRatio:
+                      isUnloaded && settings.fitMode !== 'height' ? aspectRatio : undefined,
                     containIntrinsicSize,
                   }}
                 >
@@ -856,7 +915,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                     showPageBadge={settings.showPageNumbers}
                     failedLabel={t.reader.failedImage}
                     retryLabel={t.reader.retry}
+                    wrapperClassName={pageWrapperClass}
                     onDimensions={handleDimensions}
+                    onStatusChange={handlePageStatusChange}
                     eager={isNearCurrent}
                     style={imgStyle}
                   />

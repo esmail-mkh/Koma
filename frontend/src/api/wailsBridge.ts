@@ -79,7 +79,7 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
         ? raw.readerMode
         : 'webtoon',
     readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
-    pageGap: typeof raw.pageGap === 'number' ? raw.pageGap : 8,
+    pageGap: typeof raw.pageGap === 'number' ? raw.pageGap : DEFAULT_SETTINGS.pageGap,
     maxContentWidth:
       typeof raw.maxContentWidth === 'number' ? raw.maxContentWidth : 960,
     autoScrollSpeed:
