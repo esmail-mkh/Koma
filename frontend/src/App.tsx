@@ -1045,7 +1045,7 @@ export function App() {
   return (
     <div
       data-file-drop-target="true"
-      className="wails-drop-zone relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]"
+      className="wails-drop-zone relative flex h-full h-[var(--koma-vh)] w-full flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]"
     >
       {/* Browser Standalone Hidden Image File Picker */}
       {standaloneBrowser && (

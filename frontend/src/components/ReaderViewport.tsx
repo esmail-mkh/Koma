@@ -175,7 +175,7 @@ const PageImage: React.FC<PageImageProps> = React.memo(
         {showPageBadge && status === 'loaded' && (
           <span
             dir="ltr"
-            className="tabular-mono pointer-events-none absolute bottom-2.5 end-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs"
+            className="tabular-mono pointer-events-none absolute bottom-2.5 right-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs"
           >
             {page.index + 1}
           </span>
@@ -940,7 +940,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     // Compute single/double page sizing styles
     const fitMaxHeight = isMobileViewport
-      ? 'calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom))'
+      ? 'calc(var(--koma-vh, 100vh) - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom))'
       : 'calc(100vh - 116px)'
 
     const pagedImageStyle = useMemo<React.CSSProperties>(() => {

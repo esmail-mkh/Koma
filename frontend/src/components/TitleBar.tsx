@@ -182,7 +182,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <div
             dir={isRTL ? 'rtl' : 'ltr'}
             className={`glass-panel absolute z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--border-strong)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              isAndroid ? 'start-2 top-full' : isRTL ? 'top-9 right-0' : 'top-9 left-0'
+              isAndroid ? (isRTL ? 'right-2 top-full' : 'left-2 top-full') : isRTL ? 'top-9 right-0' : 'top-9 left-0'
             } ${
               isRTL ? 'origin-top-right' : 'origin-top-left'
             } ${
@@ -429,7 +429,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       onDoubleClick={isMobile ? undefined : handleHeaderDoubleClick}
       className={`${
         isMobile ? 'wails-no-drag pt-[env(safe-area-inset-top)]' : 'wails-drag'
-      } z-40 w-full shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md transition-[transform,translate,opacity] duration-200 ${
+      } z-40 w-full shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-95)] backdrop-blur-md transition-[transform,translate,opacity] duration-200 ${
         overlayHeader
           ? headerVisible
             ? 'fixed top-0 left-0 right-0 translate-y-0 opacity-100'

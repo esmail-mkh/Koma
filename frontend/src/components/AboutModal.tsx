@@ -74,7 +74,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-modal-title"
-        className={`glass-panel relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`glass-panel relative z-10 max-h-[calc(var(--koma-vh)*0.9)] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'scale-100 translate-y-0 opacity-100'
             : 'scale-[0.95] translate-y-3 opacity-0'
@@ -87,7 +87,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             onClick={onClose}
             title={t.about.close}
             aria-label={t.about.close}
-            className="ui-transition absolute top-4 end-4 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+            className="ui-transition absolute top-4 ltr:right-4 rtl:left-4 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
           >
             <X className="h-4 w-4" />
           </button>

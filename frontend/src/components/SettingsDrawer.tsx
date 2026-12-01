@@ -103,7 +103,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         }`}
       />
       <aside
-        className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col border-s border-[var(--border-strong)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col ltr:border-l rtl:border-r border-[var(--border-strong)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'translate-x-0 opacity-100'
             : 'ltr:translate-x-full rtl:-translate-x-full opacity-95'

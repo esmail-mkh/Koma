@@ -338,7 +338,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
               {speedMounted && (
                 <div
-                  className={`glass-panel absolute end-0 bottom-11 z-40 w-60 max-w-[calc(100vw-2rem)] origin-bottom rounded-xl border border-[var(--border-strong)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:left-1/2 sm:end-auto sm:-translate-x-1/2 ${
+                  className={`glass-panel absolute ltr:right-0 rtl:left-0 bottom-11 z-40 w-60 max-w-[calc(100vw-2rem)] origin-bottom rounded-xl border border-[var(--border-strong)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:left-1/2 sm:ltr:right-auto sm:rtl:left-auto sm:-translate-x-1/2 ${
                     speedEntered
                       ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                       : 'pointer-events-none translate-y-2 scale-95 opacity-0'

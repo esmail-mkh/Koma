@@ -80,7 +80,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={onOpenImages}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
             >
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                 <ImageIcon className="h-5 w-5" />
@@ -98,7 +98,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={onOpenArchives}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
             >
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                 <FileArchive className="h-5 w-5" />
@@ -117,7 +117,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <button
                 type="button"
                 onClick={onOpenFolder}
-                className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+                className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
               >
                 <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                   <FolderOpen className="h-5 w-5" />

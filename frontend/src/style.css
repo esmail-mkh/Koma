@@ -1,15 +1,17 @@
-@import "tailwindcss";
-
-@theme {
-  --font-sans: "Plus Jakarta Sans", "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
-  --font-fa: "Vazirmatn", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, Menlo, monospace;
-}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 /* Theme Tokens — Light Mode (Warm Archival Paper) & Dark Mode (Deep Ink-Obsidian) */
 :root {
+  --font-sans: "Plus Jakarta Sans", "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+  --font-fa: "Vazirmatn", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --koma-vh: 100vh;
+
   --bg-canvas: #ECEAE3;
   --bg-surface: #F6F5F0;
+  --bg-surface-95: rgba(246, 245, 240, 0.95);
   --bg-elevated: rgba(255, 255, 255, 0.88);
   --bg-elevated-solid: #FFFFFF;
   --bg-subtle: rgba(22, 24, 29, 0.045);
@@ -25,6 +27,8 @@
 
   --accent-primary: #4F46E5;
   --accent-primary-hover: #4338CA;
+  --accent-primary-40: rgba(79, 70, 229, 0.40);
+  --accent-primary-50: rgba(79, 70, 229, 0.50);
   --accent-primary-glow: rgba(79, 70, 229, 0.22);
   --accent-warm: #E11D48;
   --accent-amber: #D97706;
@@ -37,9 +41,16 @@
   color-scheme: light;
 }
 
+@supports (height: 100dvh) {
+  :root {
+    --koma-vh: 100dvh;
+  }
+}
+
 html.dark {
   --bg-canvas: #07090F;
   --bg-surface: #0B0E17;
+  --bg-surface-95: rgba(11, 14, 23, 0.95);
   --bg-elevated: rgba(18, 23, 38, 0.86);
   --bg-elevated-solid: #121726;
   --bg-subtle: rgba(148, 163, 184, 0.07);
@@ -55,6 +66,8 @@ html.dark {
 
   --accent-primary: #6366F1;
   --accent-primary-hover: #818CF8;
+  --accent-primary-40: rgba(99, 102, 241, 0.40);
+  --accent-primary-50: rgba(99, 102, 241, 0.50);
   --accent-primary-glow: rgba(99, 102, 241, 0.28);
   --accent-warm: #F43F5E;
   --accent-amber: #F59E0B;
@@ -89,6 +102,11 @@ html[lang="fa"],
 html[lang="fa"] body,
 html[lang="fa"] #root {
   font-family: var(--font-fa);
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Wails Frameless Window Drag & Drop */

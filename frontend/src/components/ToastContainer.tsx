@@ -14,7 +14,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
   if (toasts.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed top-[calc(3.5rem+env(safe-area-inset-top))] end-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2 sm:max-w-sm">
+    <div className="pointer-events-none fixed top-[calc(3.5rem+env(safe-area-inset-top))] ltr:right-4 rtl:left-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2 sm:max-w-sm">
       {toasts.map((toast) => {
         const icon =
           toast.kind === 'error' ? (
