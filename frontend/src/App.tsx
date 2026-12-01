@@ -1908,8 +1908,10 @@ export function App() {
           onCloseDrawer={() => setMobileSidebarOpen(false)}
         />
 
-        {activeChapter ? (
-          <ReaderViewport
+        {/* Active Reader / Welcome Workspace Pane */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {activeChapter ? (
+            <ReaderViewport
             ref={viewportRef}
             t={t}
             chapterContent={activeChapter}
@@ -2006,82 +2008,83 @@ export function App() {
             onOpenDonate={() => setActiveModal('about')}
           />
         )}
-      </div>
 
-      {/* Floating Reader HUD & Thumbnail Filmstrip */}
-      {activeChapter && activeChapter.pages.length > 0 && (
-        <>
-          <ThumbnailDrawer
-            t={t}
-            isOpen={thumbnailsOpen}
-            chapterId={activeChapter.chapter.id}
-            sizeBytes={activeChapter.chapter.sizeBytes}
-            isPdf={activeChapter.chapter.sourceType === 'pdf'}
-            pages={activeChapter.pages}
-            currentPage={currentPage}
-            onSelectPage={(idx) => {
-              jumpToPage(idx)
-              setThumbnailsOpen(false)
-            }}
-            onClose={() => setThumbnailsOpen(false)}
-          />
+          {/* Floating Reader HUD & Thumbnail Filmstrip scoped to reader pane */}
+          {activeChapter && activeChapter.pages.length > 0 && (
+            <>
+              <ThumbnailDrawer
+                t={t}
+                isOpen={thumbnailsOpen}
+                chapterId={activeChapter.chapter.id}
+                sizeBytes={activeChapter.chapter.sizeBytes}
+                isPdf={activeChapter.chapter.sourceType === 'pdf'}
+                pages={activeChapter.pages}
+                currentPage={currentPage}
+                onSelectPage={(idx) => {
+                  jumpToPage(idx)
+                  setThumbnailsOpen(false)
+                }}
+                onClose={() => setThumbnailsOpen(false)}
+              />
 
-          <FloatingHud
-            t={t}
-            language={settings.language}
-            isFullscreen={isFullscreen}
-            zenVisible={zenVisible}
-            isMobileViewport={isMobileViewport}
-            mobileHudHidden={mobileHudHidden}
-            currentPage={currentPage}
-            totalPages={activeChapter.pages.length}
-            chapterId={activeChapter.chapter.id}
-            sizeBytes={activeChapter.chapter.sizeBytes}
-            isPdf={activeChapter.chapter.sourceType === 'pdf'}
-            pages={activeChapter.pages}
-            isBookmarked={isCurrentBookmarked}
-            readerMode={settings.readerMode}
-            readingDirection={settings.readingDirection}
-            fitMode={settings.fitMode}
-            zoom={settings.zoom}
-            autoScrollPlaying={autoScrollPlaying}
-            autoScrollSpeed={settings.autoScrollSpeed}
-            thumbnailsOpen={thumbnailsOpen}
-            canPrevChapter={Boolean(prevTarget)}
-            canNextChapter={Boolean(nextTarget)}
-            onSelectPage={jumpToPage}
-            onPrevPage={handlePrevPage}
-            onNextPage={handleNextPage}
-            onPrevChapter={goPrevChapter}
-            onNextChapter={goNextChapter}
-            onToggleBookmark={() => void toggleCurrentBookmark()}
-            onZoomIn={() => applyZoomDelta(15)}
-            onZoomOut={() => applyZoomDelta(-15)}
-            onZoomReset={resetZoom}
-            onToggleAutoScroll={() => setAutoScrollPlaying((p) => !p)}
-            onChangeAutoScrollSpeed={(speed) =>
-              updateSettings({ autoScrollSpeed: speed })
-            }
-            onToggleThumbnails={() => setThumbnailsOpen((v) => !v)}
-            onCycleReaderMode={cycleReaderMode}
-            onToggleDirection={() =>
-              updateSettings({
-                readingDirection:
-                  settings.readingDirection === 'rtl' ? 'ltr' : 'rtl',
-              })
-            }
-          />
-        </>
-      )}
+              <FloatingHud
+                t={t}
+                language={settings.language}
+                isFullscreen={isFullscreen}
+                zenVisible={zenVisible}
+                isMobileViewport={isMobileViewport}
+                mobileHudHidden={mobileHudHidden}
+                currentPage={currentPage}
+                totalPages={activeChapter.pages.length}
+                chapterId={activeChapter.chapter.id}
+                sizeBytes={activeChapter.chapter.sizeBytes}
+                isPdf={activeChapter.chapter.sourceType === 'pdf'}
+                pages={activeChapter.pages}
+                isBookmarked={isCurrentBookmarked}
+                readerMode={settings.readerMode}
+                readingDirection={settings.readingDirection}
+                fitMode={settings.fitMode}
+                zoom={settings.zoom}
+                autoScrollPlaying={autoScrollPlaying}
+                autoScrollSpeed={settings.autoScrollSpeed}
+                thumbnailsOpen={thumbnailsOpen}
+                canPrevChapter={Boolean(prevTarget)}
+                canNextChapter={Boolean(nextTarget)}
+                onSelectPage={jumpToPage}
+                onPrevPage={handlePrevPage}
+                onNextPage={handleNextPage}
+                onPrevChapter={goPrevChapter}
+                onNextChapter={goNextChapter}
+                onToggleBookmark={() => void toggleCurrentBookmark()}
+                onZoomIn={() => applyZoomDelta(15)}
+                onZoomOut={() => applyZoomDelta(-15)}
+                onZoomReset={resetZoom}
+                onToggleAutoScroll={() => setAutoScrollPlaying((p) => !p)}
+                onChangeAutoScrollSpeed={(speed) =>
+                  updateSettings({ autoScrollSpeed: speed })
+                }
+                onToggleThumbnails={() => setThumbnailsOpen((v) => !v)}
+                onCycleReaderMode={cycleReaderMode}
+                onToggleDirection={() =>
+                  updateSettings({
+                    readingDirection:
+                      settings.readingDirection === 'rtl' ? 'ltr' : 'rtl',
+                  })
+                }
+              />
+            </>
+          )}
 
-      {/* Zen Mode Entry Banner */}
-      {isFullscreen && zenBannerVisible && (
-        <div className="pointer-events-none fixed top-14 left-1/2 z-40 -translate-x-1/2">
-          <div className="mr-fade-up glass-panel rounded-full border border-[var(--border-strong)] px-4 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
-            {t.hud.zenHint}
-          </div>
+          {/* Zen Mode Entry Banner */}
+          {isFullscreen && zenBannerVisible && (
+            <div className="pointer-events-none absolute top-14 left-1/2 z-40 -translate-x-1/2">
+              <div className="mr-fade-up glass-panel rounded-full border border-[var(--border-strong)] px-4 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                {t.hud.zenHint}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Settings Drawer */}
       <SettingsDrawer

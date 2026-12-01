@@ -480,7 +480,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-[calc(0.75rem+var(--koma-safe-bottom))] z-30 flex flex-col items-center px-2.5 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(1rem+var(--koma-safe-bottom))] sm:px-4 ${
+      className={`pointer-events-none absolute inset-x-0 bottom-[calc(0.75rem+var(--koma-safe-bottom))] z-30 flex flex-col items-center px-2.5 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(1rem+var(--koma-safe-bottom))] sm:px-4 ${
         hidden ? 'translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
       }`}
     >
