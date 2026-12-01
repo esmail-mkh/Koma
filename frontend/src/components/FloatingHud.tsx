@@ -211,7 +211,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   const [speedPopoverOpen, setSpeedPopoverOpen] = useState(false)
   const [scrubPage, setScrubPage] = useState<number | null>(null)
   const isScrubDraggingRef = useRef(false)
-  const speedPopRef = useRef<HTMLDivElement>(null)
+  const speedTriggerRef = useRef<HTMLDivElement>(null)
+  const speedPanelRef = useRef<HTMLDivElement>(null)
   const jumpPopRef = useRef<HTMLDivElement>(null)
   const { shouldRender: jumpMounted, isEntered: jumpEntered } = useAnimatedMount(
     jumpOpen,
@@ -223,12 +224,32 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   )
 
   useEffect(() => {
+    if (readerMode !== 'webtoon') {
+      setSpeedPopoverOpen(false)
+    }
+  }, [readerMode])
+
+  const hidden =
+    (isFullscreen && !zenVisible) || (isMobileViewport && mobileHudHidden)
+
+  useEffect(() => {
+    if (hidden) {
+      setSpeedPopoverOpen(false)
+      setJumpOpen(false)
+    }
+  }, [hidden])
+
+  useEffect(() => {
     if (!speedPopoverOpen && !jumpOpen) return
     const handleOutside = (e: PointerEvent) => {
-      if (speedPopRef.current && !speedPopRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      const insideSpeed =
+        (speedTriggerRef.current?.contains(target) ?? false) ||
+        (speedPanelRef.current?.contains(target) ?? false)
+      if (!insideSpeed) {
         setSpeedPopoverOpen(false)
       }
-      if (jumpPopRef.current && !jumpPopRef.current.contains(e.target as Node)) {
+      if (jumpPopRef.current && !jumpPopRef.current.contains(target)) {
         setJumpOpen(false)
       }
     }
@@ -255,9 +276,6 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         : fitMode === 'original'
           ? '100%'
           : `${Math.round(zoom)}%`
-
-  const hidden =
-    (isFullscreen && !zenVisible) || (isMobileViewport && mobileHudHidden)
 
   const displayedPage = scrubPage !== null ? scrubPage : currentPage
   const ratio =
@@ -388,8 +406,63 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     </div>
   )
 
+  const speedPopoverCard = speedMounted && readerMode === 'webtoon' && (
+    <div
+      ref={speedPanelRef}
+      className={`glass-panel absolute z-40 origin-bottom rounded-xl border border-[var(--glass-border)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isMobileViewport
+          ? 'inset-x-0 bottom-[calc(100%+0.625rem)] mx-auto w-72 max-w-full'
+          : 'bottom-12 w-60 max-w-[calc(100vw-2rem)] ltr:right-0 rtl:left-0 lg:left-1/2 lg:ltr:right-auto lg:rtl:left-auto lg:-translate-x-1/2'
+      } ${
+        speedEntered
+          ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+          : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+      }`}
+    >
+      <div className="mb-2 flex items-center justify-between text-xs">
+        <span className="font-semibold text-[var(--text-primary)]">
+          {t.hud.autoScrollSpeed}
+        </span>
+        <span className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)]">
+          <span dir="ltr" className="tabular-mono">
+            {Math.round(autoScrollSpeed)}
+          </span>
+          <span>{t.hud.pxPerSec}</span>
+        </span>
+      </div>
+      <input
+        type="range"
+        min={20}
+        max={600}
+        step={10}
+        value={autoScrollSpeed}
+        onChange={(e) => onChangeAutoScrollSpeed(Number(e.target.value))}
+        className="mr-slider w-full"
+      />
+      <div dir="ltr" className="mt-2.5 grid grid-cols-4 gap-1">
+        {SPEED_PRESETS.map((preset) => {
+          const active = Math.abs(autoScrollSpeed - preset.speed) < 15
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => onChangeAutoScrollSpeed(preset.speed)}
+              className={`tabular-mono ui-transition rounded-md py-1 text-[11px] font-semibold active:scale-95 ${
+                active
+                  ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              {preset.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+
   const autoScrollCluster = readerMode === 'webtoon' && (
-    <div ref={speedPopRef} className="relative flex items-center gap-1">
+    <div ref={speedTriggerRef} className="relative flex items-center gap-1">
       <button
         type="button"
         onClick={onToggleAutoScroll}
@@ -422,55 +495,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         {Math.round(autoScrollSpeed)}
       </button>
 
-      {speedMounted && (
-        <div
-          className={`glass-panel absolute bottom-12 z-40 w-60 max-w-[calc(100vw-2rem)] origin-bottom rounded-xl border border-[var(--glass-border)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ltr:right-0 rtl:left-0 sm:left-1/2 sm:ltr:right-auto sm:rtl:left-auto sm:-translate-x-1/2 ${
-            speedEntered
-              ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
-              : 'pointer-events-none translate-y-2 scale-95 opacity-0'
-          }`}
-        >
-          <div className="mb-2 flex items-center justify-between text-xs">
-            <span className="font-semibold text-[var(--text-primary)]">
-              {t.hud.autoScrollSpeed}
-            </span>
-            <span className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)]">
-              <span dir="ltr" className="tabular-mono">
-                {Math.round(autoScrollSpeed)}
-              </span>
-              <span>{t.hud.pxPerSec}</span>
-            </span>
-          </div>
-          <input
-            type="range"
-            min={20}
-            max={600}
-            step={10}
-            value={autoScrollSpeed}
-            onChange={(e) => onChangeAutoScrollSpeed(Number(e.target.value))}
-            className="mr-slider w-full"
-          />
-          <div dir="ltr" className="mt-2.5 grid grid-cols-4 gap-1">
-            {SPEED_PRESETS.map((preset) => {
-              const active = Math.abs(autoScrollSpeed - preset.speed) < 15
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => onChangeAutoScrollSpeed(preset.speed)}
-                  className={`tabular-mono ui-transition rounded-md py-1 text-[11px] font-semibold active:scale-95 ${
-                    active
-                      ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
-                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
+      {!isMobileViewport && speedPopoverCard}
     </div>
   )
 
@@ -494,6 +519,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             aria-hidden="true"
             className="glass-panel pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
           />
+          {speedPopoverCard}
 
           {/* Tier 1: Full-width Touch Scrubber + Page Jump */}
           <div className="flex items-center gap-2.5">
