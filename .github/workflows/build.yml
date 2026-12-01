@@ -229,6 +229,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configure Android release signing and version
+        id: signing
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -236,19 +237,39 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+
+          echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+
+          present=0
+          missing=()
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing GitHub Actions secret: ${name}"
-              exit 1
+            if [ -n "${!name}" ]; then
+              present=$((present + 1))
+            else
+              missing+=("${name}")
             fi
           done
+
+          if [ "$present" -eq 0 ]; then
+            mkdir -p ~/.android
+            echo "use_debug_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Android release signing secrets are not configured; falling back to the debug keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in repository secrets for permanent release signing."
+            exit 0
+          fi
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Android release signing secrets are partially configured. Missing GitHub Actions secret(s): ${missing[*]}"
+            exit 1
+          fi
 
           umask 077
           KEYSTORE_PATH="$(mktemp "${RUNNER_TEMP}/koma-release.XXXXXX.keystore")"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
-          printf 'ANDROID_KEYSTORE_FILE=%s\nANDROID_VERSION_CODE=%s\n' \
-            "$KEYSTORE_PATH" "$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+          echo "use_debug_keystore=false" >> "$GITHUB_OUTPUT"
+          echo "Configured Android release signing keystore at ${KEYSTORE_PATH}."
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -277,6 +298,13 @@ jobs:
           key: ${{ runner.os }}-gradle-${{ hashFiles('build/android/gradle/wrapper/gradle-wrapper.properties', 'build/android/**/*.gradle*') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
+
+      - name: Cache Android debug keystore (fallback signing)
+        if: steps.signing.outputs.use_debug_keystore == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ${{ runner.os }}-android-debug-keystore-v1
 
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
