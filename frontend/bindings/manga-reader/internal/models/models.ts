@@ -10,6 +10,7 @@ export interface AppInfo {
     "dataDir": string;
     "githubUrl": string;
     "telegramUrl": string;
+    "donateUrl": string;
     "author": string;
 }
 

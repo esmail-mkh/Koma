@@ -6,6 +6,7 @@ import {
   FileArchive,
   FileText,
   FolderOpen,
+  Heart,
   Image as ImageIcon,
   Keyboard,
   Play,
@@ -29,6 +30,7 @@ interface WelcomeScreenProps {
   onOpenHistoryEntry: (entry: HistoryEntry) => void
   onOpenHistoryTab: () => void
   onOpenShortcuts: () => void
+  onOpenDonate: () => void
 }
 
 const CoverThumb: React.FC<{
@@ -78,6 +80,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenHistoryEntry,
   onOpenHistoryTab,
   onOpenShortcuts,
+  onOpenDonate,
 }) => {
   const latest =
     history.find((item) => !item.missing || Boolean(item.safTreeUri)) ?? null
@@ -388,20 +391,30 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
         {/* Footer Hints */}
         <div
-          className="mr-fade-up flex flex-col items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-4 text-center text-xs text-[var(--text-muted)] sm:flex-row sm:text-start"
+          className="mr-fade-up flex flex-col items-center justify-between gap-2.5 border-t border-[var(--border-hairline)] pt-4 text-center text-xs text-[var(--text-muted)] sm:flex-row sm:text-start"
           style={{ animationDelay: '290ms' }}
         >
           <span>{t.welcome.supportedFormats}</span>
-          {!isMobile && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={onOpenShortcuts}
+                className="ui-transition inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+              >
+                <Keyboard className="h-3.5 w-3.5" />
+                <span>{t.welcome.shortcutsHint}</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={onOpenShortcuts}
-              className="ui-transition inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+              onClick={onOpenDonate}
+              className="ui-transition inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-semibold text-rose-400 hover:border-rose-500/50 hover:bg-rose-500/15 active:scale-95"
             >
-              <Keyboard className="h-3.5 w-3.5" />
-              <span>{t.welcome.shortcutsHint}</span>
+              <Heart className="h-3.5 w-3.5" fill="currentColor" />
+              <span>{t.welcome.supportAction}</span>
             </button>
-          )}
+          </div>
         </div>
         </div>
       </div>

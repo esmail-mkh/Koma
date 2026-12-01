@@ -135,6 +135,7 @@ type AppInfo struct {
 	DataDir     string `json:"dataDir"`
 	GithubURL   string `json:"githubUrl"`
 	TelegramURL string `json:"telegramUrl"`
+	DonateURL   string `json:"donateUrl"`
 	Author      string `json:"author"`
 }
 

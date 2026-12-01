@@ -2003,6 +2003,7 @@ export function App() {
               }
             }}
             onOpenShortcuts={() => setActiveModal('shortcuts')}
+            onOpenDonate={() => setActiveModal('about')}
           />
         )}
       </div>

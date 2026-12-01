@@ -9,6 +9,7 @@ import {
   Files,
   FileText,
   FolderOpen,
+  Heart,
   HelpCircle,
   Info,
   Image as ImageIcon,
@@ -429,6 +430,19 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           >
             <HelpCircle className="h-3.5 w-3.5 transition-transform duration-150 group-active:scale-90" />
           </button>
+
+          <button
+            type="button"
+            onClick={onOpenAbout}
+            title={t.about.donateLabel}
+            aria-label={t.about.donateLabel}
+            className="group ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-rose-400 hover:bg-rose-500/12 hover:text-rose-300"
+          >
+            <Heart
+              className="h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110 group-active:scale-90"
+              fill="currentColor"
+            />
+          </button>
         </>
       )}
 
@@ -551,6 +565,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               )}
 
               <div className="my-1 h-px bg-[var(--border-hairline)]" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuVisible(false)
+                  onOpenAbout()
+                }}
+                className="ui-transition flex min-h-[40px] w-full items-center gap-2.5 rounded-lg bg-rose-500/[0.07] px-2.5 py-2 text-start text-xs font-semibold text-rose-400 hover:bg-rose-500/15"
+              >
+                <Heart className="h-4 w-4 shrink-0 text-rose-400" fill="currentColor" />
+                <span className="flex-1 truncate">{t.about.donateLabel}</span>
+              </button>
 
               <button
                 type="button"

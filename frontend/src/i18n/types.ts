@@ -81,6 +81,7 @@ export interface TranslationStrings {
     viewAllHistory: string
     supportedFormats: string
     shortcutsHint: string
+    supportAction: string
     demoTitle: string
     demoDesc: string
     browserPreviewNotice: string
@@ -221,6 +222,9 @@ export interface TranslationStrings {
     bio: string
     githubLabel: string
     telegramLabel: string
+    donateLabel: string
+    donateDesc: string
+    donateBtn: string
     openLink: string
     copyLink: string
     copied: string

@@ -39,6 +39,7 @@ export const DEFAULT_APP_INFO: AppInfo = {
   dataDir: 'Documents\\EMKH_Apps\\Koma',
   githubUrl: 'https://github.com/esmail-mkh',
   telegramUrl: 'https://t.me/EsMailMKH',
+  donateUrl: 'https://daramet.com/esmailmkh',
   author: 'E.MKH',
 }
 
@@ -385,6 +386,7 @@ export const api = {
         dataDir: info.dataDir || DEFAULT_APP_INFO.dataDir,
         githubUrl: info.githubUrl || DEFAULT_APP_INFO.githubUrl,
         telegramUrl: info.telegramUrl || DEFAULT_APP_INFO.telegramUrl,
+        donateUrl: info.donateUrl || DEFAULT_APP_INFO.donateUrl,
         author: info.author || DEFAULT_APP_INFO.author,
       }
     }

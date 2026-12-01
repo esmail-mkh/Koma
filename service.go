@@ -25,6 +25,7 @@ const (
 	appAuthor      = "E.MKH"
 	appGithubURL   = "https://github.com/esmail-mkh"
 	appTelegramURL = "https://t.me/EsMailMKH"
+	appDonateURL   = "https://daramet.com/esmailmkh"
 )
 
 // KomaService exposes the backend API bound to the Wails v3 frontend.
@@ -191,6 +192,7 @@ func (s *KomaService) GetAppInfo() models.AppInfo {
 		DataDir:     dataDir,
 		GithubURL:   appGithubURL,
 		TelegramURL: appTelegramURL,
+		DonateURL:   appDonateURL,
 		Author:      appAuthor,
 	}
 }
