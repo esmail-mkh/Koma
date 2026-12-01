@@ -171,13 +171,16 @@ class GitIntegrationTests(unittest.TestCase):
             self.assertIn("### 📦 Downloads & Checksums", notes)
             self.assertIn("#### Verify Checksums", notes)
 
-            self.assertIn("## 🇮🇷 فارسی", notes)
+            self.assertIn('<div dir="rtl">\n\n## 🇮🇷 فارسی', notes)
             self.assertIn("### ✨ نکات برجسته این نسخه", notes)
             self.assertIn("#### ✨ امکانات جدید", notes)
             self.assertIn(
                 "استریم HTTP از مسیر `/manga-media/` بدون ایجاد فایل موقت روی دیسک.",
                 notes,
             )
+            self.assertIn("| ---: | ---: | ---: |", notes)
+            self.assertIn('<div dir="ltr">\n\n```bash', notes)
+            self.assertTrue(notes.rstrip().endswith("</div>"))
             self.assertIn("### 🔄 تغییرات این نسخه", notes)
             self.assertIn("#### ✨ ویژگی‌های جدید", notes)
             self.assertIn("#### 🌐 بومی‌سازی و ظاهر", notes)

@@ -455,12 +455,13 @@ def _render_downloads_section(
     is_persian: bool,
 ) -> list[str]:
     col_platform, col_file, col_desc = table_headers
+    align_row = "| ---: | ---: | ---: |" if is_persian else "| :--- | :--- | :--- |"
     lines: list[str] = [
         "",
         heading,
         "",
         f"| {col_platform} | {col_file} | {col_desc} |",
-        "| :--- | :--- | :--- |",
+        align_row,
     ]
     for en_platform, fa_platform, template, en_desc, fa_desc in RELEASE_ASSETS:
         platform = fa_platform if is_persian else en_platform
@@ -469,22 +470,22 @@ def _render_downloads_section(
         lines.append(f"| **{platform}** | {filename} | {desc} |")
 
     portable_exe = format_asset_filename("Koma-{tag}.exe", clean_tag)
-    lines.extend(
-        [
-            "",
-            verify_heading,
-            "",
-            "```bash",
-            unix_comment,
-            "sha256sum -c SHA256SUMS.txt",
-            "```",
-            "",
-            "```powershell",
-            windows_comment,
-            f"Get-FileHash .\\{portable_exe} -Algorithm SHA256",
-            "```",
-        ]
-    )
+    code_lines: list[str] = [
+        "```bash",
+        unix_comment,
+        "sha256sum -c SHA256SUMS.txt",
+        "```",
+        "",
+        "```powershell",
+        windows_comment,
+        f"Get-FileHash .\\{portable_exe} -Algorithm SHA256",
+        "```",
+    ]
+    lines.extend(["", verify_heading, ""])
+    if is_persian:
+        lines.extend(["<div dir=\"ltr\">", "", *code_lines, "", "</div>"])
+    else:
+        lines.extend(code_lines)
     return lines
 
 
@@ -538,7 +539,7 @@ def _render_persian_section(
     clean_repo: Optional[str],
     clean_prev_tag: Optional[str],
 ) -> list[str]:
-    lines: list[str] = ["## 🇮🇷 فارسی"]
+    lines: list[str] = ['<div dir="rtl">', "", "## 🇮🇷 فارسی"]
 
     if fa_body:
         lines.extend(["", "### ✨ نکات برجسته این نسخه", "", normalize_subsection_headings(fa_body)])
@@ -571,6 +572,7 @@ def _render_persian_section(
             is_persian=True,
         )
     )
+    lines.extend(["", "</div>"])
     return lines
 
 
