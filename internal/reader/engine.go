@@ -126,6 +126,7 @@ func (e *Engine) OpenPathsWithContext(ctx context.Context, paths []string) (*mod
 	const (
 		targetDir targetKind = iota
 		targetArchive
+		targetPDF
 		targetImageGroup
 	)
 	type openItem struct {
@@ -178,6 +179,11 @@ func (e *Engine) OpenPathsWithContext(ctx context.Context, paths []string) (*mod
 			continue
 		}
 
+		if IsSupportedPDF(cleanPath) {
+			items = append(items, openItem{kind: targetPDF, path: cleanPath})
+			continue
+		}
+
 		if IsSupportedImage(cleanPath) {
 			dir := filepath.Dir(cleanPath)
 			dirKey := normalizeKey(dir)
@@ -227,7 +233,7 @@ func (e *Engine) OpenPathsWithContext(ctx context.Context, paths []string) (*mod
 			itemLabel = item.path
 		}
 		stage := "scan"
-		if item.kind == targetArchive {
+		if item.kind == targetArchive || item.kind == targetPDF {
 			stage = "archive"
 		}
 		e.emitProgress(models.OpenProgressEvent{
@@ -253,6 +259,16 @@ func (e *Engine) OpenPathsWithContext(ctx context.Context, paths []string) (*mod
 			for _, ch := range chapters {
 				registerOrActivate(ch, nil)
 			}
+
+		case targetPDF:
+			if existingID := e.findExistingBySourceAndPath("pdf", item.path); existingID != "" {
+				if firstTargetID == "" {
+					firstTargetID = existingID
+				}
+				continue
+			}
+			ch, err := openPDFChapter(e.baseCtx, item.path, "")
+			registerOrActivate(ch, err)
 
 		case targetImageGroup:
 			imgs := imageGroups[item.dirKey]
@@ -362,6 +378,7 @@ func (e *Engine) openDirectorySmart(dirPath string) ([]*loadedChapter, []string)
 		fullPath  string
 		isDir     bool
 		isArchive bool
+		isPDF     bool
 	}
 
 	var directImages []string
@@ -394,6 +411,12 @@ func (e *Engine) openDirectorySmart(dirPath string) ([]*loadedChapter, []string)
 				name:      name,
 				fullPath:  fullPath,
 				isArchive: true,
+			})
+		} else if IsSupportedPDF(name) {
+			children = append(children, childTarget{
+				name:     name,
+				fullPath: fullPath,
+				isPDF:    true,
 			})
 		} else if IsSupportedImage(name) {
 			directImages = append(directImages, fullPath)
@@ -452,6 +475,19 @@ func (e *Engine) openDirectorySmart(dirPath string) ([]*loadedChapter, []string)
 					errs = append(errs, err.Error())
 				} else {
 					opened = append(opened, chapters...)
+				}
+			} else if child.isPDF {
+				if existingID := e.findExistingBySourceAndPath("pdf", child.fullPath); existingID != "" {
+					if existing := e.getChapter(existingID); existing != nil {
+						opened = append(opened, existing)
+						continue
+					}
+				}
+				ch, err := openPDFChapter(e.baseCtx, child.fullPath, cleanDir)
+				if err != nil {
+					errs = append(errs, err.Error())
+				} else {
+					opened = append(opened, ch)
 				}
 			}
 		}
@@ -524,7 +560,7 @@ func (e *Engine) ActivateChapter(chapterID string) (*models.ChapterContent, erro
 	e.activeChapterID = chapterID
 	e.mu.Unlock()
 
-	summary := e.hydrateSummary(ch.summary)
+	summary := e.hydrateSummary(ch.summarySnapshot())
 	startIdx := summary.LastPage
 	if startIdx < 0 {
 		startIdx = 0
@@ -691,7 +727,10 @@ func (e *Engine) PrefetchChapter(chapterID string) {
 		ch.rarManager.StartBackground(ch.ctx)
 		return
 	}
-	summary := e.hydrateSummary(ch.summary)
+	if ch.kind == kindPDF {
+		return
+	}
+	summary := e.hydrateSummary(ch.summarySnapshot())
 	start := summary.LastPage
 	if start < 0 || start >= len(ch.pages) {
 		start = 0
@@ -724,6 +763,9 @@ func (e *Engine) PrefetchPages(chapterID string, fromPage int, count int) {
 
 	if ch.kind == kindRar && ch.rarManager != nil {
 		ch.rarManager.StartBackground(ch.ctx)
+		return
+	}
+	if ch.kind == kindPDF {
 		return
 	}
 
@@ -921,7 +963,7 @@ func (e *Engine) discoverSiblingsForChapter(ch *loadedChapter) []models.SiblingC
 		}
 	} else if summary.ParentDir == "" || runtime.GOOS == "android" || isWailsPickerPath(summary.Path) || isWailsPickerPath(summary.ParentDir) {
 		return []models.SiblingChapter{}
-	} else if summary.SourceType != "folder" && summary.SourceType != "archive" {
+	} else if summary.SourceType != "folder" && summary.SourceType != "archive" && summary.SourceType != "pdf" {
 		return []models.SiblingChapter{}
 	} else {
 		siblings = DiscoverSiblings(summary.ParentDir, summary.Path)
@@ -989,6 +1031,18 @@ func DiscoverSiblings(parentDir, activePath string) []models.SiblingChapter {
 				sourceType: "archive",
 				extension:  ext,
 			})
+		} else if isRegular && IsSupportedPDF(name) {
+			ext := strings.ToLower(filepath.Ext(name))
+			title := strings.TrimSuffix(name, filepath.Ext(name))
+			if title == "" {
+				title = name
+			}
+			cands = append(cands, candidate{
+				path:       fullPath,
+				title:      title,
+				sourceType: "pdf",
+				extension:  ext,
+			})
 		}
 	}
 
@@ -1028,7 +1082,7 @@ func (e *Engine) addOrDedupChapter(ch *loadedChapter) (added bool, actualID stri
 		return false, ch.summary.ID
 	}
 
-	if ch.summary.SourceType == "folder" || ch.summary.SourceType == "archive" {
+	if ch.summary.SourceType == "folder" || ch.summary.SourceType == "archive" || ch.summary.SourceType == "pdf" {
 		targetKey := normalizeKey(ch.summary.Path)
 		for _, id := range e.order {
 			existing := e.chapters[id]
@@ -1111,7 +1165,7 @@ func (e *Engine) listChapterSummaries() []models.ChapterSummary {
 
 	out := make([]models.ChapterSummary, 0, len(chaps))
 	for _, ch := range chaps {
-		out = append(out, e.hydrateSummary(ch.summary))
+		out = append(out, e.hydrateSummary(ch.summarySnapshot()))
 	}
 	return out
 }
@@ -1216,6 +1270,49 @@ func wailsPickerRootDir(p string) string {
 		dir = parent
 	}
 	return filepath.Dir(filepath.Clean(p))
+}
+
+// SetPDFMetadata populates page count and/or page dimensions for an open PDF chapter.
+func (e *Engine) SetPDFMetadata(chapterID string, dims []models.PageDimension) error {
+	ch := e.getChapter(chapterID)
+	if ch == nil || ch.kind != kindPDF {
+		return nil
+	}
+	if len(dims) == 0 {
+		return nil
+	}
+
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+
+	if len(ch.pages) == 0 {
+		pages := make([]internalPage, len(dims))
+		for i, d := range dims {
+			w, h := d.Width, d.Height
+			if w < 0 || h < 0 {
+				w, h = 0, 0
+			}
+			pages[i] = internalPage{
+				index:  i,
+				name:   fmt.Sprintf("Page %d", i+1),
+				width:  w,
+				height: h,
+			}
+		}
+		ch.pages = pages
+		ch.summary.PageCount = len(pages)
+		return nil
+	}
+
+	if len(dims) == len(ch.pages) {
+		for i, d := range dims {
+			if ch.pages[i].width == 0 && d.Width > 0 && d.Height > 0 {
+				ch.pages[i].width = d.Width
+				ch.pages[i].height = d.Height
+			}
+		}
+	}
+	return nil
 }
 
 func makeChapterID(kind, key string) string {

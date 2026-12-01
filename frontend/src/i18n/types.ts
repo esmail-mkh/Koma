@@ -6,6 +6,7 @@ export interface TranslationStrings {
     openMenu: string
     openImages: string
     openArchives: string
+    openPdf: string
     openFolder: string
     openAny: string
     switchToDark: string
@@ -57,6 +58,7 @@ export interface TranslationStrings {
     sourceFolder: string
     sourceArchive: string
     sourceImages: string
+    sourcePdf: string
   }
   welcome: {
     headline: string
@@ -68,6 +70,8 @@ export interface TranslationStrings {
     openImagesDesc: string
     openArchivesTitle: string
     openArchivesDesc: string
+    openPdfTitle: string
+    openPdfDesc: string
     openFolderTitle: string
     openFolderDesc: string
     recentReadsTitle: string
@@ -248,6 +252,8 @@ export interface TranslationStrings {
     autoScrollReachedEnd: string
     switchedChapter: string
     openFailed: string
+    pdfPasswordProtected: string
+    pdfOpenFailed: string
     noMoreChapters: string
     addedChapters: string
     pressBackAgainToExit: string

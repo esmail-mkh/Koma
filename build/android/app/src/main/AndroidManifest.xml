@@ -50,6 +50,8 @@
                 <data android:mimeType="application/x-7z-compressed" />
                 <data android:mimeType="application/x-cb7" />
                 <data android:mimeType="application/cb7" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/x-pdf" />
             </intent-filter>
 
             <!-- Open archives when file managers report a generic MIME type (matched by extension) -->
@@ -109,6 +111,14 @@
                 <data android:pathPattern=".*\\.CB7" />
                 <data android:pathPattern=".*\\..*\\.CB7" />
                 <data android:pathPattern=".*\\..*\\..*\\.CB7" />
+                <data android:pathPattern=".*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\.PDF" />
             </intent-filter>
 
             <!-- Open archives when file managers omit a MIME type (matched by extension) -->
@@ -167,6 +177,14 @@
                 <data android:pathPattern=".*\\.CB7" />
                 <data android:pathPattern=".*\\..*\\.CB7" />
                 <data android:pathPattern=".*\\..*\\..*\\.CB7" />
+                <data android:pathPattern=".*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\.PDF" />
+                <data android:pathPattern=".*\\..*\\..*\\.PDF" />
             </intent-filter>
 
             <!-- Accept comic/manga archives shared via the Android Share sheet -->
@@ -188,6 +206,8 @@
                 <data android:mimeType="application/x-7z-compressed" />
                 <data android:mimeType="application/x-cb7" />
                 <data android:mimeType="application/cb7" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/x-pdf" />
             </intent-filter>
         </activity>
 

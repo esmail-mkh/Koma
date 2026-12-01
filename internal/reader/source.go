@@ -26,6 +26,7 @@ const (
 	kindZip
 	kindSevenZip
 	kindRar
+	kindPDF
 )
 
 type internalPage struct {
@@ -64,6 +65,9 @@ type loadedChapter struct {
 	szSolid     bool
 	szOrder     []int
 	rarManager  *rarManager
+	pdfPath     string
+	pdfFile     *os.File
+	pdfMu       sync.Mutex
 
 	inflightMu sync.Mutex
 	inflight   map[int]*inflightCall
@@ -87,6 +91,12 @@ func (c *loadedChapter) close(cache *LRUCache) {
 		_ = c.szReader.Close()
 		c.szReader = nil
 		c.szMu.Unlock()
+	}
+	if c.pdfFile != nil {
+		c.pdfMu.Lock()
+		_ = c.pdfFile.Close()
+		c.pdfFile = nil
+		c.pdfMu.Unlock()
 	}
 	if cache != nil {
 		cache.DeleteChapter(c.summary.ID)
@@ -121,6 +131,12 @@ func (c *loadedChapter) snapshotPages() []models.PageInfo {
 		}
 	}
 	return out
+}
+
+func (c *loadedChapter) summarySnapshot() models.ChapterSummary {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.summary
 }
 
 func (c *loadedChapter) pageAt(idx int) (internalPage, bool) {
@@ -481,4 +497,106 @@ func (c *loadedChapter) extractPageUncached(pg internalPage) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("unsupported page source kind")
 	}
+}
+
+func openPDFChapter(parentCtx context.Context, pdfPath, parentDir string) (*loadedChapter, error) {
+	cleanPath := filepath.Clean(pdfPath)
+	ext := strings.ToLower(filepath.Ext(cleanPath))
+	base := filepath.Base(cleanPath)
+	title := strings.TrimSuffix(base, filepath.Ext(base))
+	if title == "" {
+		title = base
+	}
+	if parentDir == "" {
+		parentDir = filepath.Dir(cleanPath)
+	}
+	if runtime.GOOS == "android" || isWailsPickerPath(cleanPath) {
+		parentDir = ""
+	}
+
+	st, err := os.Stat(cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("open pdf %q: %w", base, err)
+	}
+	fileSize := st.Size()
+
+	meta, err := inspectPDFFile(cleanPath)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := os.Open(cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("open pdf %q: %w", base, err)
+	}
+
+	chapterID := makeChapterID("pdf", cleanPath)
+	pages := make([]internalPage, meta.PageCount)
+	for i := 0; i < meta.PageCount; i++ {
+		var w, h int
+		if i < len(meta.Dims) {
+			w = meta.Dims[i].Width
+			h = meta.Dims[i].Height
+		}
+		pages[i] = internalPage{
+			index:   i,
+			name:    fmt.Sprintf("Page %d", i+1),
+			width:   w,
+			height:  h,
+			modTime: st.ModTime(),
+		}
+	}
+
+	ctx, cancel := context.WithCancel(parentCtx)
+	return &loadedChapter{
+		summary: models.ChapterSummary{
+			ID:         chapterID,
+			Title:      title,
+			Path:       cleanPath,
+			ParentDir:  parentDir,
+			SourceType: "pdf",
+			Extension:  ext,
+			PageCount:  len(pages),
+			SizeBytes:  fileSize,
+		},
+		kind:     kindPDF,
+		pages:    pages,
+		pdfPath:  cleanPath,
+		pdfFile:  f,
+		inflight: make(map[int]*inflightCall),
+		ctx:      ctx,
+		cancel:   cancel,
+	}, nil
+}
+
+func (c *loadedChapter) readPDFChunk(offset, length int64) ([]byte, error) {
+	if c.kind != kindPDF {
+		return nil, fmt.Errorf("chapter is not a PDF")
+	}
+	if offset < 0 || length <= 0 {
+		return nil, fmt.Errorf("invalid PDF chunk range")
+	}
+	if offset >= c.summary.SizeBytes {
+		return nil, io.EOF
+	}
+	if length > pdfMaxStreamChunkSize {
+		length = pdfMaxStreamChunkSize
+	}
+	avail := c.summary.SizeBytes - offset
+	if length > avail {
+		length = avail
+	}
+
+	c.pdfMu.Lock()
+	defer c.pdfMu.Unlock()
+	if c.pdfFile == nil {
+		return nil, fmt.Errorf("pdf file closed")
+	}
+
+	buf := make([]byte, int(length))
+	n, err := c.pdfFile.ReadAt(buf, offset)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	return buf[:n], nil
 }

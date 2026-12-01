@@ -4,6 +4,7 @@ import {
   BookOpen,
   Clock,
   FileArchive,
+  FileText,
   FolderOpen,
   Image as ImageIcon,
   Keyboard,
@@ -22,6 +23,7 @@ interface WelcomeScreenProps {
   canPickFolder: boolean
   onOpenImages: () => void
   onOpenArchives: () => void
+  onOpenPdf: () => void
   onOpenFolder: () => void
   onOpenDemo: () => void
   onOpenHistoryEntry: (entry: HistoryEntry) => void
@@ -70,6 +72,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   canPickFolder,
   onOpenImages,
   onOpenArchives,
+  onOpenPdf,
   onOpenFolder,
   onOpenDemo,
   onOpenHistoryEntry,
@@ -195,8 +198,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <div
           className={`grid ${
             canPickFolder && !isAndroid
-              ? 'grid-cols-1 gap-3 sm:grid-cols-3'
-              : 'grid-cols-2 gap-2.5 sm:gap-3'
+              ? 'grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4'
+              : isAndroid
+                ? 'grid-cols-2 gap-2.5 sm:gap-3'
+                : 'grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3'
           }`}
         >
           {isAndroid && folderCard}
@@ -233,6 +238,27 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </span>
               <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
                 {t.welcome.openArchivesDesc}
+              </span>
+            </button>
+          </div>
+
+          <div
+            className={`mr-fade-up ${isAndroid ? 'col-span-2' : ''}`}
+            style={{ animationDelay: '165ms' }}
+          >
+            <button
+              type="button"
+              onClick={onOpenPdf}
+              className="glass-card group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--glass-border)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+            >
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
+                <FileText className="h-5 w-5" />
+              </div>
+              <span className="text-sm font-semibold text-[var(--text-primary)]">
+                {t.welcome.openPdfTitle}
+              </span>
+              <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                {t.welcome.openPdfDesc}
               </span>
             </button>
           </div>

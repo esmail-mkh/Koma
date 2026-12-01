@@ -7,6 +7,7 @@ import {
   EllipsisVertical,
   FileArchive,
   Files,
+  FileText,
   FolderOpen,
   HelpCircle,
   Info,
@@ -48,6 +49,7 @@ interface TitleBarProps {
   onToggleSidebar: () => void
   onOpenImages: () => void
   onOpenArchives: () => void
+  onOpenPdf: () => void
   onOpenFolder: () => void
   onOpenAny: () => void
   onCycleTheme: () => void
@@ -91,6 +93,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onToggleSidebar,
   onOpenImages,
   onOpenArchives,
+  onOpenPdf,
   onOpenFolder,
   onOpenAny,
   onCycleTheme,
@@ -299,6 +302,19 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
                 <FileArchive className="h-4 w-4 shrink-0 text-amber-400" />
                 <span className="flex-1 truncate">{t.titleBar.openArchives}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenuVisible(false)
+                onOpenPdf()
+              }}
+              className="group ui-transition flex min-h-[38px] w-full items-center rounded-lg px-2.5 py-2 text-start text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <span className="flex w-full items-center gap-2.5 transition-transform duration-150 group-active:scale-[0.98]">
+                <FileText className="h-4 w-4 shrink-0 text-emerald-400" />
+                <span className="flex-1 truncate">{t.titleBar.openPdf}</span>
               </span>
             </button>
 

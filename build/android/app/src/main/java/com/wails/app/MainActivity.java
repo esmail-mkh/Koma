@@ -1004,7 +1004,7 @@ public class MainActivity extends AppCompatActivity {
 
     private static boolean hasSupportedReaderExtension(String name) {
         return name.toLowerCase(Locale.ROOT)
-                .matches(".+\\.(zip|cbz|rar|cbr|7z|cb7|png|jpe?g|webp|gif|bmp|avif)");
+                .matches(".+\\.(zip|cbz|rar|cbr|7z|cb7|pdf|png|jpe?g|webp|gif|bmp|avif)");
     }
 
     @Nullable
@@ -1039,6 +1039,9 @@ public class MainActivity extends AppCompatActivity {
             case "application/x-cb7":
             case "application/cb7":
                 return ".cb7";
+            case "application/pdf":
+            case "application/x-pdf":
+                return ".pdf";
             case "image/png":
                 return ".png";
             case "image/jpeg":
@@ -1088,6 +1091,10 @@ public class MainActivity extends AppCompatActivity {
         }
         if (len >= 2 && buf[0] == 'B' && buf[1] == 'M') {
             return ".bmp";
+        }
+        if (len >= 5 && buf[0] == 0x25 && buf[1] == 0x50 && buf[2] == 0x44
+                && buf[3] == 0x46 && buf[4] == 0x2D) {
+            return ".pdf";
         }
         if (len >= 12 && buf[4] == 'f' && buf[5] == 't' && buf[6] == 'y' && buf[7] == 'p'
                 && buf[8] == 'a' && buf[9] == 'v' && buf[10] == 'i'

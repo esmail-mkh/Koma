@@ -33,7 +33,7 @@ export interface ChapterSummary {
     "parentDir": string;
 
     /**
-     * "folder" | "archive" | "images"
+     * "folder" | "archive" | "images" | "pdf"
      */
     "sourceType": string;
     "extension": string;
@@ -105,6 +105,14 @@ export interface OpenResult {
     "chapters": ChapterSummary[] | null;
     "active": ChapterContent | null;
     "errors": string[] | null;
+}
+
+/**
+ * PageDimension describes the intrinsic width and height of a page.
+ */
+export interface PageDimension {
+    "width": number;
+    "height": number;
 }
 
 /**

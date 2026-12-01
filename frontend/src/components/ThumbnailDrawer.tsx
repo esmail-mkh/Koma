@@ -1,26 +1,131 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import { interpolate, TranslationStrings } from '../i18n'
+import { pdfEngine } from '../pdf/pdfEngine'
 import { PageInfo } from '../types/reader'
 
 interface ThumbnailDrawerProps {
   t: TranslationStrings
   isOpen: boolean
+  chapterId?: string
+  sizeBytes?: number
+  isPdf?: boolean
   pages: PageInfo[]
   currentPage: number
   onSelectPage: (pageIndex: number) => void
   onClose: () => void
 }
 
+interface PdfThumbnailProps {
+  chapterId: string
+  sizeBytes: number
+  pageIndex: number
+  alt: string
+  rootRef: React.RefObject<HTMLDivElement | null>
+  eager: boolean
+}
+
+const PdfThumbnailImage: React.FC<PdfThumbnailProps> = React.memo(
+  ({ chapterId, sizeBytes, pageIndex, alt, rootRef, eager }) => {
+    const boxRef = useRef<HTMLDivElement>(null)
+    const leaseRef = useRef<string | null>(null)
+    const [inView, setInView] = useState(eager)
+    const [src, setSrc] = useState('')
+
+    useEffect(() => {
+      const el = boxRef.current
+      if (!el || typeof IntersectionObserver === 'undefined') {
+        setInView(true)
+        return
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0]
+          if (entry) setInView(entry.isIntersecting)
+        },
+        {
+          root: rootRef.current,
+          rootMargin: '0px 260px',
+          threshold: 0,
+        },
+      )
+      observer.observe(el)
+      return () => observer.disconnect()
+    }, [rootRef, chapterId, pageIndex])
+
+    useEffect(() => {
+      if (!inView) {
+        if (leaseRef.current) {
+          pdfEngine.releasePageKey(leaseRef.current)
+          leaseRef.current = null
+        }
+        setSrc('')
+        return
+      }
+      let cancelled = false
+      pdfEngine
+        .acquirePageUrl(chapterId, sizeBytes, pageIndex, 160, 'thumb')
+        .then((res) => {
+          if (cancelled) {
+            pdfEngine.releasePageKey(res.key)
+            return
+          }
+          if (leaseRef.current && leaseRef.current !== res.key) {
+            pdfEngine.releasePageKey(leaseRef.current)
+          } else if (leaseRef.current === res.key) {
+            pdfEngine.releasePageKey(res.key)
+          }
+          leaseRef.current = res.key
+          setSrc(res.url)
+        })
+        .catch(() => {})
+
+      return () => {
+        cancelled = true
+      }
+    }, [inView, chapterId, sizeBytes, pageIndex])
+
+    useEffect(() => {
+      return () => {
+        if (leaseRef.current) {
+          pdfEngine.releasePageKey(leaseRef.current)
+          leaseRef.current = null
+        }
+      }
+    }, [])
+
+    return (
+      <div ref={boxRef} className="h-full w-full">
+        {src ? (
+          <img
+            src={src}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            className="h-full w-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+          />
+        ) : (
+          <div className="h-full w-full animate-pulse bg-[var(--bg-subtle)]" />
+        )}
+      </div>
+    )
+  },
+)
+
 export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
   t,
   isOpen,
+  chapterId = '',
+  sizeBytes = 0,
+  isPdf = false,
   pages,
   currentPage,
   onSelectPage,
   onClose,
 }) => {
+  const stripRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
   const { shouldRender, isEntered } = useAnimatedMount(
     isOpen && pages.length > 0,
@@ -62,7 +167,7 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
           </button>
         </div>
 
-        <div className="scrollbar-thin flex gap-2.5 overflow-x-auto pb-1">
+        <div ref={stripRef} className="scrollbar-thin flex gap-2.5 overflow-x-auto pb-1">
           {pages.map((page) => {
             const isActive = page.index === currentPage
             return (
@@ -82,14 +187,25 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
                 }`}
               >
                 <div className="h-24 w-16 overflow-hidden rounded-lg bg-[var(--bg-canvas)]">
-                  <img
-                    src={page.url}
-                    alt={page.name}
-                    loading="lazy"
-                    decoding="async"
-                    draggable={false}
-                    className="h-full w-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
-                  />
+                  {isPdf && chapterId ? (
+                    <PdfThumbnailImage
+                      chapterId={chapterId}
+                      sizeBytes={sizeBytes}
+                      pageIndex={page.index}
+                      alt={page.name}
+                      rootRef={stripRef}
+                      eager={Math.abs(page.index - currentPage) <= 6}
+                    />
+                  ) : (
+                    <img
+                      src={page.url}
+                      alt={page.name}
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                      className="h-full w-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+                    />
+                  )}
                 </div>
                 <span
                   dir="ltr"

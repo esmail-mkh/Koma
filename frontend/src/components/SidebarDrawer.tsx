@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   FileArchive,
+  FileText,
   Folder,
   Image as ImageIcon,
   Layers,
@@ -73,6 +74,7 @@ const HistoryCoverThumb: React.FC<{ coverUrl?: string; title: string; fallbackIc
 }
 
 function getSourceIcon(sourceType: string) {
+  if (sourceType === 'pdf') return FileText
   if (sourceType === 'archive') return FileArchive
   if (sourceType === 'images') return ImageIcon
   return Folder
@@ -80,6 +82,7 @@ function getSourceIcon(sourceType: string) {
 
 function getSourceBadge(sourceType: string, extension: string, t: TranslationStrings): string {
   if (extension) return extension.replace(/^\./, '').toUpperCase()
+  if (sourceType === 'pdf') return t.sidebar.sourcePdf
   if (sourceType === 'archive') return t.sidebar.sourceArchive
   if (sourceType === 'images') return t.sidebar.sourceImages
   return t.sidebar.sourceFolder

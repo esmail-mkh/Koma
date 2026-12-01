@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"os"
@@ -263,6 +264,19 @@ func (s *KomaService) OpenArchivesDialog() (*models.OpenResult, error) {
 	return s.openMultiFileDialog(app, dlg)
 }
 
+// OpenPDFDialog opens a multi-file picker for PDF documents.
+func (s *KomaService) OpenPDFDialog() (*models.OpenResult, error) {
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Open PDF Documents").
+		CanChooseFiles(true).
+		AddFilter("PDF Documents (*.pdf)", "*.pdf")
+	return s.openMultiFileDialog(app, dlg)
+}
+
 // OpenFolderDialog opens a folder picker or the Android library browser.
 func (s *KomaService) OpenFolderDialog() (*models.OpenResult, error) {
 	if isMobileRuntime() && runtime.GOOS != "android" {
@@ -289,17 +303,18 @@ func (s *KomaService) OpenFolderDialog() (*models.OpenResult, error) {
 	return s.OpenPaths([]string{path})
 }
 
-// OpenAnyFilesDialog opens a file picker for images or archives.
+// OpenAnyFilesDialog opens a file picker for images, archives, or PDF files.
 func (s *KomaService) OpenAnyFilesDialog() (*models.OpenResult, error) {
 	app := application.Get()
 	if app == nil {
 		return nil, errors.New("application not ready")
 	}
 	dlg := app.Dialog.OpenFile().
-		SetTitle("Open Manga Files or Archives").
+		SetTitle("Open Manga, Comic & PDF Files").
 		CanChooseFiles(true).
-		AddFilter("Manga & Comic Files (*.cbz, *.zip, *.cbr, *.rar, *.cb7, *.7z, Images)", "*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif").
+		AddFilter("All Supported Files (*.cbz, *.zip, *.cbr, *.rar, *.cb7, *.7z, *.pdf, Images)", "*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z;*.pdf;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif").
 		AddFilter("Comic Archives (*.cbz, *.zip, *.cbr, *.rar, *.cb7, *.7z)", "*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z").
+		AddFilter("PDF Documents (*.pdf)", "*.pdf").
 		AddFilter("Images (*.png, *.jpg, *.jpeg, *.webp, *.gif, *.bmp, *.avif)", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif")
 	return s.openMultiFileDialog(app, dlg)
 }
@@ -391,6 +406,30 @@ func (s *KomaService) PrefetchPages(chapterId string, fromPage int, count int) {
 	if s.engine != nil {
 		s.engine.PrefetchPages(chapterId, fromPage, count)
 	}
+}
+
+// SetPDFMetadata stores PDF page count and dimensions probed by the frontend PDF renderer.
+func (s *KomaService) SetPDFMetadata(chapterId string, dims []models.PageDimension) error {
+	if s.engine == nil {
+		return nil
+	}
+	return s.engine.SetPDFMetadata(chapterId, dims)
+}
+
+// SaveChapterCover stores a cover thumbnail decoded from base64 image data if none is cached yet.
+func (s *KomaService) SaveChapterCover(path string, imageDataBase64 string) error {
+	if s.engine == nil || strings.TrimSpace(path) == "" || strings.TrimSpace(imageDataBase64) == "" {
+		return nil
+	}
+	rawStr := strings.TrimSpace(imageDataBase64)
+	if idx := strings.Index(rawStr, ";base64,"); idx >= 0 {
+		rawStr = rawStr[idx+len(";base64,"):]
+	}
+	raw, err := base64.StdEncoding.DecodeString(rawStr)
+	if err != nil {
+		return err
+	}
+	return s.engine.SaveChapterCoverFromBytes(path, raw)
 }
 
 func currentWindow() application.Window {

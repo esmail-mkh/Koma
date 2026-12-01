@@ -22,6 +22,7 @@ import {
   PageInfo,
   ReaderSettings,
 } from '../types/reader'
+import { pdfEngine } from '../pdf/pdfEngine'
 
 export interface ReaderViewportHandle {
   scrollToPage: (pageIndex: number, behavior?: ScrollBehavior) => void
@@ -49,7 +50,7 @@ interface ReaderViewportProps {
   onMiddleClickArea: () => void
 }
 
-interface PageImageProps {
+interface BasePageRenderProps {
   page: PageInfo
   filterStyle: string
   warmth: number
@@ -64,24 +65,134 @@ interface PageImageProps {
   eager?: boolean
 }
 
-const PageImage: React.FC<PageImageProps> = React.memo(
-  ({
-    page,
-    filterStyle,
-    warmth,
-    className = '',
-    wrapperClassName,
-    style,
-    showPageBadge,
-    retryLabel,
-    failedLabel,
-    onDimensions,
-    onStatusChange,
-    eager = false,
-  }) => {
+interface PageSurfaceProps extends BasePageRenderProps {
+  imgSrc: string
+  status: 'loading' | 'loaded' | 'error'
+  onRetry: () => void
+  onImgLoad: (img: HTMLImageElement) => void
+  onImgError: () => void
+  wrapperRef?: React.Ref<HTMLDivElement>
+}
+
+const PageSurface: React.FC<PageSurfaceProps> = ({
+  page,
+  imgSrc,
+  status,
+  filterStyle,
+  warmth,
+  className = '',
+  wrapperClassName,
+  style,
+  showPageBadge,
+  retryLabel,
+  failedLabel,
+  eager = false,
+  onRetry,
+  onImgLoad,
+  onImgError,
+  wrapperRef,
+}) => {
+  const imgRef = useRef<HTMLImageElement>(null)
+  const onImgLoadRef = useRef(onImgLoad)
+  onImgLoadRef.current = onImgLoad
+
+  useEffect(() => {
+    if (!imgSrc || status !== 'loading') return
+    const img = imgRef.current
+    if (img && img.complete && img.naturalWidth > 0) {
+      onImgLoadRef.current(img)
+    }
+  }, [imgSrc, status])
+
+  const placeholderAspect =
+    page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : '5 / 7'
+
+  return (
+    <div
+      ref={wrapperRef}
+      className={wrapperClassName ?? 'relative flex items-center justify-center'}
+    >
+      {status === 'loading' && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-subtle)]">
+          <Loader2 className="h-5 w-5 animate-spin text-[var(--text-muted)] opacity-60" />
+        </div>
+      )}
+
+      {status === 'error' ? (
+        <div className="flex min-h-[280px] w-full flex-col items-center justify-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-6 text-center">
+          <ImageOff className="h-7 w-7 text-[var(--text-muted)]" />
+          <p className="text-xs text-[var(--text-muted)]">{failedLabel}</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="ui-transition inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated-solid)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{retryLabel}</span>
+          </button>
+        </div>
+      ) : imgSrc ? (
+        <img
+          ref={imgRef}
+          src={imgSrc}
+          alt={page.name || `Page ${page.index + 1}`}
+          decoding="async"
+          loading={eager ? 'eager' : 'lazy'}
+          draggable={false}
+          onLoad={(e) => onImgLoad(e.currentTarget)}
+          onError={onImgError}
+          className={`block select-none ${className}`}
+          style={{
+            display: 'block',
+            verticalAlign: 'top',
+            margin: 0,
+            padding: 0,
+            ...style,
+            filter: filterStyle || undefined,
+          }}
+        />
+      ) : (
+        <div
+          className={`block select-none ${className}`}
+          style={{
+            width: style?.width === 'auto' ? undefined : style?.width ?? '100%',
+            maxWidth: style?.maxWidth,
+            height: style?.height === 'auto' ? undefined : style?.height,
+            maxHeight: style?.maxHeight,
+            minWidth:
+              style?.width === 'auto'
+                ? 'min(420px, 78vw)'
+                : undefined,
+            aspectRatio: placeholderAspect,
+          }}
+        />
+      )}
+
+      {warmth > 0 && status === 'loaded' && (
+        <div
+          className="pointer-events-none absolute inset-0 mix-blend-multiply"
+          style={{
+            backgroundColor: `rgba(255, 198, 112, ${Math.min(0.42, warmth * 0.0045)})`,
+          }}
+        />
+      )}
+
+      {showPageBadge && status === 'loaded' && (
+        <span
+          dir="ltr"
+          className="tabular-mono pointer-events-none absolute bottom-2.5 right-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs"
+        >
+          {page.index + 1}
+        </span>
+      )}
+    </div>
+  )
+}
+
+const PageImage: React.FC<BasePageRenderProps> = React.memo(
+  ({ onDimensions, onStatusChange, page, ...rest }) => {
     const [retryCount, setRetryCount] = useState(0)
     const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
-    const imgRef = useRef<HTMLImageElement>(null)
     const prevUrlRef = useRef<string>(page.url)
 
     useEffect(() => {
@@ -90,101 +201,224 @@ const PageImage: React.FC<PageImageProps> = React.memo(
       if (urlChanged) {
         setRetryCount(0)
       }
-      const img = imgRef.current
-      if (img && img.complete && img.naturalWidth > 0) {
-        setStatus('loaded')
-        onStatusChange?.(page.index, 'loaded')
-        onDimensions?.(page.index, img.naturalWidth, img.naturalHeight)
-        return
-      }
       setStatus('loading')
       onStatusChange?.(page.index, 'loading')
-    }, [page.url, page.index, onDimensions, onStatusChange])
+    }, [page.url, page.index, onStatusChange])
 
     const imgSrc = useMemo(() => {
-      if (retryCount === 0) return page.url
+      if (!page.url || retryCount === 0) return page.url
       const sep = page.url.includes('?') ? '&' : '?'
       return `${page.url}${sep}retry=${retryCount}`
     }, [page.url, retryCount])
 
     return (
-      <div className={wrapperClassName ?? 'relative flex items-center justify-center'}>
-        {status === 'loading' && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--bg-subtle)]">
-            <Loader2 className="h-5 w-5 animate-spin text-[var(--text-muted)] opacity-60" />
-          </div>
-        )}
-
-        {status === 'error' ? (
-          <div className="flex min-h-[280px] w-full flex-col items-center justify-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-6 text-center">
-            <ImageOff className="h-7 w-7 text-[var(--text-muted)]" />
-            <p className="text-xs text-[var(--text-muted)]">{failedLabel}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setStatus('loading')
-                onStatusChange?.(page.index, 'loading')
-                setRetryCount((c) => c + 1)
-              }}
-              className="ui-transition inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated-solid)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>{retryLabel}</span>
-            </button>
-          </div>
-        ) : (
-          <img
-            ref={imgRef}
-            src={imgSrc}
-            alt={page.name || `Page ${page.index + 1}`}
-            decoding="async"
-            loading={eager ? 'eager' : 'lazy'}
-            draggable={false}
-            onLoad={(e) => {
-              setStatus('loaded')
-              onStatusChange?.(page.index, 'loaded')
-              const img = e.currentTarget
-              if (onDimensions && img.naturalWidth > 0 && img.naturalHeight > 0) {
-                onDimensions(page.index, img.naturalWidth, img.naturalHeight)
-              }
-            }}
-            onError={() => {
-              setStatus('error')
-              onStatusChange?.(page.index, 'error')
-            }}
-            className={`block select-none ${className}`}
-            style={{
-              display: 'block',
-              verticalAlign: 'top',
-              margin: 0,
-              padding: 0,
-              ...style,
-              filter: filterStyle || undefined,
-            }}
-          />
-        )}
-
-        {warmth > 0 && status === 'loaded' && (
-          <div
-            className="pointer-events-none absolute inset-0 mix-blend-multiply"
-            style={{
-              backgroundColor: `rgba(255, 198, 112, ${Math.min(0.42, warmth * 0.0045)})`,
-            }}
-          />
-        )}
-
-        {showPageBadge && status === 'loaded' && (
-          <span
-            dir="ltr"
-            className="tabular-mono pointer-events-none absolute bottom-2.5 right-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs"
-          >
-            {page.index + 1}
-          </span>
-        )}
-      </div>
+      <PageSurface
+        {...rest}
+        page={page}
+        imgSrc={imgSrc}
+        status={status}
+        onRetry={() => {
+          setStatus('loading')
+          onStatusChange?.(page.index, 'loading')
+          setRetryCount((c) => c + 1)
+        }}
+        onImgLoad={(img) => {
+          setStatus('loaded')
+          onStatusChange?.(page.index, 'loaded')
+          if (onDimensions && img.naturalWidth > 0 && img.naturalHeight > 0) {
+            onDimensions(page.index, img.naturalWidth, img.naturalHeight)
+          }
+        }}
+        onImgError={() => {
+          setStatus('error')
+          onStatusChange?.(page.index, 'error')
+        }}
+      />
     )
   },
 )
+
+interface PdfPageImageProps extends BasePageRenderProps {
+  chapterId: string
+  sizeBytes: number
+  targetWidthPx: number
+  lazyObserve?: boolean
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>
+}
+
+const PdfPageImage: React.FC<PdfPageImageProps> = React.memo(
+  ({
+    chapterId,
+    sizeBytes,
+    targetWidthPx,
+    lazyObserve = false,
+    scrollContainerRef,
+    eager = false,
+    onDimensions,
+    onStatusChange,
+    page,
+    ...rest
+  }) => {
+    const wrapperRef = useRef<HTMLDivElement>(null)
+    const [inRange, setInRange] = useState<boolean>(!lazyObserve || eager)
+    const [debouncedWidth, setDebouncedWidth] = useState<number>(targetWidthPx)
+    const [imgSrc, setImgSrc] = useState<string>('')
+    const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+    const [retryCount, setRetryCount] = useState(0)
+
+    const activeLeaseRef = useRef<string | null>(null)
+    const pendingReleaseRef = useRef<string | null>(null)
+    const hasRenderedRef = useRef<boolean>(false)
+
+    const releaseAllLeases = useCallback(() => {
+      if (pendingReleaseRef.current) {
+        pdfEngine.releasePageKey(pendingReleaseRef.current)
+        pendingReleaseRef.current = null
+      }
+      if (activeLeaseRef.current) {
+        pdfEngine.releasePageKey(activeLeaseRef.current)
+        activeLeaseRef.current = null
+      }
+    }, [])
+
+    useEffect(() => {
+      return () => {
+        releaseAllLeases()
+      }
+    }, [releaseAllLeases])
+
+    useEffect(() => {
+      if (!lazyObserve) {
+        setInRange(true)
+        return
+      }
+      const el = wrapperRef.current
+      if (!el || typeof IntersectionObserver === 'undefined') {
+        setInRange(true)
+        return
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0]
+          if (entry) {
+            setInRange(entry.isIntersecting)
+          }
+        },
+        {
+          root: scrollContainerRef?.current ?? null,
+          rootMargin: '160% 0px',
+          threshold: 0,
+        },
+      )
+      observer.observe(el)
+      return () => observer.disconnect()
+    }, [lazyObserve, scrollContainerRef, chapterId, page.index])
+
+    useEffect(() => {
+      if (!hasRenderedRef.current) {
+        setDebouncedWidth(targetWidthPx)
+        return
+      }
+      const timer = window.setTimeout(() => {
+        setDebouncedWidth(targetWidthPx)
+      }, 140)
+      return () => window.clearTimeout(timer)
+    }, [targetWidthPx])
+
+    useEffect(() => {
+      if (!inRange) {
+        releaseAllLeases()
+        hasRenderedRef.current = false
+        setImgSrc('')
+        setStatus('loading')
+        onStatusChange?.(page.index, 'loading')
+        return
+      }
+
+      let cancelled = false
+      if (!hasRenderedRef.current) {
+        setStatus('loading')
+        onStatusChange?.(page.index, 'loading')
+      }
+
+      pdfEngine
+        .acquirePageUrl(chapterId, sizeBytes, page.index, debouncedWidth, 'page')
+        .then((res) => {
+          if (cancelled) {
+            pdfEngine.releasePageKey(res.key)
+            return
+          }
+          onDimensions?.(page.index, res.width, res.height)
+          hasRenderedRef.current = true
+          if (activeLeaseRef.current === res.key) {
+            pdfEngine.releasePageKey(res.key)
+            if (imgSrc !== res.url) {
+              setImgSrc(res.url)
+            }
+            return
+          }
+          if (pendingReleaseRef.current) {
+            pdfEngine.releasePageKey(pendingReleaseRef.current)
+            pendingReleaseRef.current = null
+          }
+          if (activeLeaseRef.current) {
+            pendingReleaseRef.current = activeLeaseRef.current
+          }
+          activeLeaseRef.current = res.key
+          setImgSrc(res.url)
+        })
+        .catch(() => {
+          if (cancelled) return
+          if (!hasRenderedRef.current) {
+            setStatus('error')
+            onStatusChange?.(page.index, 'error')
+          }
+        })
+
+      return () => {
+        cancelled = true
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [inRange, chapterId, sizeBytes, page.index, debouncedWidth, retryCount])
+
+    return (
+      <PageSurface
+        {...rest}
+        wrapperRef={wrapperRef}
+        page={page}
+        imgSrc={imgSrc}
+        status={status}
+        eager={eager || !lazyObserve}
+        onRetry={() => {
+          hasRenderedRef.current = false
+          setStatus('loading')
+          onStatusChange?.(page.index, 'loading')
+          setRetryCount((c) => c + 1)
+        }}
+        onImgLoad={() => {
+          if (pendingReleaseRef.current) {
+            pdfEngine.releasePageKey(pendingReleaseRef.current)
+            pendingReleaseRef.current = null
+          }
+          setStatus('loaded')
+          onStatusChange?.(page.index, 'loaded')
+        }}
+        onImgError={() => {
+          setStatus('error')
+          onStatusChange?.(page.index, 'error')
+        }}
+      />
+    )
+  },
+)
+
+function pdfPtToCssPx(pt: number): number {
+  return pt > 0 ? Math.round(pt * (96 / 72)) : 0
+}
+
+function getEffectiveDpr(): number {
+  return Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2.5)
+}
 
 function buildCssFilter(filters: ImageFilters): string {
   const parts: string[] = []
@@ -351,6 +585,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     ref,
   ) => {
     const isRTL = settings.language === 'fa'
+    const isPdf = chapterContent.chapter.sourceType === 'pdf'
     const pages = chapterContent.pages
     const containerRef = useRef<HTMLDivElement>(null)
     const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map())
@@ -1278,6 +1513,8 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
               const dims = naturalDims[page.index]
               const w = dims?.width || page.width
               const h = dims?.height || page.height
+              const cssOrigW = isPdf ? pdfPtToCssPx(w) : w
+              const cssOrigH = isPdf ? pdfPtToCssPx(h) : h
               const aspectRatio = w > 0 && h > 0 ? `${w} / ${h}` : '5 / 7'
               const isNearCurrent = Math.abs(idx - currentPage) <= 6
 
@@ -1290,7 +1527,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                     }
                   : settings.fitMode === 'original'
                   ? {
-                      width: w > 0 ? `${w}px` : 'auto',
+                      width: cssOrigW > 0 ? `${cssOrigW}px` : 'auto',
                       height: 'auto',
                       maxWidth: 'none',
                     }
@@ -1305,7 +1542,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   const estH = Math.max(120, Math.round((webtoonColumnWidth * h) / w))
                   containIntrinsicSize = `${webtoonColumnWidth}px ${estH}px`
                 } else if (settings.fitMode === 'original') {
-                  containIntrinsicSize = `${w}px ${h}px`
+                  containIntrinsicSize = `${cssOrigW}px ${cssOrigH}px`
                 }
               }
 
@@ -1317,6 +1554,18 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   : settings.fitMode === 'original'
                   ? `relative block w-fit mx-auto leading-none${isUnloaded ? ' h-full' : ''}`
                   : `relative block w-full leading-none${isUnloaded ? ' h-full' : ''}`
+
+              let pdfDisplayCssW = webtoonColumnWidth
+              if (settings.fitMode === 'height') {
+                const estH = Math.max(240, viewportSize.h * 0.88)
+                pdfDisplayCssW = w > 0 && h > 0 ? Math.round(estH * (w / h)) : webtoonColumnWidth
+              } else if (settings.fitMode === 'original') {
+                pdfDisplayCssW = cssOrigW > 0 ? cssOrigW : webtoonColumnWidth
+              }
+              const pdfTargetWidthPx = Math.max(
+                320,
+                Math.round(pdfDisplayCssW * getEffectiveDpr()),
+              )
 
               return (
                 <div
@@ -1330,27 +1579,48 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   }`}
                   style={{
                     width:
-                      isUnloaded && settings.fitMode === 'original' && w > 0
-                        ? `${w}px`
+                      isUnloaded && settings.fitMode === 'original' && cssOrigW > 0
+                        ? `${cssOrigW}px`
                         : undefined,
                     aspectRatio:
                       isUnloaded && settings.fitMode !== 'height' ? aspectRatio : undefined,
                     containIntrinsicSize,
                   }}
                 >
-                  <PageImage
-                    page={page}
-                    filterStyle={filterStyle}
-                    warmth={settings.filters.warmth}
-                    showPageBadge={settings.showPageNumbers}
-                    failedLabel={t.reader.failedImage}
-                    retryLabel={t.reader.retry}
-                    wrapperClassName={pageWrapperClass}
-                    onDimensions={handleDimensions}
-                    onStatusChange={handlePageStatusChange}
-                    eager={isNearCurrent}
-                    style={imgStyle}
-                  />
+                  {isPdf ? (
+                    <PdfPageImage
+                      chapterId={chapterContent.chapter.id}
+                      sizeBytes={chapterContent.chapter.sizeBytes}
+                      targetWidthPx={pdfTargetWidthPx}
+                      lazyObserve
+                      scrollContainerRef={containerRef}
+                      page={page}
+                      filterStyle={filterStyle}
+                      warmth={settings.filters.warmth}
+                      showPageBadge={settings.showPageNumbers}
+                      failedLabel={t.reader.failedImage}
+                      retryLabel={t.reader.retry}
+                      wrapperClassName={pageWrapperClass}
+                      onDimensions={handleDimensions}
+                      onStatusChange={handlePageStatusChange}
+                      eager={isNearCurrent}
+                      style={imgStyle}
+                    />
+                  ) : (
+                    <PageImage
+                      page={page}
+                      filterStyle={filterStyle}
+                      warmth={settings.filters.warmth}
+                      showPageBadge={settings.showPageNumbers}
+                      failedLabel={t.reader.failedImage}
+                      retryLabel={t.reader.retry}
+                      wrapperClassName={pageWrapperClass}
+                      onDimensions={handleDimensions}
+                      onStatusChange={handlePageStatusChange}
+                      eager={isNearCurrent}
+                      style={imgStyle}
+                    />
+                  )}
                 </div>
               )
             })}
@@ -1474,28 +1744,94 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             dir={settings.readingDirection}
             className="mr-fade-in m-auto flex min-h-full items-center justify-center gap-2"
           >
-            {spreadPages.map((page) => (
-              <div
-                key={`${chapterContent.chapter.id}-${page.index}`}
-                className="relative flex items-center justify-center shadow-2xl"
-              >
-                <PageImage
-                  page={page}
-                  filterStyle={filterStyle}
-                  warmth={settings.filters.warmth}
-                  showPageBadge={settings.showPageNumbers}
-                  failedLabel={t.reader.failedImage}
-                  retryLabel={t.reader.retry}
-                  onDimensions={handleDimensions}
-                  eager
-                  style={
-                    isDouble && spreadPages.length === 2
-                      ? doubleTwoPageStyle
-                      : pagedImageStyle
-                  }
-                />
-              </div>
-            ))}
+            {spreadPages.map((page) => {
+              const dims = naturalDims[page.index]
+              const w = dims?.width || page.width
+              const h = dims?.height || page.height
+              const twoSpread = isDouble && spreadPages.length === 2
+              let pageStyle = twoSpread ? doubleTwoPageStyle : pagedImageStyle
+
+              let displayCssW = Math.max(240, viewportSize.w - 32)
+              if (settings.fitMode === 'original' && isPdf && w > 0) {
+                const cssOrigW = pdfPtToCssPx(w)
+                pageStyle = {
+                  width: `${cssOrigW}px`,
+                  height: 'auto',
+                  maxWidth: 'none',
+                  maxHeight: 'none',
+                }
+                displayCssW = cssOrigW
+              } else if (settings.fitMode === 'width') {
+                if (twoSpread) {
+                  const capTotal =
+                    settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
+                      ? Math.min(viewportSize.w - 40, Math.round(settings.maxContentWidth * 1.45))
+                      : viewportSize.w - 40
+                  displayCssW = Math.max(180, Math.floor((capTotal - 12) / 2))
+                } else {
+                  displayCssW =
+                    settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
+                      ? Math.min(viewportSize.w - 32, settings.maxContentWidth)
+                      : Math.max(240, viewportSize.w - 32)
+                }
+              } else if (settings.fitMode === 'height') {
+                const fitH = Math.max(240, viewportSize.h - (isMobileViewport ? 148 : 116))
+                const maxSingleW = twoSpread
+                  ? Math.max(200, Math.floor((viewportSize.w - 48) / 2))
+                  : Math.max(240, viewportSize.w - 32)
+                displayCssW =
+                  w > 0 && h > 0 ? Math.min(maxSingleW, Math.round(fitH * (w / h))) : maxSingleW
+              } else if (settings.fitMode === 'custom') {
+                const targetH = Math.round(
+                  Math.max(360, viewportSize.h - 116) * (settings.zoom / 100),
+                )
+                displayCssW =
+                  w > 0 && h > 0
+                    ? Math.round(targetH * (w / h))
+                    : Math.round(Math.max(300, viewportSize.w * 0.7) * (settings.zoom / 100))
+              }
+              const pdfTargetWidthPx = Math.max(
+                320,
+                Math.round(displayCssW * getEffectiveDpr()),
+              )
+
+              return (
+                <div
+                  key={`${chapterContent.chapter.id}-${page.index}`}
+                  className="relative flex items-center justify-center shadow-2xl"
+                >
+                  {isPdf ? (
+                    <PdfPageImage
+                      chapterId={chapterContent.chapter.id}
+                      sizeBytes={chapterContent.chapter.sizeBytes}
+                      targetWidthPx={pdfTargetWidthPx}
+                      lazyObserve={false}
+                      page={page}
+                      filterStyle={filterStyle}
+                      warmth={settings.filters.warmth}
+                      showPageBadge={settings.showPageNumbers}
+                      failedLabel={t.reader.failedImage}
+                      retryLabel={t.reader.retry}
+                      onDimensions={handleDimensions}
+                      eager
+                      style={pageStyle}
+                    />
+                  ) : (
+                    <PageImage
+                      page={page}
+                      filterStyle={filterStyle}
+                      warmth={settings.filters.warmth}
+                      showPageBadge={settings.showPageNumbers}
+                      failedLabel={t.reader.failedImage}
+                      retryLabel={t.reader.retry}
+                      onDimensions={handleDimensions}
+                      eager
+                      style={pageStyle}
+                    />
+                  )}
+                </div>
+              )
+            })}
           </div>
         </div>
 

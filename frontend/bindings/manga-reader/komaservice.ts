@@ -99,7 +99,7 @@ export function GetStorageStats(): $CancellablePromise<models$0.StorageStats> {
 }
 
 /**
- * OpenAnyFilesDialog opens a file picker for images or archives.
+ * OpenAnyFilesDialog opens a file picker for images, archives, or PDF files.
  */
 export function OpenAnyFilesDialog(): $CancellablePromise<models$0.OpenResult | null> {
     return $Call.ByID(3972984536);
@@ -141,6 +141,13 @@ export function OpenImageFilesDialog(): $CancellablePromise<models$0.OpenResult 
 }
 
 /**
+ * OpenPDFDialog opens a multi-file picker for PDF documents.
+ */
+export function OpenPDFDialog(): $CancellablePromise<models$0.OpenResult | null> {
+    return $Call.ByID(758249881);
+}
+
+/**
  * OpenPaths opens files or folders directly from dropped or CLI paths.
  */
 export function OpenPaths(paths: string[] | null): $CancellablePromise<models$0.OpenResult | null> {
@@ -169,10 +176,24 @@ export function PrefetchPages(chapterId: string, fromPage: number, count: number
 }
 
 /**
+ * SaveChapterCover stores a cover thumbnail decoded from base64 image data if none is cached yet.
+ */
+export function SaveChapterCover(path: string, imageDataBase64: string): $CancellablePromise<void> {
+    return $Call.ByID(2725375652, path, imageDataBase64);
+}
+
+/**
  * SaveSettings persists reader and window settings.
  */
 export function SaveSettings(settings: models$0.ReaderSettings): $CancellablePromise<void> {
     return $Call.ByID(2138578753, settings);
+}
+
+/**
+ * SetPDFMetadata stores PDF page count and dimensions probed by the frontend PDF renderer.
+ */
+export function SetPDFMetadata(chapterId: string, dims: models$0.PageDimension[] | null): $CancellablePromise<void> {
+    return $Call.ByID(410192730, chapterId, dims);
 }
 
 /**

@@ -237,7 +237,7 @@ final class KomaLibraryManager {
                         long sizeBytes = cursor.isNull(3) ? 0L : Math.max(0L, cursor.getLong(3));
 
                         boolean isDir = Document.MIME_TYPE_DIR.equals(mime);
-                        if (!isDir && !isArchive(childName) && !isImage(childName)) {
+                        if (!isDir && !isArchive(childName) && !isImage(childName) && !isPdf(childName)) {
                             continue;
                         }
                         entries.add(new DirEntry(childId, childName, isDir, sizeBytes));
@@ -418,7 +418,7 @@ final class KomaLibraryManager {
                 String mime = cursor.getString(2);
                 long sizeBytes = cursor.isNull(3) ? 0L : Math.max(0L, cursor.getLong(3));
                 boolean isDir = Document.MIME_TYPE_DIR.equals(mime);
-                if (!isDir && !isImage(name) && !isArchive(name)) {
+                if (!isDir && !isImage(name) && !isArchive(name) && !isPdf(name)) {
                     continue;
                 }
                 Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
@@ -690,6 +690,10 @@ final class KomaLibraryManager {
 
     private static boolean isArchive(@Nullable String name) {
         return name != null && name.toLowerCase(Locale.ROOT).matches(".+\\.(zip|cbz|rar|cbr|7z|cb7)");
+    }
+
+    private static boolean isPdf(@Nullable String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".pdf");
     }
 
     private static final class RootRecord {

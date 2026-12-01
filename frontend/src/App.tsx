@@ -16,10 +16,11 @@ import { WelcomeScreen } from './components/WelcomeScreen'
 import {
   api,
   createBrowserDemoResult,
-  createBrowserImageFilesResult,
+  createBrowserFilesResult,
   DEFAULT_APP_INFO,
   isWailsEnv,
 } from './api/wailsBridge'
+import { pdfEngine } from './pdf/pdfEngine'
 import { useAutoScroll } from './hooks/useAutoScroll'
 import { useImagePreloader } from './hooks/useImagePreloader'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
@@ -95,6 +96,7 @@ export function App() {
   const [zenVisible, setZenVisible] = useState<boolean>(true)
   const [zenBannerVisible, setZenBannerVisible] = useState<boolean>(false)
   const [isLoadingChapter, setIsLoadingChapter] = useState<boolean>(false)
+  const [isProbingPdf, setIsProbingPdf] = useState<boolean>(false)
   const [openProgress, setOpenProgress] = useState<OpenProgressEvent | null>(null)
   const [isDraggingFiles, setIsDraggingFiles] = useState<boolean>(false)
   const [autoScrollPlaying, setAutoScrollPlaying] = useState<boolean>(false)
@@ -115,6 +117,9 @@ export function App() {
   const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
   const pushToastRef = useRef<(message: string, kind?: ToastMessage['kind']) => void>(() => {})
   const openFailedMsgRef = useRef<string>('')
+  const pdfCoverAttemptedRef = useRef<Set<string>>(new Set())
+  const historyRef = useRef<HistoryEntry[]>([])
+  historyRef.current = history
   const intentLoadingRef = useRef<boolean>(false)
   const latestProgressRef = useRef<{
     path: string
@@ -504,7 +509,7 @@ export function App() {
       dragDepthRef.current = 0
       setIsDraggingFiles(false)
       if (standaloneBrowser && e.dataTransfer?.files?.length) {
-        const res = createBrowserImageFilesResult(Array.from(e.dataTransfer.files))
+        const res = createBrowserFilesResult(Array.from(e.dataTransfer.files))
         handleOpenResult(res)
       }
     }
@@ -617,8 +622,130 @@ export function App() {
     }
   }, [isFullscreen, pokeZenHud])
 
+  // Probe PDF page geometry, sync metadata back to Go, and ensure cover thumbnail
+  const activePdfId =
+    activeChapter?.chapter.sourceType === 'pdf' ? activeChapter.chapter.id : ''
+  const activePdfSize =
+    activeChapter?.chapter.sourceType === 'pdf' ? activeChapter.chapter.sizeBytes : 0
+  const activePdfPath =
+    activeChapter?.chapter.sourceType === 'pdf' ? activeChapter.chapter.path : ''
+
+  useEffect(() => {
+    if (!activePdfId) {
+      setIsProbingPdf(false)
+      return
+    }
+    const snap = activeChapterRef.current
+    if (!snap || snap.chapter.id !== activePdfId || snap.chapter.sourceType !== 'pdf') {
+      return
+    }
+
+    let cancelled = false
+
+    const ensurePdfCover = async () => {
+      if (!activePdfPath || pdfCoverAttemptedRef.current.has(activePdfPath)) return
+      pdfCoverAttemptedRef.current.add(activePdfPath)
+      const hasCover = Boolean(
+        historyRef.current.find((h) => h.path === activePdfPath)?.coverUrl,
+      )
+      if (hasCover) return
+      const b64 = await pdfEngine.renderCoverBase64(activePdfId, activePdfSize)
+      if (!b64 || cancelled) return
+      await api.saveChapterCover(activePdfPath, b64).catch(() => {})
+      if (!cancelled) {
+        refreshHistory()
+      }
+    }
+
+    const hadPages = snap.pages.length > 0
+    const missingAnyDims = !hadPages || snap.pages.some((p) => p.width <= 0 || p.height <= 0)
+    if (!missingAnyDims) {
+      setIsProbingPdf(false)
+      void ensurePdfCover()
+      return
+    }
+
+    setIsProbingPdf(true)
+    const centerPage = snap.chapter.lastPage || 0
+    void pdfEngine
+      .openAndProbePages(
+        activePdfId,
+        activePdfSize,
+        snap.pages,
+        centerPage,
+        (updates) => {
+          if (cancelled || updates.length === 0) return
+          const updateMap = new Map(updates.map((u) => [u.index, u]))
+          setActiveChapter((prev) => {
+            if (!prev || prev.chapter.id !== activePdfId) return prev
+            let changed = false
+            const nextPages = prev.pages.map((p) => {
+              const u = updateMap.get(p.index)
+              if (!u || (p.width === u.width && p.height === u.height)) return p
+              changed = true
+              return { ...p, width: u.width, height: u.height }
+            })
+            return changed ? { ...prev, pages: nextPages } : prev
+          })
+        },
+        (allDims) => {
+          if (cancelled) return
+          void api.setPdfMetadata(activePdfId, allDims).catch(() => {})
+        },
+      )
+      .then(({ numPages, pages }) => {
+        if (cancelled) return
+        setIsProbingPdf(false)
+        setActiveChapter((prev) => {
+          if (!prev || prev.chapter.id !== activePdfId) return prev
+          return {
+            ...prev,
+            chapter: { ...prev.chapter, pageCount: numPages },
+            pages,
+          }
+        })
+        setChapters((prev) =>
+          prev.map((c) => (c.id === activePdfId ? { ...c, pageCount: numPages } : c)),
+        )
+        if (!hadPages && numPages > 0) {
+          const restored = Math.max(
+            0,
+            Math.min(numPages - 1, snap.chapter.lastPage || 0),
+          )
+          setCurrentPage(restored)
+        }
+        void ensurePdfCover()
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setIsProbingPdf(false)
+        const msg = String((err as { name?: string; message?: string })?.name || err || '')
+        const isPassword = /password/i.test(msg)
+        pushToastRef.current(
+          isPassword ? t.toasts.pdfPasswordProtected : t.toasts.pdfOpenFailed,
+          'error',
+        )
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activePdfId, activePdfSize, activePdfPath, refreshHistory, t.toasts.pdfPasswordProtected, t.toasts.pdfOpenFailed])
+
+  const pdfWarmWidthPx = useMemo(() => {
+    if (activeChapter?.chapter.sourceType !== 'pdf') return undefined
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2.5)
+    const avail = typeof window !== 'undefined' ? Math.max(320, window.innerWidth - 32) : 960
+    const colW =
+      settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
+        ? Math.min(avail, settings.maxContentWidth)
+        : avail
+    const scale = settings.fitMode === 'custom' ? settings.zoom / 100 : 1
+    return Math.round(colW * scale * dpr)
+  }, [activeChapter?.chapter.sourceType, settings.maxContentWidth, settings.fitMode, settings.zoom])
+
   // Smart Preloading + Go Prefetching
-  useImagePreloader(activeChapter, currentPage, chapters)
+  useImagePreloader(activeChapter, currentPage, chapters, pdfWarmWidthPx)
 
   // Chapter Activation & Switching
   const selectChapter = useCallback(
@@ -940,7 +1067,10 @@ export function App() {
   // Dialog Open Actions
   const handleOpenImages = useCallback(async () => {
     if (standaloneBrowser) {
-      browserFileInputRef.current?.click()
+      if (browserFileInputRef.current) {
+        browserFileInputRef.current.accept = 'image/*'
+        browserFileInputRef.current.click()
+      }
       return
     }
     const res = await api.openImageFilesDialog().catch(() => null)
@@ -953,6 +1083,18 @@ export function App() {
       return
     }
     const res = await api.openArchivesDialog().catch(() => null)
+    handleOpenResult(res)
+  }, [standaloneBrowser, handleOpenResult])
+
+  const handleOpenPdf = useCallback(async () => {
+    if (standaloneBrowser) {
+      if (browserFileInputRef.current) {
+        browserFileInputRef.current.accept = '.pdf,application/pdf'
+        browserFileInputRef.current.click()
+      }
+      return
+    }
+    const res = await api.openPdfDialog().catch(() => null)
     handleOpenResult(res)
   }, [standaloneBrowser, handleOpenResult])
 
@@ -1000,7 +1142,10 @@ export function App() {
 
   const handleOpenAny = useCallback(async () => {
     if (standaloneBrowser) {
-      browserFileInputRef.current?.click()
+      if (browserFileInputRef.current) {
+        browserFileInputRef.current.accept = 'image/*,.pdf,application/pdf'
+        browserFileInputRef.current.click()
+      }
       return
     }
     const res = await api.openAnyFilesDialog().catch(() => null)
@@ -1232,27 +1377,28 @@ export function App() {
     }
   }
 
-  const activePageLabel = activeChapter
-    ? `${currentPage + 1} / ${activeChapter.pages.length}`
-    : undefined
+  const activePageLabel =
+    activeChapter && activeChapter.pages.length > 0
+      ? `${currentPage + 1} / ${activeChapter.pages.length}`
+      : undefined
 
   return (
     <div
       data-file-drop-target="true"
       className="wails-drop-zone relative flex h-full h-[var(--koma-vh)] w-full flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]"
     >
-      {/* Browser Standalone Hidden Image File Picker */}
+      {/* Browser Standalone Hidden File Picker */}
       {standaloneBrowser && (
         <input
           ref={browserFileInputRef}
           type="file"
           multiple
-          accept="image/*"
+          accept="image/*,.pdf,application/pdf"
           className="hidden"
           onChange={(e) => {
             const files = e.target.files ? Array.from(e.target.files) : []
             if (files.length > 0) {
-              handleOpenResult(createBrowserImageFilesResult(files))
+              handleOpenResult(createBrowserFilesResult(files))
             }
             e.target.value = ''
           }}
@@ -1280,6 +1426,7 @@ export function App() {
         onToggleSidebar={toggleSidebarDrawer}
         onOpenImages={() => void handleOpenImages()}
         onOpenArchives={() => void handleOpenArchives()}
+        onOpenPdf={() => void handleOpenPdf()}
         onOpenFolder={() => void handleOpenFolder()}
         onOpenAny={() => void handleOpenAny()}
         onCycleTheme={cycleTheme}
@@ -1350,7 +1497,7 @@ export function App() {
             settings={settings}
             currentPage={currentPage}
             coverOffset={coverOffset}
-            isLoadingChapter={isLoadingChapter}
+            isLoadingChapter={isLoadingChapter || isProbingPdf}
             isMobileViewport={isMobileViewport}
             canPrevChapter={Boolean(prevTarget)}
             canNextChapter={Boolean(nextTarget)}
@@ -1419,6 +1566,7 @@ export function App() {
             canPickFolder={platformInfo.canPickFolder}
             onOpenImages={() => void handleOpenImages()}
             onOpenArchives={() => void handleOpenArchives()}
+            onOpenPdf={() => void handleOpenPdf()}
             onOpenFolder={() => void handleOpenFolder()}
             onOpenDemo={() => handleOpenResult(createBrowserDemoResult())}
             onOpenHistoryEntry={(entry) => void handleOpenHistoryEntry(entry)}
@@ -1441,6 +1589,9 @@ export function App() {
           <ThumbnailDrawer
             t={t}
             isOpen={thumbnailsOpen}
+            chapterId={activeChapter.chapter.id}
+            sizeBytes={activeChapter.chapter.sizeBytes}
+            isPdf={activeChapter.chapter.sourceType === 'pdf'}
             pages={activeChapter.pages}
             currentPage={currentPage}
             onSelectPage={(idx) => {

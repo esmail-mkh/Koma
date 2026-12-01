@@ -9,6 +9,7 @@ export type {
     ImageFilters,
     OpenProgressEvent,
     OpenResult,
+    PageDimension,
     PageInfo,
     PlatformInfo,
     ReaderSettings,

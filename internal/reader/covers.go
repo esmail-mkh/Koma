@@ -2,6 +2,7 @@ package reader
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
@@ -148,4 +149,23 @@ func (e *Engine) ensureCoverThumbnailAsync(ch *loadedChapter) {
 		}()
 	default:
 	}
+}
+
+// SaveChapterCoverFromBytes encodes and stores a cover thumbnail for chapterPath if none exists yet.
+func (e *Engine) SaveChapterCoverFromBytes(chapterPath string, data []byte) error {
+	if e.store == nil || chapterPath == "" || len(data) == 0 {
+		return nil
+	}
+	if len(data) > coverMaxSourceBytes {
+		return errors.New("cover image too large")
+	}
+	id := e.store.HistoryIDForPath(chapterPath)
+	if id == "" || e.store.HasCover(id) {
+		return nil
+	}
+	thumb, ok := encodeCoverThumbnail(data)
+	if !ok {
+		return errors.New("unsupported cover image data")
+	}
+	return e.store.SaveCoverBytes(id, thumb)
 }

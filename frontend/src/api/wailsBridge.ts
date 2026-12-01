@@ -13,6 +13,7 @@ import {
   HistoryEntry,
   OpenProgressEvent,
   OpenResult,
+  PageDimension,
   PageInfo,
   PlatformInfo,
   ReaderSettings,
@@ -20,6 +21,7 @@ import {
   TempCacheStats,
   Theme,
 } from '../types/reader'
+import { pdfEngine } from '../pdf/pdfEngine'
 
 const LS_SETTINGS_KEY = 'mr_browser_settings_v1'
 const LS_HISTORY_KEY = 'mr_browser_history_v1'
@@ -225,51 +227,97 @@ export function createBrowserDemoResult(): OpenResult {
   }
 }
 
-export function createBrowserImageFilesResult(files: File[]): OpenResult {
-  const imageFiles = files
-    .filter((f) => /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(f.name))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  if (imageFiles.length === 0) {
+export function createBrowserFilesResult(files: File[]): OpenResult {
+  const sorted = [...files].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true }),
+  )
+  const pdfFiles = sorted.filter((f) => /\.pdf$/i.test(f.name))
+  const imageFiles = sorted.filter((f) =>
+    /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(f.name),
+  )
+
+  if (pdfFiles.length === 0 && imageFiles.length === 0) {
     return {
       chapters: [...browserChapterList],
-      errors: ['No supported image files selected'],
+      errors: ['No supported image or PDF files selected'],
     }
   }
-  const id = `browser-${Date.now()}`
-  const title = `Local Selection (${imageFiles.length})`
-  const summary: ChapterSummary = {
-    id,
-    title,
-    path: `browser://${id}`,
-    parentDir: '',
-    sourceType: 'images',
-    extension: '',
-    pageCount: imageFiles.length,
-    sizeBytes: imageFiles.reduce((acc, f) => acc + f.size, 0),
-    lastPage: 0,
-    lastScrollRatio: 0,
+
+  let firstActive: ChapterContent | undefined
+  const stamp = Date.now()
+
+  if (imageFiles.length > 0) {
+    const id = `browser-img-${stamp}`
+    const title = `Local Selection (${imageFiles.length})`
+    const summary: ChapterSummary = {
+      id,
+      title,
+      path: `browser://${id}`,
+      parentDir: '',
+      sourceType: 'images',
+      extension: '',
+      pageCount: imageFiles.length,
+      sizeBytes: imageFiles.reduce((acc, f) => acc + f.size, 0),
+      lastPage: 0,
+      lastScrollRatio: 0,
+    }
+    const pages: PageInfo[] = imageFiles.map((file, idx) => ({
+      index: idx,
+      name: file.name,
+      url: URL.createObjectURL(file),
+      width: 0,
+      height: 0,
+      sizeBytes: file.size,
+    }))
+    const content: ChapterContent = {
+      chapter: summary,
+      pages,
+      siblings: [],
+      loadMs: 2,
+    }
+    browserChapterCache.set(id, content)
+    browserChapterList.push(summary)
+    firstActive = content
   }
-  const pages: PageInfo[] = imageFiles.map((file, idx) => ({
-    index: idx,
-    name: file.name,
-    url: URL.createObjectURL(file),
-    width: 0,
-    height: 0,
-    sizeBytes: file.size,
-  }))
-  const content: ChapterContent = {
-    chapter: summary,
-    pages,
-    siblings: [],
-    loadMs: 2,
-  }
-  browserChapterCache.set(id, content)
-  browserChapterList.push(summary)
+
+  pdfFiles.forEach((file, i) => {
+    const id = `browser-pdf-${stamp}-${i}`
+    const title = file.name.replace(/\.pdf$/i, '') || file.name
+    const summary: ChapterSummary = {
+      id,
+      title,
+      path: `browser://${id}/${file.name}`,
+      parentDir: '',
+      sourceType: 'pdf',
+      extension: '.pdf',
+      pageCount: 0,
+      sizeBytes: file.size,
+      lastPage: 0,
+      lastScrollRatio: 0,
+    }
+    pdfEngine.registerBrowserFile(id, file)
+    const content: ChapterContent = {
+      chapter: summary,
+      pages: [],
+      siblings: [],
+      loadMs: 2,
+    }
+    browserChapterCache.set(id, content)
+    browserChapterList.push(summary)
+    if (!firstActive) {
+      firstActive = content
+    }
+  })
+
   return {
     chapters: [...browserChapterList],
-    active: content,
+    active: firstActive,
     errors: [],
   }
+}
+
+export function createBrowserImageFilesResult(files: File[]): OpenResult {
+  return createBrowserFilesResult(files)
 }
 
 export const api = {
@@ -456,6 +504,7 @@ export const api = {
   },
 
   async clearCache(): Promise<void> {
+    pdfEngine.clearUnleasedCache()
     if (isWailsEnv()) {
       await KomaService.ClearCache()
     }
@@ -477,6 +526,13 @@ export const api = {
   async openArchivesDialog(): Promise<OpenResult | null> {
     if (isWailsEnv()) {
       return normalizeOpenResult(await KomaService.OpenArchivesDialog())
+    }
+    return null
+  },
+
+  async openPdfDialog(): Promise<OpenResult | null> {
+    if (isWailsEnv()) {
+      return normalizeOpenResult(await KomaService.OpenPDFDialog())
     }
     return null
   },
@@ -526,6 +582,7 @@ export const api = {
   },
 
   async closeChapter(chapterId: string): Promise<void> {
+    pdfEngine.closeChapter(chapterId)
     if (isWailsEnv()) {
       await KomaService.CloseChapter(chapterId)
       return
@@ -536,12 +593,40 @@ export const api = {
   },
 
   async closeAllChapters(): Promise<void> {
+    pdfEngine.closeAll()
     if (isWailsEnv()) {
       await KomaService.CloseAllChapters()
       return
     }
     browserChapterCache.clear()
     browserChapterList.length = 0
+  },
+
+  async setPdfMetadata(chapterId: string, dims: PageDimension[]): Promise<void> {
+    if (!chapterId || dims.length === 0) return
+    if (isWailsEnv()) {
+      await KomaService.SetPDFMetadata(chapterId, dims)
+      return
+    }
+    const cached = browserChapterCache.get(chapterId)
+    if (cached) {
+      cached.chapter.pageCount = dims.length
+      cached.pages = dims.map((d, idx) => ({
+        index: idx,
+        name: `Page ${String(idx + 1).padStart(4, '0')}.pdf`,
+        url: '',
+        width: d.width,
+        height: d.height,
+        sizeBytes: 0,
+      }))
+    }
+  },
+
+  async saveChapterCover(path: string, imageDataBase64: string): Promise<void> {
+    if (!path || !imageDataBase64) return
+    if (isWailsEnv()) {
+      await KomaService.SaveChapterCover(path, imageDataBase64)
+    }
   },
 
   prefetchChapter(chapterId: string): void {

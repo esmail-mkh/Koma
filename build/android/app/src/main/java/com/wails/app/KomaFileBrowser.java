@@ -130,7 +130,7 @@ final class KomaFileBrowser {
             if (cursor == null) throw new IOException("Folder unavailable");
             while (cursor.moveToNext()) {
                 Entry child = readEntry(tree, cursor, folder);
-                if (child.directory || isImage(child.name) || isArchive(child.name)) entries.add(child);
+                if (child.directory || isImage(child.name) || isArchive(child.name) || isPdf(child.name)) entries.add(child);
             }
         }
         Collections.sort(entries, (a, b) -> a.directory == b.directory
@@ -247,6 +247,10 @@ final class KomaFileBrowser {
 
     private static boolean isArchive(String name) {
         return name.toLowerCase(Locale.ROOT).matches(".+\\.(zip|cbz|rar|cbr|7z|cb7)");
+    }
+
+    private static boolean isPdf(String name) {
+        return name.toLowerCase(Locale.ROOT).endsWith(".pdf");
     }
 
     private interface Load {

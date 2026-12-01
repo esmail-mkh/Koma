@@ -3,7 +3,7 @@ export type Theme = 'dark' | 'light' | 'amoled'
 export type FitMode = 'width' | 'height' | 'original' | 'custom'
 export type ReaderMode = 'webtoon' | 'single' | 'double'
 export type ReadingDirection = 'ltr' | 'rtl'
-export type SourceType = 'folder' | 'archive' | 'images'
+export type SourceType = 'folder' | 'archive' | 'images' | 'pdf'
 
 export interface ImageFilters {
   brightness: number // 50..150, default 100
@@ -48,6 +48,11 @@ export interface ChapterSummary {
   sizeBytes: number
   lastPage: number
   lastScrollRatio: number
+}
+
+export interface PageDimension {
+  width: number
+  height: number
 }
 
 export interface PageInfo {

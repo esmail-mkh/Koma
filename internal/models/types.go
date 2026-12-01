@@ -6,7 +6,7 @@ type ChapterSummary struct {
 	Title           string  `json:"title"`
 	Path            string  `json:"path"`
 	ParentDir       string  `json:"parentDir"`
-	SourceType      string  `json:"sourceType"` // "folder" | "archive" | "images"
+	SourceType      string  `json:"sourceType"` // "folder" | "archive" | "images" | "pdf"
 	Extension       string  `json:"extension"`
 	PageCount       int     `json:"pageCount"`
 	SizeBytes       int64   `json:"sizeBytes"`
@@ -22,6 +22,12 @@ type PageInfo struct {
 	Width     int    `json:"width"`
 	Height    int    `json:"height"`
 	SizeBytes int64  `json:"sizeBytes"`
+}
+
+// PageDimension describes the intrinsic width and height of a page.
+type PageDimension struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // SiblingChapter describes an adjacent chapter discovered in the same directory.

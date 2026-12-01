@@ -26,6 +26,10 @@ var supportedArchiveExts = map[string]struct{}{
 	".cb7": {},
 }
 
+var supportedPDFExts = map[string]struct{}{
+	".pdf": {},
+}
+
 // IsSupportedImage reports whether the filename has a supported image extension.
 func IsSupportedImage(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
@@ -37,6 +41,13 @@ func IsSupportedImage(name string) bool {
 func IsSupportedArchive(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
 	_, ok := supportedArchiveExts[ext]
+	return ok
+}
+
+// IsSupportedPDF reports whether the filename has a supported PDF extension.
+func IsSupportedPDF(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	_, ok := supportedPDFExts[ext]
 	return ok
 }
 

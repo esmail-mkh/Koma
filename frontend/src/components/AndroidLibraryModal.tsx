@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileArchive,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -467,6 +468,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
             <div className="space-y-1">
               {filteredEntries.map((entry) => {
                 const isArchive = !entry.isDir && /(CBZ|ZIP|CBR|RAR|CB7|7Z)/i.test(entry.ext)
+                const isPdf = !entry.isDir && /^PDF$/i.test(entry.ext)
                 const sizeStr = !entry.isDir ? formatBytes(entry.sizeBytes) : ''
                 return (
                   <button
@@ -486,13 +488,17 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
                         entry.isDir
                           ? 'bg-indigo-500/12 text-indigo-400'
-                          : isArchive
-                            ? 'bg-amber-500/12 text-amber-400'
-                            : 'bg-sky-500/12 text-sky-400'
+                          : isPdf
+                            ? 'bg-emerald-500/12 text-emerald-400'
+                            : isArchive
+                              ? 'bg-amber-500/12 text-amber-400'
+                              : 'bg-sky-500/12 text-sky-400'
                       }`}
                     >
                       {entry.isDir ? (
                         <Folder className="h-4 w-4" />
+                      ) : isPdf ? (
+                        <FileText className="h-4 w-4" />
                       ) : isArchive ? (
                         <FileArchive className="h-4 w-4" />
                       ) : (

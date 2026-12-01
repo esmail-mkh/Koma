@@ -25,6 +25,10 @@ func (e *Engine) MediaHandler() http.Handler {
 
 		rel := strings.TrimPrefix(r.URL.Path, "/manga-media/")
 		parts := strings.Split(rel, "/")
+		if len(parts) == 4 && parts[1] == "pdf-chunk" && parts[0] != "" {
+			e.servePDFChunk(w, r, parts[0], parts[2], parts[3])
+			return
+		}
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			http.NotFound(w, r)
 			return
@@ -36,6 +40,11 @@ func (e *Engine) MediaHandler() http.Handler {
 		}
 
 		chapterID := parts[0]
+		if parts[1] == "pdf" {
+			e.serveFullPDF(w, r, chapterID)
+			return
+		}
+
 		pageIndex, err := strconv.Atoi(parts[1])
 		if err != nil || pageIndex < 0 {
 			http.NotFound(w, r)
@@ -43,7 +52,7 @@ func (e *Engine) MediaHandler() http.Handler {
 		}
 
 		ch := e.getChapter(chapterID)
-		if ch == nil {
+		if ch == nil || ch.kind == kindPDF {
 			http.NotFound(w, r)
 			return
 		}
@@ -133,4 +142,63 @@ func (e *Engine) serveDiskImage(w http.ResponseWriter, r *http.Request, ch *load
 
 	w.Header().Set("Content-Type", DetectImageMIME(pg.name, sniff[:n]))
 	http.ServeContent(w, r, pg.name, stat.ModTime(), f)
+}
+
+func (e *Engine) servePDFChunk(w http.ResponseWriter, r *http.Request, chapterID, rawOffset, rawLength string) {
+	ch := e.getChapter(chapterID)
+	if ch == nil || ch.kind != kindPDF {
+		http.NotFound(w, r)
+		return
+	}
+
+	offset, errOff := strconv.ParseInt(rawOffset, 10, 64)
+	length, errLen := strconv.ParseInt(rawLength, 10, 64)
+	if errOff != nil || errLen != nil || offset < 0 || length <= 0 {
+		http.Error(w, "invalid PDF byte range", http.StatusBadRequest)
+		return
+	}
+	if offset >= ch.summary.SizeBytes {
+		http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+
+	data, err := ch.readPDFChunk(offset, length)
+	if err != nil {
+		http.Error(w, "failed to read PDF chunk", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	_, _ = w.Write(data)
+}
+
+func (e *Engine) serveFullPDF(w http.ResponseWriter, r *http.Request, chapterID string) {
+	ch := e.getChapter(chapterID)
+	if ch == nil || ch.kind != kindPDF || ch.pdfPath == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	f, err := os.Open(ch.pdfPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil || stat.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Content-Type", "application/pdf")
+	http.ServeContent(w, r, ch.summary.Title+".pdf", stat.ModTime(), f)
 }
