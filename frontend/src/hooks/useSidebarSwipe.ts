@@ -21,6 +21,8 @@ interface ActiveSwipe {
   id: number
   x: number
   y: number
+  lastX: number
+  lastY: number
   dir: 1 | -1
   triggered: boolean
   onTrigger: () => void
@@ -78,7 +80,7 @@ function useHorizontalSwipeHandlers(
   endThreshold: number,
   onStart: (
     event: TouchEvent<HTMLElement>,
-  ) => Omit<ActiveSwipe, 'id' | 'x' | 'y' | 'triggered'> | null,
+  ) => Omit<ActiveSwipe, 'id' | 'x' | 'y' | 'lastX' | 'lastY' | 'triggered'> | null,
 ) {
   const start = useRef<ActiveSwipe | null>(null)
 
@@ -93,6 +95,8 @@ function useHorizontalSwipeHandlers(
         id: touch.identifier,
         x: touch.clientX,
         y: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
         dir: config.dir,
         triggered: false,
         onTrigger: config.onTrigger,
@@ -106,6 +110,8 @@ function useHorizontalSwipeHandlers(
         start.current = null
         return
       }
+      gesture.lastX = touch.clientX
+      gesture.lastY = touch.clientY
       const dx = touch.clientX - gesture.x
       const vertical = Math.abs(touch.clientY - gesture.y)
       if (vertical >= VERTICAL_CANCEL_THRESHOLD && vertical > Math.abs(dx) * 1.1) {
@@ -129,8 +135,20 @@ function useHorizontalSwipeHandlers(
         gesture.onTrigger()
       }
     },
-    onTouchCancelCapture() {
+    onTouchCancelCapture(event: TouchEvent<HTMLElement>) {
+      const gesture = start.current
       start.current = null
+      if (!gesture || gesture.triggered) return
+      const touch = Array.from(event.changedTouches).find(
+        (t) => t.identifier === gesture.id,
+      )
+      const endX = touch ? touch.clientX : gesture.lastX
+      const endY = touch ? touch.clientY : gesture.lastY
+      const delta = (endX - gesture.x) * gesture.dir
+      const vertical = Math.abs(endY - gesture.y)
+      if (delta >= endThreshold && delta >= vertical * 1.25) {
+        gesture.onTrigger()
+      }
     },
   }
 }
@@ -187,7 +205,7 @@ export function useDrawerCloseSwipe(
   onClose: () => void,
 ) {
   const outwardDir: 1 | -1 = edge === 'left' ? -1 : 1
-  return useHorizontalSwipeHandlers(54, 46, (event) => {
+  return useHorizontalSwipeHandlers(40, 32, (event) => {
     if (!enabled) return null
     if (
       event.target instanceof Element &&

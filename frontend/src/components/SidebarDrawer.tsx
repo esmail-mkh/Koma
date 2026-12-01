@@ -209,7 +209,11 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
       {/* Tab Body */}
       {activeTab === 'chapters' ? (
-        <div key="chapters" className="mr-fade-in scrollbar-thin flex flex-1 flex-col overflow-y-auto">
+        <div
+          key="chapters"
+          className="mr-fade-in scrollbar-thin flex flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-x-none"
+          style={{ touchAction: 'pan-y' }}
+        >
           {(chapters.length > 0 || siblings.length > 0) && (
             <div className="px-2.5 pt-2.5">
               <div className="relative">
@@ -555,7 +559,10 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             )}
           </div>
 
-          <div className="scrollbar-thin flex-1 space-y-1.5 overflow-y-auto p-2">
+          <div
+            className="scrollbar-thin flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden overscroll-x-none p-2"
+            style={{ touchAction: 'pan-y' }}
+          >
             {filteredHistory.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
                 {historyQuery.trim()
@@ -687,18 +694,24 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
   if (isMobileViewport) {
     return (
-      <>
+      <div
+        {...drawerCloseSwipe}
+        aria-hidden={!isOpen}
+        className={`fixed inset-0 z-40 ${
+          isOpen ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
+        style={{ touchAction: 'pan-y' }}
+      >
         <div
           aria-hidden={!isOpen}
           onClick={onCloseDrawer}
-          className={`fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
+          className={`fixed inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
             isOpen
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0'
           }`}
         />
         <aside
-          {...drawerCloseSwipe}
           id="chapter-sidebar"
           aria-hidden={!isOpen}
           inert={!isOpen}
@@ -711,7 +724,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         >
           {drawerContent}
         </aside>
-      </>
+      </div>
     )
   }
 

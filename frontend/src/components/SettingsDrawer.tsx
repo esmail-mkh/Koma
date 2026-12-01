@@ -204,10 +204,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
   return (
     <div
+      {...drawerCloseSwipe}
       aria-hidden={!isOpen}
       className={`fixed inset-0 z-40 flex justify-end ${
         isEntered ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
+      style={{ touchAction: 'pan-y' }}
     >
       <div
         onClick={onClose}
@@ -216,7 +218,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         }`}
       />
       <aside
-        {...drawerCloseSwipe}
         className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col ltr:border-l rtl:border-r border-[var(--glass-border)] pt-[var(--koma-safe-top)] pb-[var(--koma-safe-bottom)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'translate-x-0 opacity-100'
@@ -241,7 +242,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="scrollbar-thin flex-1 divide-y divide-[var(--border-hairline)] overflow-y-auto px-4">
+        <div
+          className="scrollbar-thin flex-1 divide-y divide-[var(--border-hairline)] overflow-y-auto overflow-x-hidden overscroll-x-none px-4"
+          style={{ touchAction: 'pan-y' }}
+        >
           {/* Quick Presets */}
           <section className="space-y-2.5 py-4">
             <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
