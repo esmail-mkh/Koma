@@ -3,6 +3,7 @@ export type Theme = 'dark' | 'light' | 'amoled'
 export type FitMode = 'width' | 'height' | 'original' | 'custom'
 export type ReaderMode = 'webtoon' | 'single' | 'double'
 export type ReadingDirection = 'ltr' | 'rtl'
+export type OrientationLock = 'auto' | 'portrait' | 'landscape'
 export type SourceType = 'folder' | 'archive' | 'images' | 'pdf'
 
 export interface ImageFilters {
@@ -29,6 +30,7 @@ export interface ReaderSettings {
   keepScreenOn: boolean
   volumeKeyPaging: boolean
   immersiveMode: boolean
+  orientationLock: OrientationLock
   glassmorphism: boolean
   sidebarOpen: boolean
   filters: ImageFilters
@@ -100,6 +102,18 @@ export interface HistoryEntry {
   updatedAt: string
   bookmarked: boolean
   coverUrl?: string
+  ephemeral?: boolean
+  missing?: boolean
+  safTreeUri?: string
+  safDocId?: string
+  safName?: string
+  safIsDir?: boolean
+}
+
+export interface AndroidBatteryInfo {
+  level: number
+  state: string
+  lowPowerMode: boolean
 }
 
 export interface OpenProgressEvent {
@@ -163,6 +177,8 @@ export interface ToastMessage {
   id: string
   kind: 'info' | 'success' | 'error' | 'warning'
   message: string
+  actionLabel?: string
+  onAction?: () => void
 }
 
 export type ActiveModal = 'none' | 'about' | 'shortcuts' | 'library'
@@ -191,6 +207,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   keepScreenOn: true,
   volumeKeyPaging: true,
   immersiveMode: true,
+  orientationLock: 'auto',
   glassmorphism: true,
   sidebarOpen: true,
   filters: { ...DEFAULT_FILTERS },

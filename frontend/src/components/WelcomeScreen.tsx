@@ -79,7 +79,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenHistoryTab,
   onOpenShortcuts,
 }) => {
-  const latest = history[0] ?? null
+  const latest =
+    history.find((item) => !item.missing || Boolean(item.safTreeUri)) ?? null
   const recent = history.slice(0, 6)
 
   const folderCard = canPickFolder && (
@@ -300,50 +301,83 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {recent.map((item) => {
                 const pct = calcProgressPct(item)
+                const isUnavailableTemp = Boolean(item.missing && !item.safTreeUri)
+                const isCompleted =
+                  item.totalPages > 0 && (item.lastPage >= item.totalPages - 1 || pct >= 96)
+                const typeBadge =
+                  item.sourceType === 'pdf'
+                    ? 'PDF'
+                    : item.sourceType === 'archive'
+                      ? 'ZIP'
+                      : item.sourceType === 'images'
+                        ? 'IMG'
+                        : 'DIR'
+
                 return (
                   <button
                     key={item.path}
                     type="button"
                     onClick={() => onOpenHistoryEntry(item)}
                     title={item.path}
-                    className="ui-transition flex items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-start hover:border-[var(--glass-border)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
+                    className={`group ui-transition flex flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] bg-[var(--bg-subtle)] text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.98] ${
+                      isUnavailableTemp ? 'opacity-65' : ''
+                    }`}
                   >
-                    <CoverThumb coverUrl={item.coverUrl} title={item.title} />
+                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--bg-canvas)]">
+                      <CoverThumb
+                        coverUrl={item.coverUrl}
+                        title={item.title}
+                        className="h-full w-full rounded-none border-0 shadow-none transition-transform duration-300 group-hover:scale-[1.03]"
+                        iconSize="h-7 w-7"
+                      />
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {item.bookmarked && (
-                          <Bookmark
-                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
-                            fill="currentColor"
-                          />
-                        )}
-                        <span className="truncate text-xs font-medium text-[var(--text-primary)]">
-                          {item.title}
+                      <span
+                        dir="ltr"
+                        className="tabular-mono pointer-events-none absolute top-1.5 ltr:left-1.5 rtl:right-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white/90 backdrop-blur-xs"
+                      >
+                        {typeBadge}
+                      </span>
+
+                      {item.bookmarked && (
+                        <span className="pointer-events-none absolute top-1.5 ltr:right-1.5 rtl:left-1.5 flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-xs">
+                          <Bookmark className="h-3 w-3" fill="currentColor" />
                         </span>
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                        {item.totalPages > 0 && (
-                          <span className="font-medium tabular-nums text-[var(--accent-primary)]">
-                            {interpolate(t.sidebar.resumePage, {
-                              page: Math.min(item.totalPages, item.lastPage + 1),
-                              total: item.totalPages,
-                            })}
-                          </span>
-                        )}
-                        <span>{formatRelativeTime(item.updatedAt, t)}</span>
-                      </div>
+                      )}
+
                       {item.totalPages > 0 && (
-                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/45">
                           <div
-                            className="h-full rounded-full bg-[var(--accent-primary)] opacity-80"
+                            className={`h-full ${isCompleted ? 'bg-emerald-400' : 'bg-[var(--accent-primary)]'}`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
                       )}
+                    </div>
+
+                    <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
+                      <span className="line-clamp-1 text-xs font-semibold text-[var(--text-primary)]">
+                        {item.title}
+                      </span>
+                      <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-muted)]">
+                        {isUnavailableTemp ? (
+                          <span className="truncate">{t.sidebar.tempCleanedBadge}</span>
+                        ) : item.totalPages > 0 ? (
+                          <span
+                            dir="ltr"
+                            className={`tabular-mono font-semibold ${
+                              isCompleted ? 'text-emerald-400' : 'text-[var(--accent-primary)]'
+                            }`}
+                          >
+                            {Math.min(item.totalPages, item.lastPage + 1)}/{item.totalPages}
+                          </span>
+                        ) : (
+                          <span>&nbsp;</span>
+                        )}
+                        <span className="truncate">{formatRelativeTime(item.updatedAt, t)}</span>
+                      </div>
                     </div>
                   </button>
                 )

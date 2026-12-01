@@ -1,20 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
+  ArrowLeftRight,
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Columns2,
   LayoutGrid,
   Minus,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  ScrollText,
 } from 'lucide-react'
 import { useAnimatedMount } from '../hooks/useAnimatedMount'
-import { TranslationStrings } from '../i18n'
-import { FitMode, Language, ReaderMode } from '../types/reader'
+import { interpolate, TranslationStrings } from '../i18n'
+import { pdfEngine } from '../pdf/pdfEngine'
+import {
+  FitMode,
+  Language,
+  PageInfo,
+  ReaderMode,
+  ReadingDirection,
+} from '../types/reader'
 
 interface FloatingHudProps {
   t: TranslationStrings
@@ -25,8 +36,13 @@ interface FloatingHudProps {
   mobileHudHidden: boolean
   currentPage: number
   totalPages: number
+  chapterId?: string
+  sizeBytes?: number
+  isPdf?: boolean
+  pages?: PageInfo[]
   isBookmarked: boolean
   readerMode: ReaderMode
+  readingDirection: ReadingDirection
   fitMode: FitMode
   zoom: number
   autoScrollPlaying: boolean
@@ -46,6 +62,102 @@ interface FloatingHudProps {
   onToggleAutoScroll: () => void
   onChangeAutoScrollSpeed: (speed: number) => void
   onToggleThumbnails: () => void
+  onCycleReaderMode: () => void
+  onToggleDirection: () => void
+}
+
+interface ScrubPreviewProps {
+  t: TranslationStrings
+  chapterId: string
+  sizeBytes: number
+  isPdf: boolean
+  pages: PageInfo[]
+  pageIndex: number
+  totalPages: number
+  percentX: number
+}
+
+const ScrubPreviewPopup: React.FC<ScrubPreviewProps> = ({
+  t,
+  chapterId,
+  sizeBytes,
+  isPdf,
+  pages,
+  pageIndex,
+  totalPages,
+  percentX,
+}) => {
+  const [pdfUrl, setPdfUrl] = useState('')
+  const leaseRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!isPdf || !chapterId) {
+      setPdfUrl('')
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      pdfEngine
+        .acquirePageUrl(chapterId, sizeBytes, pageIndex, 160, 'thumb')
+        .then((res) => {
+          if (cancelled) {
+            pdfEngine.releasePageKey(res.key)
+            return
+          }
+          if (leaseRef.current && leaseRef.current !== res.key) {
+            pdfEngine.releasePageKey(leaseRef.current)
+          } else if (leaseRef.current === res.key) {
+            pdfEngine.releasePageKey(res.key)
+          }
+          leaseRef.current = res.key
+          setPdfUrl(res.url)
+        })
+        .catch(() => {})
+    }, 70)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [isPdf, chapterId, sizeBytes, pageIndex])
+
+  useEffect(() => {
+    return () => {
+      if (leaseRef.current) {
+        pdfEngine.releasePageKey(leaseRef.current)
+        leaseRef.current = null
+      }
+    }
+  }, [])
+
+  const src = isPdf ? pdfUrl : pages[pageIndex]?.url || ''
+  const clampedPct = Math.max(12, Math.min(88, percentX))
+
+  return (
+    <div
+      style={{ left: `${clampedPct}%` }}
+      className="glass-panel pointer-events-none absolute bottom-11 z-50 flex w-24 -translate-x-1/2 flex-col items-center gap-1 rounded-xl border border-[var(--glass-border)] p-1.5 shadow-2xl"
+    >
+      <div className="h-28 w-full overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
+        {src ? (
+          <img
+            src={src}
+            alt=""
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+        ) : (
+          <div className="h-full w-full animate-pulse bg-[var(--bg-hover)]" />
+        )}
+      </div>
+      <span dir="ltr" className="tabular-mono text-[10px] font-bold text-[var(--text-primary)]">
+        {interpolate(t.hud.scrubPage, {
+          page: pageIndex + 1,
+          total: totalPages,
+        })}
+      </span>
+    </div>
+  )
 }
 
 const SPEED_PRESETS = [
@@ -64,8 +176,13 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   mobileHudHidden,
   currentPage,
   totalPages,
+  chapterId = '',
+  sizeBytes = 0,
+  isPdf = false,
+  pages = [],
   isBookmarked,
   readerMode,
+  readingDirection,
   fitMode,
   zoom,
   autoScrollPlaying,
@@ -85,11 +202,15 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onToggleAutoScroll,
   onChangeAutoScrollSpeed,
   onToggleThumbnails,
+  onCycleReaderMode,
+  onToggleDirection,
 }) => {
   const isRTL = language === 'fa'
   const [jumpOpen, setJumpOpen] = useState(false)
   const [jumpValue, setJumpValue] = useState('')
   const [speedPopoverOpen, setSpeedPopoverOpen] = useState(false)
+  const [scrubPage, setScrubPage] = useState<number | null>(null)
+  const isScrubDraggingRef = useRef(false)
   const speedPopRef = useRef<HTMLDivElement>(null)
   const jumpPopRef = useRef<HTMLDivElement>(null)
   const { shouldRender: jumpMounted, isEntered: jumpEntered } = useAnimatedMount(
@@ -138,13 +259,90 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   const hidden =
     (isFullscreen && !zenVisible) || (isMobileViewport && mobileHudHidden)
 
+  const displayedPage = scrubPage !== null ? scrubPage : currentPage
+  const ratio =
+    totalPages > 1 ? Math.max(0, Math.min(1, displayedPage / (totalPages - 1))) : 0
+  const scrubPercentX = isRTL ? 100 - ratio * 100 : ratio * 100
+
+  const modeLabel =
+    readerMode === 'webtoon'
+      ? t.settings.modeWebtoon
+      : readerMode === 'single'
+        ? t.settings.modeSingle
+        : t.settings.modeDouble
+
+  const renderModeIcon =
+    readerMode === 'webtoon' ? (
+      <ScrollText className="h-4 w-4" />
+    ) : readerMode === 'single' ? (
+      <BookOpen className="h-4 w-4" />
+    ) : (
+      <Columns2 className="h-4 w-4" />
+    )
+
+  const renderPageSlider = (widthClass: string) => (
+    <div className={`relative flex items-center ${widthClass}`}>
+      {scrubPage !== null && totalPages > 1 && (
+        <ScrubPreviewPopup
+          t={t}
+          chapterId={chapterId}
+          sizeBytes={sizeBytes}
+          isPdf={isPdf}
+          pages={pages}
+          pageIndex={scrubPage}
+          totalPages={totalPages}
+          percentX={scrubPercentX}
+        />
+      )}
+      <input
+        type="range"
+        min={1}
+        max={Math.max(1, totalPages)}
+        value={Math.min(totalPages, displayedPage + 1)}
+        onPointerDown={(e) => {
+          isScrubDraggingRef.current = true
+          const next = Number(e.currentTarget.value) - 1
+          setScrubPage(Math.max(0, Math.min(totalPages - 1, next)))
+        }}
+        onChange={(e) => {
+          const next = Math.max(0, Math.min(totalPages - 1, Number(e.target.value) - 1))
+          if (isScrubDraggingRef.current) {
+            setScrubPage(next)
+          } else {
+            onSelectPage(next)
+          }
+        }}
+        onPointerUp={() => {
+          isScrubDraggingRef.current = false
+          if (scrubPage !== null) {
+            onSelectPage(scrubPage)
+            setScrubPage(null)
+          }
+        }}
+        onPointerCancel={() => {
+          isScrubDraggingRef.current = false
+          setScrubPage(null)
+        }}
+        onBlur={() => {
+          if (isScrubDraggingRef.current && scrubPage !== null) {
+            onSelectPage(scrubPage)
+          }
+          isScrubDraggingRef.current = false
+          setScrubPage(null)
+        }}
+        aria-label={t.hud.jumpToPage}
+        className="mr-slider w-full"
+      />
+    </div>
+  )
+
   const jumpIndicator = (
     <div ref={jumpPopRef} className="relative shrink-0">
       <button
         type="button"
         dir="ltr"
         onClick={() => {
-          setJumpValue(String(currentPage + 1))
+          setJumpValue(String(displayedPage + 1))
           setJumpOpen((v) => !v)
         }}
         title={t.hud.jumpToPage}
@@ -152,7 +350,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           isMobileViewport ? 'h-8 px-2.5' : 'px-2.5 py-1'
         }`}
       >
-        {currentPage + 1} / {totalPages}
+        {displayedPage + 1} / {totalPages}
       </button>
 
       {jumpMounted && (
@@ -299,20 +497,12 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
           {/* Tier 1: Full-width Touch Scrubber + Page Jump */}
           <div className="flex items-center gap-2.5">
-            <input
-              type="range"
-              min={1}
-              max={Math.max(1, totalPages)}
-              value={Math.min(totalPages, currentPage + 1)}
-              onChange={(e) => onSelectPage(Number(e.target.value) - 1)}
-              aria-label={t.hud.jumpToPage}
-              className="mr-slider w-full flex-1"
-            />
+            {renderPageSlider('flex-1')}
             {jumpIndicator}
           </div>
 
           {/* Tier 2: Roomy 40px Touch Action Controls */}
-          <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center justify-between gap-0.5">
             <div className="flex items-center">
               <button
                 type="button"
@@ -336,8 +526,31 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5">
               {autoScrollCluster}
+
+              <button
+                type="button"
+                onClick={onCycleReaderMode}
+                title={`${t.hud.quickMode}: ${modeLabel}`}
+                aria-label={`${t.hud.quickMode}: ${modeLabel}`}
+                className="ui-transition flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+              >
+                {renderModeIcon}
+              </button>
+
+              {readerMode !== 'webtoon' && (
+                <button
+                  type="button"
+                  onClick={onToggleDirection}
+                  title={t.hud.quickDirection}
+                  aria-label={t.hud.quickDirection}
+                  dir="ltr"
+                  className="tabular-mono ui-transition flex h-10 items-center justify-center rounded-lg px-1.5 text-[10px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+                >
+                  {readingDirection.toUpperCase()}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -443,15 +656,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
           {/* Scrubber + Jump Popover */}
           <div className="flex items-center gap-2.5 px-1">
-            <input
-              type="range"
-              min={1}
-              max={Math.max(1, totalPages)}
-              value={Math.min(totalPages, currentPage + 1)}
-              onChange={(e) => onSelectPage(Number(e.target.value) - 1)}
-              aria-label={t.hud.jumpToPage}
-              className="mr-slider w-44"
-            />
+            {renderPageSlider('w-44')}
             {jumpIndicator}
           </div>
 
@@ -519,6 +724,31 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           )}
 
           <div className="mx-0.5 h-5 w-px bg-[var(--border-hairline)]" />
+
+          <button
+            type="button"
+            onClick={onCycleReaderMode}
+            title={`${t.hud.quickMode}: ${modeLabel}`}
+            aria-label={`${t.hud.quickMode}: ${modeLabel}`}
+            className="ui-transition inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
+          >
+            {renderModeIcon}
+            <span className="hidden md:inline">{modeLabel}</span>
+          </button>
+
+          {readerMode !== 'webtoon' && (
+            <button
+              type="button"
+              onClick={onToggleDirection}
+              title={t.hud.quickDirection}
+              aria-label={t.hud.quickDirection}
+              dir="ltr"
+              className="tabular-mono ui-transition inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--bg-subtle)] px-2 text-[11px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+            >
+              <ArrowLeftRight className="h-3 w-3" />
+              <span>{readingDirection.toUpperCase()}</span>
+            </button>
+          )}
 
           <button
             type="button"

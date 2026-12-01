@@ -71,7 +71,8 @@ export function GetAppInfo(): $CancellablePromise<models$0.AppInfo> {
 }
 
 /**
- * GetHistory returns persisted reading history entries.
+ * GetHistory returns persisted reading history entries, annotating unavailable
+ * temporary staged paths whose cache files are no longer on disk.
  */
 export function GetHistory(): $CancellablePromise<models$0.HistoryEntry[] | null> {
     return $Call.ByID(2273976533);
@@ -187,6 +188,13 @@ export function SaveChapterCover(path: string, imageDataBase64: string): $Cancel
  */
 export function SaveSettings(settings: models$0.ReaderSettings): $CancellablePromise<void> {
     return $Call.ByID(2138578753, settings);
+}
+
+/**
+ * SetHistorySourceMeta associates an Android SAF tree/document origin with an imported path.
+ */
+export function SetHistorySourceMeta(path: string, treeUri: string, docId: string, name: string, isDir: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2364285865, path, treeUri, docId, name, isDir);
 }
 
 /**

@@ -40,6 +40,9 @@ export interface TranslationStrings {
     nextChapter: string
     currentBadge: string
     readBadge: string
+    tempCleanedBadge: string
+    undoClose: string
+    closedChapterToast: string
     pagesShort: string
     resumePage: string
     searchChapters: string
@@ -121,6 +124,8 @@ export interface TranslationStrings {
     clickZoneNext: string
     doubleCoverOffsetOn: string
     doubleCoverOffsetOff: string
+    pullNextHint: string
+    pullNextRelease: string
   }
   hud: {
     prevPage: string
@@ -140,6 +145,9 @@ export interface TranslationStrings {
     pxPerSec: string
     thumbnails: string
     zenHint: string
+    quickMode: string
+    quickDirection: string
+    scrubPage: string
   }
   thumbnails: {
     title: string
@@ -187,6 +195,10 @@ export interface TranslationStrings {
     keepScreenOn: string
     volumeKeyPaging: string
     immersiveMode: string
+    orientationLockLabel: string
+    orientationAuto: string
+    orientationPortrait: string
+    orientationLandscape: string
     appearanceSection: string
     themeLabel: string
     themeDark: string
@@ -200,6 +212,7 @@ export interface TranslationStrings {
     coversCacheLabel: string
     clearCacheBtn: string
     clearingCache: string
+    resetAllSettings: string
   }
   about: {
     title: string
@@ -260,6 +273,9 @@ export interface TranslationStrings {
     cacheCleared: string
     presetApplied: string
     returnedToLibrary: string
+    settingsReset: string
+    tempEntryUnavailable: string
+    restoredChapter: string
   }
   time: {
     justNow: string

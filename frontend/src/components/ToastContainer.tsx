@@ -32,6 +32,18 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
           >
             {icon}
             <span className="flex-1 leading-snug">{toast.message}</span>
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.onAction?.()
+                  onDismiss(toast.id)
+                }}
+                className="ui-transition shrink-0 rounded-lg bg-[var(--bg-active)] px-2.5 py-1 text-[11px] font-bold text-[var(--accent-primary)] hover:opacity-90 active:scale-95"
+              >
+                {toast.actionLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}

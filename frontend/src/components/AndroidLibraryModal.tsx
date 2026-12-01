@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   FileArchive,
@@ -20,14 +22,23 @@ import {
   AndroidImportProgress,
   AndroidLibraryEntry,
   AndroidLibraryRoot,
+  HistoryEntry,
   Language,
 } from '../types/reader'
+
+export interface SafImportOrigin {
+  treeUri: string
+  docId: string
+  name: string
+  isDir: boolean
+}
 
 interface AndroidLibraryModalProps {
   t: TranslationStrings
   language: Language
   isOpen: boolean
-  onOpenImportedPath: (path: string) => void
+  history: HistoryEntry[]
+  onOpenImportedPath: (path: string, origin?: SafImportOrigin) => void
   onError: (msg: string) => void
   onClose: () => void
 }
@@ -48,6 +59,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
   t,
   language,
   isOpen,
+  history,
   onOpenImportedPath,
   onError,
   onClose,
@@ -65,6 +77,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
 
   const listRequestIdRef = useRef<string>('')
   const importRequestIdRef = useRef<string>('')
+  const importOriginRef = useRef<SafImportOrigin | undefined>(undefined)
 
   const currentFolder = breadcrumbs[breadcrumbs.length - 1] ?? null
 
@@ -160,8 +173,10 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
         return
       }
       if (payload.path) {
+        const origin = importOriginRef.current
+        importOriginRef.current = undefined
         onClose()
-        onOpenImportedPath(payload.path)
+        onOpenImportedPath(payload.path, origin)
       }
     })
 
@@ -191,6 +206,12 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
     if (!selectedRoot) return
     const reqId = `imp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     importRequestIdRef.current = reqId
+    importOriginRef.current = {
+      treeUri: selectedRoot.uri,
+      docId,
+      name,
+      isDir,
+    }
     setImporting({
       requestId: reqId,
       copiedBytes: 0,
@@ -470,6 +491,31 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                 const isArchive = !entry.isDir && /(CBZ|ZIP|CBR|RAR|CB7|7Z)/i.test(entry.ext)
                 const isPdf = !entry.isDir && /^PDF$/i.test(entry.ext)
                 const sizeStr = !entry.isDir ? formatBytes(entry.sizeBytes) : ''
+                const stemName = entry.name.replace(/\.[^.]+$/, '').toLowerCase()
+                const histMatch =
+                  history.find(
+                    (h) =>
+                      selectedRoot &&
+                      h.safTreeUri === selectedRoot.uri &&
+                      h.safDocId === entry.docId,
+                  ) ??
+                  history.find(
+                    (h) =>
+                      h.safName === entry.name ||
+                      h.title.toLowerCase() === stemName ||
+                      h.title.toLowerCase() === entry.name.toLowerCase(),
+                  )
+                const histPct =
+                  histMatch && histMatch.totalPages > 0
+                    ? Math.min(
+                        100,
+                        Math.round(((histMatch.lastPage + 1) / histMatch.totalPages) * 100),
+                      )
+                    : 0
+                const isCompleted =
+                  Boolean(histMatch && histMatch.totalPages > 0 && histMatch.lastPage >= histMatch.totalPages - 1) ||
+                  histPct >= 96
+
                 return (
                   <button
                     key={entry.docId}
@@ -482,7 +528,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                         startImport(entry.docId, entry.name, false)
                       }
                     }}
-                    className="ui-transition flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.99]"
+                    className="ui-transition relative flex min-h-[46px] w-full items-center gap-3 overflow-hidden rounded-xl border border-transparent px-3 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.99]"
                   >
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
@@ -510,11 +556,34 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                       <p className="truncate text-xs font-medium text-[var(--text-primary)]">
                         {entry.name}
                       </p>
-                      {(entry.ext || sizeStr) && (
-                        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                      {(entry.ext || sizeStr || histMatch) && (
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                           {entry.ext && <span className="tabular-mono">{entry.ext}</span>}
                           {entry.ext && sizeStr && <span className="opacity-40">•</span>}
                           {sizeStr && <span className="tabular-mono" dir="ltr">{sizeStr}</span>}
+                          {histMatch && histMatch.totalPages > 0 && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isCompleted
+                                  ? 'bg-emerald-500/15 text-emerald-400'
+                                  : 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
+                              }`}
+                            >
+                              {isCompleted ? (
+                                <>
+                                  <Check className="h-2.5 w-2.5" />
+                                  <span>{t.sidebar.readBadge}</span>
+                                </>
+                              ) : (
+                                <span dir="ltr" className="tabular-mono">
+                                  {Math.min(histMatch.totalPages, histMatch.lastPage + 1)}/{histMatch.totalPages}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {histMatch?.bookmarked && (
+                            <Bookmark className="h-3 w-3 text-amber-400" fill="currentColor" />
+                          )}
                         </p>
                       )}
                     </div>
@@ -525,6 +594,15 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                       ) : (
                         <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
                       )
+                    )}
+
+                    {histMatch && histMatch.totalPages > 0 && (
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-[var(--bg-hover)]">
+                        <div
+                          className={`h-full ${isCompleted ? 'bg-emerald-400' : 'bg-[var(--accent-primary)]'}`}
+                          style={{ width: `${histPct}%` }}
+                        />
+                      </div>
                     )}
                   </button>
                 )

@@ -2,6 +2,7 @@ import { Events } from '@wailsio/runtime'
 import { KomaService } from '../../bindings/manga-reader'
 import type * as WailsModels from '../../bindings/manga-reader/internal/models'
 import {
+  AndroidBatteryInfo,
   AndroidImportProgress,
   AndroidLibraryEntry,
   AndroidLibraryRoot,
@@ -125,6 +126,10 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
       typeof raw.volumeKeyPaging === 'boolean' ? raw.volumeKeyPaging : true,
     immersiveMode:
       typeof raw.immersiveMode === 'boolean' ? raw.immersiveMode : true,
+    orientationLock:
+      raw.orientationLock === 'portrait' || raw.orientationLock === 'landscape'
+        ? raw.orientationLock
+        : 'auto',
     glassmorphism:
       typeof raw.glassmorphism === 'boolean' ? raw.glassmorphism : true,
     sidebarOpen: typeof raw.sidebarOpen === 'boolean' ? raw.sidebarOpen : true,
@@ -629,6 +634,19 @@ export const api = {
     }
   },
 
+  async setHistorySourceMeta(
+    path: string,
+    treeUri: string,
+    docId: string,
+    name: string,
+    isDir: boolean,
+  ): Promise<void> {
+    if (!path || !treeUri || !docId) return
+    if (isWailsEnv()) {
+      await KomaService.SetHistorySourceMeta(path, treeUri, docId, name, isDir)
+    }
+  },
+
   prefetchChapter(chapterId: string): void {
     if (!chapterId) return
     if (isWailsEnv()) {
@@ -787,6 +805,49 @@ export const api = {
         window as unknown as { wails?: { setVolumeKeyPaging?: (v: boolean) => void } }
       ).wails
       w?.setVolumeKeyPaging?.(enabled)
+    },
+
+    setOrientationLock(mode: 'auto' | 'portrait' | 'landscape'): void {
+      if (typeof window === 'undefined') return
+      const w = (
+        window as unknown as { wails?: { setOrientationLock?: (m: string) => void } }
+      ).wails
+      w?.setOrientationLock?.(mode)
+    },
+
+    getBatteryInfo(): AndroidBatteryInfo | null {
+      if (typeof window === 'undefined') return null
+      const w = (window as unknown as { wails?: { getBatteryInfo?: () => string } }).wails
+      const raw = w?.getBatteryInfo?.()
+      if (!raw) return null
+      try {
+        const parsed = JSON.parse(raw) as Partial<AndroidBatteryInfo>
+        return {
+          level: typeof parsed.level === 'number' ? parsed.level : -1,
+          state: typeof parsed.state === 'string' ? parsed.state : 'unknown',
+          lowPowerMode: Boolean(parsed.lowPowerMode),
+        }
+      } catch {
+        return null
+      }
+    },
+
+    onBattery(cb: (info: AndroidBatteryInfo) => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:battery', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed && typeof parsed.level === 'number') {
+            cb({
+              level: parsed.level,
+              state: typeof parsed.state === 'string' ? parsed.state : 'unknown',
+              lowPowerMode: Boolean(parsed.lowPowerMode),
+            })
+          }
+        } catch {
+          // ignore
+        }
+      })
     },
 
     finishApp(): void {

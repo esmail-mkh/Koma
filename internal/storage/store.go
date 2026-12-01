@@ -234,6 +234,9 @@ func (s *Store) UpdateProgress(path, title, sourceType string, page, totalPages 
 		}
 		entry.ScrollRatio = scrollRatio
 		entry.UpdatedAt = now
+		if isWailsPickerPath(cleanPath) {
+			entry.Ephemeral = true
+		}
 		updated[idx] = entry
 	} else {
 		if strings.TrimSpace(title) == "" {
@@ -249,6 +252,7 @@ func (s *Store) UpdateProgress(path, title, sourceType string, page, totalPages 
 			ScrollRatio: scrollRatio,
 			UpdatedAt:   now,
 			Bookmarked:  false,
+			Ephemeral:   isWailsPickerPath(cleanPath),
 		})
 	}
 
@@ -305,6 +309,9 @@ func (s *Store) ToggleBookmark(path, title, sourceType string, page, totalPages 
 		}
 		entry.Bookmarked = !entry.Bookmarked
 		entry.UpdatedAt = now
+		if isWailsPickerPath(cleanPath) {
+			entry.Ephemeral = true
+		}
 		newState = entry.Bookmarked
 		updated[idx] = entry
 	} else {
@@ -321,6 +328,7 @@ func (s *Store) ToggleBookmark(path, title, sourceType string, page, totalPages 
 			TotalPages: totalPages,
 			UpdatedAt:  now,
 			Bookmarked: true,
+			Ephemeral:  isWailsPickerPath(cleanPath),
 		})
 	}
 
@@ -553,6 +561,12 @@ func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 		in.ReadingDirection = def.ReadingDirection
 	}
 
+	switch in.OrientationLock {
+	case "auto", "portrait", "landscape":
+	default:
+		in.OrientationLock = def.OrientationLock
+	}
+
 	if in.Zoom <= 0 {
 		in.Zoom = def.Zoom
 	} else if in.Zoom < 10 {
@@ -706,6 +720,122 @@ func findHistoryIndex(entries []models.HistoryEntry, key string) int {
 		}
 	}
 	return -1
+}
+
+func isWailsPickerPath(p string) bool {
+	slashed := strings.ToLower(filepath.ToSlash(filepath.Clean(p)))
+	return strings.Contains(slashed, "/wails-picker/")
+}
+
+// AssociateSAFSource binds Android SAF origin metadata to path and migrates
+// any previous entry sharing the same (treeUri, docId) so resuming re-imported
+// chapters preserves page progress, bookmark, and cover thumbnail seamlessly.
+func (s *Store) AssociateSAFSource(path, treeUri, docId, name string, isDir bool) error {
+	cleanPath := cleanPathValue(path)
+	key := normalizePathKey(cleanPath)
+	treeUri = strings.TrimSpace(treeUri)
+	docId = strings.TrimSpace(docId)
+	if key == "" || treeUri == "" || docId == "" {
+		return nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := make([]models.HistoryEntry, len(s.history))
+	copy(updated, s.history)
+
+	oldIdx := -1
+	for i, entry := range updated {
+		if entry.SafTreeUri == treeUri && entry.SafDocId == docId {
+			oldIdx = i
+			break
+		}
+	}
+
+	newID := hashPathID(key)
+	newIdx := findHistoryIndex(updated, key)
+	if oldIdx >= 0 && oldIdx != newIdx {
+		oldEntry := updated[oldIdx]
+		if oldEntry.ID != "" && oldEntry.ID != newID && s.HasCover(oldEntry.ID) && !s.HasCover(newID) {
+			if srcCover, err := s.CoverFilePath(oldEntry.ID); err == nil {
+				if dstCover, err := s.CoverFilePath(newID); err == nil {
+					_ = os.MkdirAll(filepath.Dir(dstCover), 0o755)
+					_ = os.Rename(srcCover, dstCover)
+				}
+			}
+		}
+		if newIdx >= 0 {
+			updated[newIdx].SafTreeUri = treeUri
+			updated[newIdx].SafDocId = docId
+			updated[newIdx].SafName = name
+			updated[newIdx].SafIsDir = isDir
+			updated[newIdx].Ephemeral = false
+			if updated[newIdx].LastPage == 0 && oldEntry.LastPage > 0 {
+				updated[newIdx].LastPage = oldEntry.LastPage
+				updated[newIdx].ScrollRatio = oldEntry.ScrollRatio
+			}
+			if oldEntry.Bookmarked {
+				updated[newIdx].Bookmarked = true
+			}
+			if updated[newIdx].CoverURL == "" {
+				updated[newIdx].CoverURL = "/manga-media/cover/" + newID + ".jpg"
+			}
+		} else {
+			migrated := oldEntry
+			migrated.ID = newID
+			migrated.Path = cleanPath
+			migrated.SafTreeUri = treeUri
+			migrated.SafDocId = docId
+			migrated.SafName = name
+			migrated.SafIsDir = isDir
+			migrated.Ephemeral = false
+			if s.HasCover(newID) {
+				migrated.CoverURL = "/manga-media/cover/" + newID + ".jpg"
+			}
+			updated = append(updated, migrated)
+		}
+		updated = append(updated[:oldIdx], updated[oldIdx+1:]...)
+	} else if newIdx >= 0 {
+		updated[newIdx].SafTreeUri = treeUri
+		updated[newIdx].SafDocId = docId
+		updated[newIdx].SafName = name
+		updated[newIdx].SafIsDir = isDir
+		updated[newIdx].Ephemeral = false
+	} else {
+		title := strings.TrimSpace(name)
+		if title == "" {
+			title = filepath.Base(cleanPath)
+		} else if !isDir {
+			if dot := strings.LastIndex(title, "."); dot > 0 {
+				title = title[:dot]
+			}
+		}
+		srcType := "archive"
+		if isDir {
+			srcType = "folder"
+		} else if strings.EqualFold(filepath.Ext(name), ".pdf") {
+			srcType = "pdf"
+		}
+		updated = append(updated, models.HistoryEntry{
+			ID:         hashPathID(key),
+			Title:      title,
+			Path:       cleanPath,
+			SourceType: srcType,
+			UpdatedAt:  time.Now().UTC().Format(time.RFC3339),
+			SafTreeUri: treeUri,
+			SafDocId:   docId,
+			SafName:    name,
+			SafIsDir:   isDir,
+		})
+	}
+
+	capped := sortAndCapHistory(updated, s.maxHistory)
+	if err := writeJSONAtomic(s.historyPath(), capped); err != nil {
+		return err
+	}
+	s.history = capped
+	return nil
 }
 
 func cleanPathValue(p string) string {

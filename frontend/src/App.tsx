@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { System } from '@wailsio/runtime'
 import { AboutModal } from './components/AboutModal'
-import { AndroidLibraryModal } from './components/AndroidLibraryModal'
+import { AndroidLibraryModal, SafImportOrigin } from './components/AndroidLibraryModal'
 import { DragDropOverlay } from './components/DragDropOverlay'
 import { FloatingHud } from './components/FloatingHud'
 import { ReaderViewport, ReaderViewportHandle } from './components/ReaderViewport'
@@ -28,8 +28,10 @@ import { useSidebarSwipe } from './hooks/useSidebarSwipe'
 import { getTranslations, interpolate } from './i18n'
 import {
   ActiveModal,
+  AndroidBatteryInfo,
   ChapterContent,
   ChapterSummary,
+  DEFAULT_FILTERS,
   DEFAULT_SETTINGS,
   HistoryEntry,
   ImageFilters,
@@ -120,6 +122,9 @@ export function App() {
   const [isDraggingFiles, setIsDraggingFiles] = useState<boolean>(false)
   const [autoScrollPlaying, setAutoScrollPlaying] = useState<boolean>(false)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [batteryInfo, setBatteryInfo] = useState<AndroidBatteryInfo | null>(() =>
+    System.IsAndroid() ? api.android.getBatteryInfo() : null,
+  )
 
   const viewportRef = useRef<ReaderViewportHandle>(null)
   const browserFileInputRef = useRef<HTMLInputElement>(null)
@@ -127,6 +132,7 @@ export function App() {
   const saveTimerRef = useRef<number | null>(null)
   const progressTimerRef = useRef<number | null>(null)
   const zenTimerRef = useRef<number | null>(null)
+  const pendingCloseTimersRef = useRef<Map<string, number>>(new Map())
   const lastAndroidBackAtRef = useRef<number>(0)
   const androidBackHandlerRef = useRef<() => void>(() => {})
   const volumeKeyHandlerRef = useRef<(direction: 'up' | 'down') => void>(() => {})
@@ -141,7 +147,13 @@ export function App() {
   windowLockedRef.current = isMaximized || isFullscreen || platformInfo.isMobile
   const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
   const closeTempChaptersRef = useRef<(keepPaths: string[]) => Promise<void>>(async () => {})
-  const pushToastRef = useRef<(message: string, kind?: ToastMessage['kind']) => void>(() => {})
+  const pushToastRef = useRef<
+    (
+      message: string,
+      kind?: ToastMessage['kind'],
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number },
+    ) => void
+  >(() => {})
   const openFailedMsgRef = useRef<string>('')
   const pdfCoverAttemptedRef = useRef<Set<string>>(new Set())
   const historyRef = useRef<HistoryEntry[]>([])
@@ -196,13 +208,39 @@ export function App() {
     activeChapterRef.current = activeChapter
   }, [activeChapter])
 
+  const cancelPendingCloseTimer = useCallback((chapterId: string) => {
+    const timerId = pendingCloseTimersRef.current.get(chapterId)
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId)
+      pendingCloseTimersRef.current.delete(chapterId)
+    }
+  }, [])
+
+  const clearAllPendingCloseTimers = useCallback(() => {
+    pendingCloseTimersRef.current.forEach((timerId) => window.clearTimeout(timerId))
+    pendingCloseTimersRef.current.clear()
+  }, [])
+
   const pushToast = useCallback(
-    (message: string, kind: ToastMessage['kind'] = 'info') => {
+    (
+      message: string,
+      kind: ToastMessage['kind'] = 'info',
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number },
+    ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      setToasts((prev) => [...prev.slice(-3), { id, kind, message }])
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        {
+          id,
+          kind,
+          message,
+          actionLabel: options?.actionLabel,
+          onAction: options?.onAction,
+        },
+      ])
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id))
-      }, 3400)
+      }, options?.durationMs ?? (options?.actionLabel ? 4500 : 3400))
     },
     [],
   )
@@ -239,10 +277,11 @@ export function App() {
     if (insets.right > 0) rootStyle.setProperty('--koma-safe-right', `${insets.right}px`)
   }, [isAndroid])
 
-  // Synchronize Android system bars, wake lock, and hardware volume paging
+  // Synchronize Android system bars, wake lock, orientation, and hardware volume paging
   useEffect(() => {
     if (!isAndroid) return
     api.android.setKeepAwake(Boolean(settings.keepScreenOn && activeChapter))
+    api.android.setOrientationLock(settings.orientationLock)
     api.android.setSystemUi(
       settings.theme,
       Boolean(activeChapter && settings.immersiveMode && mobileHudHidden),
@@ -260,6 +299,7 @@ export function App() {
     isAndroid,
     activeChapter,
     settings.keepScreenOn,
+    settings.orientationLock,
     settings.theme,
     settings.immersiveMode,
     settings.volumeKeyPaging,
@@ -297,8 +337,13 @@ export function App() {
       if (res.errors && res.errors.length > 0) {
         res.errors.forEach((err) => pushToast(err, 'error'))
       }
+      if (res.active) {
+        cancelPendingCloseTimer(res.active.chapter.id)
+      }
       if (Array.isArray(res.chapters)) {
-        setChapters(res.chapters)
+        setChapters(
+          res.chapters.filter((c) => !pendingCloseTimersRef.current.has(c.id)),
+        )
       }
       if (res.active) {
         flushProgress()
@@ -312,36 +357,48 @@ export function App() {
         setCurrentPage(restoredPage)
         refreshHistory()
       } else if (res.chapters && res.chapters.length > 0 && !activeChapterRef.current) {
-        void api.activateChapter(res.chapters[0].id).then((content) => {
-          if (content) {
-            setActiveChapter(content)
-            setCurrentPage(
-              Math.max(
-                0,
-                Math.min(content.pages.length - 1, content.chapter.lastPage || 0),
-              ),
-            )
-          }
-        })
+        const visible = res.chapters.filter(
+          (c) => !pendingCloseTimersRef.current.has(c.id),
+        )
+        if (visible.length > 0) {
+          void api.activateChapter(visible[0].id).then((content) => {
+            if (content) {
+              setActiveChapter(content)
+              setCurrentPage(
+                Math.max(
+                  0,
+                  Math.min(content.pages.length - 1, content.chapter.lastPage || 0),
+                ),
+              )
+            }
+          })
+        }
       }
     },
-    [flushProgress, pushToast, refreshHistory],
+    [cancelPendingCloseTimer, flushProgress, pushToast, refreshHistory],
   )
 
-  const closePreviousTempChapters = useCallback(async (keepPaths: string[]) => {
-    const keepSet = new Set(keepPaths.map((p) => p.trim()))
-    const stale = chaptersRef.current.filter(
-      (c) => isTempStagedPath(c.path) && !keepSet.has(c.path.trim()),
-    )
-    if (stale.length === 0) return
-    const staleIds = new Set(stale.map((c) => c.id))
-    await Promise.all(stale.map((c) => api.closeChapter(c.id).catch(() => {})))
-    setChapters((prev) => prev.filter((c) => !staleIds.has(c.id)))
-    if (activeChapterRef.current && staleIds.has(activeChapterRef.current.chapter.id)) {
-      setActiveChapter(null)
-      setCurrentPage(0)
-    }
-  }, [])
+  const closePreviousTempChapters = useCallback(
+    async (keepPaths: string[]) => {
+      const keepSet = new Set(keepPaths.map((p) => p.trim()))
+      const stale = chaptersRef.current.filter(
+        (c) => isTempStagedPath(c.path) && !keepSet.has(c.path.trim()),
+      )
+      if (stale.length === 0) return
+      const staleIds = new Set(stale.map((c) => c.id))
+      stale.forEach((c) => cancelPendingCloseTimer(c.id))
+      await Promise.all(stale.map((c) => api.closeChapter(c.id).catch(() => {})))
+      setChapters((prev) => prev.filter((c) => !staleIds.has(c.id)))
+      if (
+        activeChapterRef.current &&
+        staleIds.has(activeChapterRef.current.chapter.id)
+      ) {
+        setActiveChapter(null)
+        setCurrentPage(0)
+      }
+    },
+    [cancelPendingCloseTimer],
+  )
 
   useEffect(() => {
     handleOpenResultRef.current = handleOpenResult
@@ -386,6 +443,10 @@ export function App() {
         setSettings(loadedSettings)
         setAppInfo(loadedInfo)
         setHistory(loadedHistory)
+        if (loadedPlatform.os === 'android') {
+          const initialBattery = api.android.getBatteryInfo()
+          if (initialBattery) setBatteryInfo(initialBattery)
+        }
       })
       .catch(() => {})
 
@@ -463,6 +524,10 @@ export function App() {
       if (mounted) volumeKeyHandlerRef.current(dir)
     })
 
+    const unlistenBattery = api.android.onBattery((info) => {
+      if (mounted) setBatteryInfo(info)
+    })
+
     let resizeTimer: number | null = null
     const handleResize = () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -474,7 +539,10 @@ export function App() {
       }, 150)
     }
     window.addEventListener('resize', handleResize)
-    const handleUnload = () => flushProgress()
+    const handleUnload = () => {
+      flushProgress()
+      clearAllPendingCloseTimers()
+    }
     window.addEventListener('beforeunload', handleUnload)
 
     return () => {
@@ -485,11 +553,13 @@ export function App() {
       unlistenOpenProgress()
       unlistenAndroidBack()
       unlistenVolumeKey()
+      unlistenBattery()
       window.removeEventListener('resize', handleResize)
       window.removeEventListener('beforeunload', handleUnload)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      clearAllPendingCloseTimers()
     }
-  }, [flushProgress])
+  }, [clearAllPendingCloseTimers, flushProgress])
 
   // Sync Wails v3 frameless resizable state when maximized/fullscreen/mobile
   useEffect(() => {
@@ -828,8 +898,9 @@ export function App() {
   // Chapter Activation & Switching
   const selectChapter = useCallback(
     async (chapterId: string) => {
-      if (activeChapter?.chapter.id === chapterId) return
-      const prev = activeChapter
+      cancelPendingCloseTimer(chapterId)
+      if (activeChapterRef.current?.chapter.id === chapterId) return
+      const prev = activeChapterRef.current
       const prevPage = currentPageRef.current
       const prevRatio = lastScrollRatioRef.current
       flushProgress()
@@ -854,7 +925,14 @@ export function App() {
         setIsLoadingChapter(false)
       }
     },
-    [activeChapter, closeFinishedTempChapter, flushProgress, pushToast, refreshHistory, t.toasts.openFailed],
+    [
+      cancelPendingCloseTimer,
+      closeFinishedTempChapter,
+      flushProgress,
+      pushToast,
+      refreshHistory,
+      t.toasts.openFailed,
+    ],
   )
 
   const openSibling = useCallback(
@@ -882,44 +960,97 @@ export function App() {
 
   const closeChapter = useCallback(
     async (chapterId: string) => {
-      const idx = chapters.findIndex((c) => c.id === chapterId)
-      const remaining = chapters.filter((c) => c.id !== chapterId)
-      if (activeChapter?.chapter.id === chapterId) {
+      const currentList = chaptersRef.current
+      const idx = currentList.findIndex((c) => c.id === chapterId)
+      if (idx === -1) return
+      const targetSummary = currentList[idx]
+      const remaining = currentList.filter((c) => c.id !== chapterId)
+      const wasActive = activeChapterRef.current?.chapter.id === chapterId
+
+      cancelPendingCloseTimer(chapterId)
+      if (wasActive) {
         flushProgress()
         setAutoScrollPlaying(false)
       }
-      await api.closeChapter(chapterId).catch(() => {})
+
       setChapters(remaining)
-      if (activeChapter?.chapter.id === chapterId) {
+      if (wasActive) {
         if (remaining.length === 0) {
           setActiveChapter(null)
           setCurrentPage(0)
         } else {
           const nextTarget = remaining[Math.min(idx, remaining.length - 1)]
-          await selectChapter(nextTarget.id)
+          void selectChapter(nextTarget.id)
         }
       }
+
+      const timerId = window.setTimeout(() => {
+        pendingCloseTimersRef.current.delete(chapterId)
+        void api.closeChapter(chapterId).catch(() => {})
+      }, 4500)
+      pendingCloseTimersRef.current.set(chapterId, timerId)
+
+      pushToast(
+        interpolate(t.sidebar.closedChapterToast, { title: targetSummary.title }),
+        'info',
+        {
+          actionLabel: t.sidebar.undoClose,
+          durationMs: 4500,
+          onAction: () => {
+            cancelPendingCloseTimer(chapterId)
+            setChapters((prev) => {
+              if (prev.some((c) => c.id === chapterId)) return prev
+              const copy = [...prev]
+              copy.splice(Math.min(idx, copy.length), 0, targetSummary)
+              return copy
+            })
+            if (!activeChapterRef.current || wasActive) {
+              void selectChapter(chapterId)
+            }
+            pushToast(
+              interpolate(t.toasts.restoredChapter, { title: targetSummary.title }),
+              'success',
+            )
+          },
+        },
+      )
     },
-    [chapters, activeChapter, flushProgress, selectChapter],
+    [
+      cancelPendingCloseTimer,
+      flushProgress,
+      pushToast,
+      selectChapter,
+      t.sidebar.closedChapterToast,
+      t.sidebar.undoClose,
+      t.toasts.restoredChapter,
+    ],
   )
 
   const closeOtherChapters = useCallback(
     async (keepId: string) => {
       const toClose = chapters.filter((c) => c.id !== keepId)
-      await Promise.all(toClose.map((c) => api.closeChapter(c.id).catch(() => {})))
+      const pendingExtras = Array.from(pendingCloseTimersRef.current.keys()).filter(
+        (id) => id !== keepId,
+      )
+      pendingExtras.forEach((id) => cancelPendingCloseTimer(id))
+      const uniqueIds = Array.from(
+        new Set([...toClose.map((c) => c.id), ...pendingExtras]),
+      )
+      await Promise.all(uniqueIds.map((id) => api.closeChapter(id).catch(() => {})))
       setChapters((prev) => prev.filter((c) => c.id === keepId))
     },
-    [chapters],
+    [cancelPendingCloseTimer, chapters],
   )
 
   const closeAllChapters = useCallback(async () => {
+    clearAllPendingCloseTimers()
     flushProgress()
     setAutoScrollPlaying(false)
     await api.closeAllChapters().catch(() => {})
     setChapters([])
     setActiveChapter(null)
     setCurrentPage(0)
-  }, [flushProgress])
+  }, [clearAllPendingCloseTimers, flushProgress])
 
   // Seamless Prev / Next Chapter resolution across both Open Chapters & Folder Siblings
   const { prevTarget, nextTarget } = useMemo(() => {
@@ -1202,12 +1333,23 @@ export function App() {
   }, [standaloneBrowser, platformInfo.canPickFolder, isAndroid, handleOpenResult])
 
   const handleOpenImportedPath = useCallback(
-    async (path: string) => {
+    async (path: string, origin?: SafImportOrigin) => {
       if (!path) return
       flushProgress()
       setIsLoadingChapter(true)
       try {
         await closePreviousTempChapters([path])
+        if (origin) {
+          await api
+            .setHistorySourceMeta(
+              path,
+              origin.treeUri,
+              origin.docId,
+              origin.name,
+              origin.isDir,
+            )
+            .catch(() => {})
+        }
         const res = await api.openPaths([path])
         handleOpenResult(res)
       } catch {
@@ -1217,7 +1359,13 @@ export function App() {
         setOpenProgress(null)
       }
     },
-    [closePreviousTempChapters, flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+    [
+      closePreviousTempChapters,
+      flushProgress,
+      handleOpenResult,
+      pushToast,
+      t.toasts.openFailed,
+    ],
   )
 
   const handleCancelLoading = useCallback(() => {
@@ -1242,21 +1390,159 @@ export function App() {
     handleOpenResult(res)
   }, [standaloneBrowser, handleOpenResult])
 
+  const handleDeleteHistoryEntry = useCallback(
+    async (entry: HistoryEntry) => {
+      await api.deleteHistoryEntry(entry.path).catch(() => {})
+      setHistory((prev) => prev.filter((item) => item.path !== entry.path))
+      pushToast(t.toasts.historyEntryRemoved, 'info')
+    },
+    [pushToast, t.toasts.historyEntryRemoved],
+  )
+
+  const reopenAndroidSafEntry = useCallback(
+    (entry: HistoryEntry): Promise<string | null> => {
+      if (
+        !isAndroid ||
+        !api.android.hasLibraryBridge() ||
+        !entry.safTreeUri ||
+        !entry.safDocId
+      ) {
+        return Promise.resolve(null)
+      }
+      return new Promise<string | null>((resolve) => {
+        const reqId = `reopen-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        let settled = false
+        let timer = 0
+        let unsubProgress = () => {}
+        let unsubDone = () => {}
+        let unsubErr = () => {}
+
+        const finish = (resultPath: string | null) => {
+          if (settled) return
+          settled = true
+          unsubProgress()
+          unsubDone()
+          unsubErr()
+          window.clearTimeout(timer)
+          resolve(resultPath)
+        }
+
+        timer = window.setTimeout(() => finish(null), 90_000)
+
+        unsubProgress = api.android.onImportProgress((progress) => {
+          if (progress.requestId !== reqId) return
+          setOpenProgress({
+            stage: 'archive',
+            current: progress.filesCopied,
+            total: Math.max(1, progress.totalFiles),
+            label: progress.label || entry.safName || entry.title,
+          })
+        })
+
+        unsubDone = api.android.onLibraryImportDone((payload) => {
+          if (payload.requestId !== reqId) return
+          if (payload.cancelled || payload.error || !payload.path) {
+            finish(null)
+            return
+          }
+          finish(payload.path)
+        })
+
+        unsubErr = api.android.onLibraryError(() => {
+          finish(null)
+        })
+
+        api.android.importLibraryEntry(
+          reqId,
+          entry.safTreeUri!,
+          entry.safDocId!,
+          entry.safName || entry.title,
+          Boolean(entry.safIsDir),
+        )
+      })
+    },
+    [isAndroid],
+  )
+
   const handleOpenHistoryEntry = useCallback(
     async (entry: HistoryEntry) => {
+      if (entry.missing && !entry.safTreeUri) {
+        pushToast(t.toasts.tempEntryUnavailable, 'info', {
+          actionLabel: t.sidebar.deleteEntry,
+          durationMs: 4800,
+          onAction: () => {
+            void handleDeleteHistoryEntry(entry)
+          },
+        })
+        return
+      }
+
+      const trySafReimport = async () => {
+        if (!entry.safTreeUri || !entry.safDocId) return false
+        const origin: SafImportOrigin = {
+          treeUri: entry.safTreeUri,
+          docId: entry.safDocId,
+          name: entry.safName || entry.title,
+          isDir: Boolean(entry.safIsDir),
+        }
+        const reimportedPath = await reopenAndroidSafEntry(entry)
+        if (!reimportedPath) {
+          pushToast(t.toasts.openFailed, 'error')
+          return true
+        }
+        await handleOpenImportedPath(reimportedPath, origin)
+        return true
+      }
+
       flushProgress()
       setIsLoadingChapter(true)
       try {
+        if (entry.missing && entry.safTreeUri) {
+          await trySafReimport()
+          return
+        }
+
+        await closePreviousTempChapters([entry.path])
         const res = await api.openPaths([entry.path])
+        if ((!res?.active && res?.errors?.length) || !res) {
+          if (await trySafReimport()) {
+            return
+          }
+          if (entry.ephemeral || isTempStagedPath(entry.path)) {
+            refreshHistory()
+            pushToast(t.toasts.tempEntryUnavailable, 'info', {
+              actionLabel: t.sidebar.deleteEntry,
+              durationMs: 4800,
+              onAction: () => {
+                void handleDeleteHistoryEntry(entry)
+              },
+            })
+            return
+          }
+        }
         handleOpenResult(res)
       } catch {
-        pushToast(t.toasts.openFailed, 'error')
+        if (!(await trySafReimport())) {
+          pushToast(t.toasts.openFailed, 'error')
+        }
       } finally {
         setIsLoadingChapter(false)
         setOpenProgress(null)
       }
     },
-    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+    [
+      closePreviousTempChapters,
+      flushProgress,
+      handleDeleteHistoryEntry,
+      handleOpenImportedPath,
+      handleOpenResult,
+      pushToast,
+      refreshHistory,
+      reopenAndroidSafEntry,
+      t.sidebar.deleteEntry,
+      t.toasts.openFailed,
+      t.toasts.tempEntryUnavailable,
+    ],
   )
 
   // Bookmarks & History Actions
@@ -1316,15 +1602,6 @@ export function App() {
     [refreshHistory, pushToast, t.toasts.bookmarkAdded, t.toasts.bookmarkRemoved],
   )
 
-  const handleDeleteHistoryEntry = useCallback(
-    async (entry: HistoryEntry) => {
-      await api.deleteHistoryEntry(entry.path).catch(() => {})
-      setHistory((prev) => prev.filter((item) => item.path !== entry.path))
-      pushToast(t.toasts.historyEntryRemoved, 'info')
-    },
-    [pushToast, t.toasts.historyEntryRemoved],
-  )
-
   const handleClearHistory = useCallback(async () => {
     await api.clearHistory().catch(() => {})
     setHistory([])
@@ -1336,6 +1613,30 @@ export function App() {
     const next = order[(order.indexOf(settings.theme) + 1) % order.length]
     updateSettings({ theme: next })
   }, [settings.theme, updateSettings])
+
+  const cycleReaderMode = useCallback(() => {
+    setAutoScrollPlaying(false)
+    const order: ReaderMode[] = ['webtoon', 'single', 'double']
+    const next = order[(order.indexOf(settings.readerMode) + 1) % order.length]
+    updateSettings({ readerMode: next })
+  }, [settings.readerMode, updateSettings])
+
+  const handleResetAllSettings = useCallback(() => {
+    setAutoScrollPlaying(false)
+    setCoverOffset(false)
+    setSettings((prev) => {
+      const next: ReaderSettings = {
+        ...DEFAULT_SETTINGS,
+        filters: { ...DEFAULT_FILTERS },
+        windowWidth: prev.windowWidth,
+        windowHeight: prev.windowHeight,
+        windowMaximized: prev.windowMaximized,
+      }
+      scheduleSaveSettings(next, 0)
+      return next
+    })
+    pushToast(t.toasts.settingsReset, 'success')
+  }, [pushToast, scheduleSaveSettings, t.toasts.settingsReset])
 
   const handleApplyPreset = useCallback(
     (presetName: string, patch: Partial<ReaderSettings>) => {
@@ -1449,6 +1750,7 @@ export function App() {
       setActiveChapter(null)
       void api.clearCache().catch(() => {})
       if (wasFinished && isTempStagedPath(leaving.chapter.path)) {
+        cancelPendingCloseTimer(leaving.chapter.id)
         void api
           .closeChapter(leaving.chapter.id)
           .then(() => {
@@ -1462,6 +1764,7 @@ export function App() {
     }
     const now = performance.now()
     if (now - lastAndroidBackAtRef.current < 2000) {
+      clearAllPendingCloseTimers()
       flushProgress()
       void api
         .closeAllChapters()
@@ -1615,6 +1918,11 @@ export function App() {
             coverOffset={coverOffset}
             isLoadingChapter={isLoadingChapter || isProbingPdf}
             isMobileViewport={isMobileViewport}
+            isAndroid={isAndroid}
+            batteryInfo={batteryInfo}
+            immersiveStatusVisible={Boolean(
+              isAndroid && (isFullscreen || (settings.immersiveMode && mobileHudHidden)),
+            )}
             canPrevChapter={Boolean(prevTarget)}
             canNextChapter={Boolean(nextTarget)}
             onPageChange={handlePageChange}
@@ -1726,8 +2034,13 @@ export function App() {
             mobileHudHidden={mobileHudHidden}
             currentPage={currentPage}
             totalPages={activeChapter.pages.length}
+            chapterId={activeChapter.chapter.id}
+            sizeBytes={activeChapter.chapter.sizeBytes}
+            isPdf={activeChapter.chapter.sourceType === 'pdf'}
+            pages={activeChapter.pages}
             isBookmarked={isCurrentBookmarked}
             readerMode={settings.readerMode}
+            readingDirection={settings.readingDirection}
             fitMode={settings.fitMode}
             zoom={settings.zoom}
             autoScrollPlaying={autoScrollPlaying}
@@ -1749,6 +2062,13 @@ export function App() {
               updateSettings({ autoScrollSpeed: speed })
             }
             onToggleThumbnails={() => setThumbnailsOpen((v) => !v)}
+            onCycleReaderMode={cycleReaderMode}
+            onToggleDirection={() =>
+              updateSettings({
+                readingDirection:
+                  settings.readingDirection === 'rtl' ? 'ltr' : 'rtl',
+              })
+            }
           />
         </>
       )}
@@ -1774,6 +2094,7 @@ export function App() {
         onApplyPreset={handleApplyPreset}
         onUpdateFilters={updateFilters}
         onClearCacheDone={(sizeLabel) => void handleClearCacheDone(sizeLabel)}
+        onResetAllSettings={handleResetAllSettings}
         onClose={() => setSettingsOpen(false)}
       />
 
@@ -1782,7 +2103,10 @@ export function App() {
         t={t}
         language={settings.language}
         isOpen={activeModal === 'library'}
-        onOpenImportedPath={(path) => void handleOpenImportedPath(path)}
+        history={history}
+        onOpenImportedPath={(path, origin) =>
+          void handleOpenImportedPath(path, origin)
+        }
         onError={(msg) => pushToast(msg, 'error')}
         onClose={() => setActiveModal('none')}
       />

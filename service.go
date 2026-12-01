@@ -195,12 +195,40 @@ func (s *KomaService) GetAppInfo() models.AppInfo {
 	}
 }
 
-// GetHistory returns persisted reading history entries.
+// GetHistory returns persisted reading history entries, annotating unavailable
+// temporary staged paths whose cache files are no longer on disk.
 func (s *KomaService) GetHistory() []models.HistoryEntry {
 	if s.store == nil {
 		return []models.HistoryEntry{}
 	}
-	return s.store.GetHistory()
+	entries := s.store.GetHistory()
+	for i := range entries {
+		p := strings.ToLower(filepath.ToSlash(filepath.Clean(entries[i].Path)))
+		isStaging := entries[i].Ephemeral ||
+			strings.Contains(p, "/wails-picker/") ||
+			strings.Contains(p, "/koma-library/")
+		if !isStaging {
+			continue
+		}
+		if entries[i].SafTreeUri == "" {
+			entries[i].Ephemeral = true
+		}
+		if s.engine != nil && s.engine.HasOpenPath(entries[i].Path) {
+			continue
+		}
+		if _, err := os.Stat(entries[i].Path); errors.Is(err, os.ErrNotExist) {
+			entries[i].Missing = true
+		}
+	}
+	return entries
+}
+
+// SetHistorySourceMeta associates an Android SAF tree/document origin with an imported path.
+func (s *KomaService) SetHistorySourceMeta(path, treeUri, docId, name string, isDir bool) error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.AssociateSAFSource(path, treeUri, docId, name, isDir)
 }
 
 // UpdateProgress records reading progress for a chapter path.

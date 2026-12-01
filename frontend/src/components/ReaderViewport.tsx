@@ -9,6 +9,8 @@ import React, {
   useState,
 } from 'react'
 import {
+  Battery,
+  BatteryCharging,
   ChevronLeft,
   ChevronRight,
   ImageOff,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react'
 import { interpolate, TranslationStrings } from '../i18n'
 import {
+  AndroidBatteryInfo,
   ChapterContent,
   ImageFilters,
   PageInfo,
@@ -39,6 +42,9 @@ interface ReaderViewportProps {
   coverOffset: boolean
   isLoadingChapter: boolean
   isMobileViewport: boolean
+  isAndroid?: boolean
+  batteryInfo?: AndroidBatteryInfo | null
+  immersiveStatusVisible?: boolean
   canPrevChapter: boolean
   canNextChapter: boolean
   onPageChange: (pageIndex: number, scrollRatio: number) => void
@@ -572,6 +578,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       coverOffset,
       isLoadingChapter,
       isMobileViewport,
+      isAndroid = false,
+      batteryInfo = null,
+      immersiveStatusVisible = false,
       canPrevChapter,
       canNextChapter,
       onPageChange,
@@ -623,6 +632,15 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     pagesLengthRef.current = pages.length
     const isRTLRef = useRef(isRTL)
     isRTLRef.current = isRTL
+    const canNextChapterRef = useRef(canNextChapter)
+    canNextChapterRef.current = canNextChapter
+    const onNextChapterRef = useRef(onNextChapter)
+    onNextChapterRef.current = onNextChapter
+    const pullNextProgressRef = useRef(0)
+    const [pullNextProgress, setPullNextProgress] = useState(0)
+    const [clockLabel, setClockLabel] = useState(() =>
+      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }),
+    )
     const pinchStateRef = useRef({
       active: false,
       startDist: 0,
@@ -642,6 +660,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       moved: boolean
       startScrollLeft: number
       maxScrollX: number
+      bottomEdgeTouchY: number | null
     } | null>(null)
     const pinchBadgeTimerRef = useRef<number | null>(null)
     const [pinchZoomBadge, setPinchZoomBadge] = useState<number | null>(null)
@@ -795,7 +814,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             moved: false,
             startScrollLeft: normLeft,
             maxScrollX,
+            bottomEdgeTouchY:
+              el.scrollTop + el.clientHeight >= el.scrollHeight - 12 ? touch.clientY : null,
           }
+          pullNextProgressRef.current = 0
+          setPullNextProgress(0)
         }
       }
 
@@ -823,12 +846,42 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           if (Math.hypot(dx, dy) > 16) {
             gesture.moved = true
           }
+          if (settingsRef.current.readerMode === 'webtoon' && canNextChapterRef.current) {
+            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 12
+            if (atBottom) {
+              if (gesture.bottomEdgeTouchY === null) {
+                gesture.bottomEdgeTouchY = e.touches[0].clientY
+              }
+              const pullPx = Math.max(0, gesture.bottomEdgeTouchY - e.touches[0].clientY)
+              if (pullPx > 12) {
+                const nextProg = Math.min(1, (pullPx - 12) / 76)
+                pullNextProgressRef.current = nextProg
+                setPullNextProgress(nextProg)
+              } else if (pullNextProgressRef.current > 0) {
+                pullNextProgressRef.current = 0
+                setPullNextProgress(0)
+              }
+            } else if (pullNextProgressRef.current > 0) {
+              gesture.bottomEdgeTouchY = null
+              pullNextProgressRef.current = 0
+              setPullNextProgress(0)
+            }
+          }
         }
       }
 
       const handleTouchEnd = (e: TouchEvent) => {
         const now = performance.now()
         lastTouchEndTimeRef.current = now
+
+        const shouldPullTrigger =
+          e.type === 'touchend' &&
+          pullNextProgressRef.current >= 1 &&
+          canNextChapterRef.current
+        if (pullNextProgressRef.current > 0) {
+          pullNextProgressRef.current = 0
+          setPullNextProgress(0)
+        }
 
         if (e.touches.length < 2 && pinchStateRef.current.active) {
           pinchStateRef.current.active = false
@@ -844,6 +897,12 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         const gesture = touchGestureRef.current
         if (!gesture || e.touches.length > 0) return
         touchGestureRef.current = null
+
+        if (shouldPullTrigger) {
+          suppressNextTapUntilRef.current = now + 400
+          onNextChapterRef.current()
+          return
+        }
 
         const touch = Array.from(e.changedTouches).find((t) => t.identifier === gesture.id)
         if (!touch) return
@@ -1053,7 +1112,25 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     useEffect(() => {
       setNaturalDims({})
       setPageStatuses({})
+      pullNextProgressRef.current = 0
+      setPullNextProgress(0)
     }, [chapterContent.chapter.id])
+
+    // Update immersive clock every 30s only while visible
+    useEffect(() => {
+      if (!immersiveStatusVisible) return
+      const sync = () =>
+        setClockLabel(
+          new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          }),
+        )
+      sync()
+      const timer = window.setInterval(sync, 30000)
+      return () => window.clearInterval(timer)
+    }, [immersiveStatusVisible])
 
     // Restore webtoon scroll/page position once per (chapterId, readerMode)
     useEffect(() => {
@@ -1473,6 +1550,28 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       )
     }
 
+    const immersiveStatusPill = immersiveStatusVisible && (
+      <div
+        dir="ltr"
+        className="glass-panel tabular-mono pointer-events-none fixed top-[calc(0.6rem+var(--koma-safe-top))] ltr:right-3 rtl:left-3 z-20 flex items-center gap-2 rounded-full border border-[var(--glass-border)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] opacity-85"
+      >
+        <span>{clockLabel}</span>
+        {isAndroid && batteryInfo && batteryInfo.level >= 0 && (
+          <>
+            <span className="opacity-40">•</span>
+            <span className="inline-flex items-center gap-1">
+              {batteryInfo.state === 'charging' || batteryInfo.state === 'full' ? (
+                <BatteryCharging className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <Battery className="h-3 w-3" />
+              )}
+              <span>{Math.round(batteryInfo.level * 100)}%</span>
+            </span>
+          </>
+        )}
+      </div>
+    )
+
     if (settings.readerMode === 'webtoon') {
       return (
         <div
@@ -1490,6 +1589,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           }`}
           style={{ touchAction: 'pan-x pan-y' }}
         >
+          {immersiveStatusPill}
           {pinchZoomBadge !== null && (
             <div
               dir="ltr"
@@ -1665,6 +1765,23 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                   </button>
                 )}
               </div>
+              {canNextChapter && (pullNextProgress > 0 || isMobileViewport) && (
+                <div className="mt-2 w-full max-w-xs space-y-1.5">
+                  <p className="text-[11px] font-medium text-[var(--accent-primary)]">
+                    {pullNextProgress >= 1
+                      ? t.reader.pullNextRelease
+                      : t.reader.pullNextHint}
+                  </p>
+                  {pullNextProgress > 0 && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-75"
+                        style={{ width: `${Math.round(pullNextProgress * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1730,6 +1847,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             touchAction: 'pan-x pan-y',
           }}
         >
+          {immersiveStatusPill}
           {pinchZoomBadge !== null && (
             <div
               dir="ltr"

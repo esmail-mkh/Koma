@@ -21,6 +21,7 @@ import {
   FitMode,
   ImageFilters,
   Language,
+  OrientationLock,
   ReaderMode,
   ReaderSettings,
   ReadingDirection,
@@ -40,6 +41,7 @@ interface SettingsDrawerProps {
   onApplyPreset: (presetName: string, patch: Partial<ReaderSettings>) => void
   onUpdateFilters: (patch: Partial<ImageFilters>) => void
   onClearCacheDone: (freedLabel: string) => void
+  onResetAllSettings: () => void
   onClose: () => void
 }
 
@@ -90,6 +92,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onApplyPreset,
   onUpdateFilters,
   onClearCacheDone,
+  onResetAllSettings,
   onClose,
 }) => {
   const { shouldRender, isEntered } = useAnimatedMount(isOpen, 250)
@@ -604,6 +607,37 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     onUpdateSettings({ immersiveMode })
                   }
                 />
+
+                <div className="space-y-1.5 pt-2">
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    {t.settings.orientationLockLabel}
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
+                    {(
+                      [
+                        { id: 'auto', label: t.settings.orientationAuto },
+                        { id: 'portrait', label: t.settings.orientationPortrait },
+                        { id: 'landscape', label: t.settings.orientationLandscape },
+                      ] as { id: OrientationLock; label: string }[]
+                    ).map((opt) => {
+                      const active = settings.orientationLock === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onUpdateSettings({ orientationLock: opt.id })}
+                          className={`ui-transition rounded-lg py-1.5 text-[11px] font-semibold active:scale-[0.97] ${
+                            active
+                              ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
               </>
             )}
           </section>
@@ -713,6 +747,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{clearingCache ? t.settings.clearingCache : t.settings.clearCacheBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetAllSettings}
+              className="ui-transition flex min-h-[36px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-transparent px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-[0.98]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{t.settings.resetAllSettings}</span>
             </button>
           </section>
         </div>

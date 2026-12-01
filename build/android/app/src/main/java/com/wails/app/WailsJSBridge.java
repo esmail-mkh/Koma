@@ -144,6 +144,18 @@ public class WailsJSBridge {
     }
 
     @JavascriptInterface
+    public void setOrientationLock(String mode) {
+        if (activity != null) {
+            activity.setOrientationLock(mode != null ? mode : "auto");
+        }
+    }
+
+    @JavascriptInterface
+    public String getBatteryInfo() {
+        return activity != null ? activity.getBatteryInfoJson() : "{\"level\":-1,\"state\":\"unknown\",\"lowPowerMode\":false}";
+    }
+
+    @JavascriptInterface
     public void finishApp() {
         bridge.finishActivity();
     }

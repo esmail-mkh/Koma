@@ -576,6 +576,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       )
                     : 0
 
+                const isUnavailableTemp = Boolean(entry.missing && !entry.safTreeUri)
+
                 return (
                   <div
                     key={entry.path}
@@ -589,7 +591,9 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         onOpenHistoryEntry(entry)
                       }
                     }}
-                    className="group ui-transition flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
+                    className={`group ui-transition flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985] ${
+                      isUnavailableTemp ? 'opacity-65' : ''
+                    }`}
                   >
                     <HistoryCoverThumb
                       coverUrl={entry.coverUrl}
@@ -606,7 +610,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                             {resumeStr}
                           </span>
                         )}
-                        <span>{formatRelativeTime(entry.updatedAt, t)}</span>
+                        {isUnavailableTemp ? (
+                          <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                            {t.sidebar.tempCleanedBadge}
+                          </span>
+                        ) : (
+                          <span>{formatRelativeTime(entry.updatedAt, t)}</span>
+                        )}
                       </div>
                       {entry.totalPages > 0 && (
                         <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">

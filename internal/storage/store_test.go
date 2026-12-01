@@ -382,3 +382,60 @@ func TestAmoledThemeDeleteHistoryAndCoverHelpers(t *testing.T) {
 		t.Fatalf("expected traversal CoverFilePath rejected")
 	}
 }
+
+func TestOrientationLockAndSAFSourcesMigration(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	store, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+
+	s := store.GetSettings()
+	if s.OrientationLock != "auto" {
+		t.Fatalf("expected default orientationLock 'auto', got %q", s.OrientationLock)
+	}
+	s.OrientationLock = "portrait"
+	_ = store.SaveSettings(s)
+	if got := store.GetSettings().OrientationLock; got != "portrait" {
+		t.Fatalf("expected saved orientationLock 'portrait', got %q", got)
+	}
+	s.OrientationLock = "invalid"
+	_ = store.SaveSettings(s)
+	if got := store.GetSettings().OrientationLock; got != "auto" {
+		t.Fatalf("expected invalid orientationLock to reset to 'auto', got %q", got)
+	}
+
+	pickerPath := filepath.Join(dir, "cache", "wails-picker", "uuid-1", "Telegram.cbz")
+	if err := store.UpdateProgress(pickerPath, "Telegram", "archive", 3, 12, 0.25); err != nil {
+		t.Fatalf("UpdateProgress failed: %v", err)
+	}
+	if entry, ok := store.LookupEntry(pickerPath); !ok || !entry.Ephemeral {
+		t.Fatalf("expected wails-picker history entry flagged Ephemeral, got %+v", entry)
+	}
+
+	oldSaf := filepath.Join(dir, "cache", "koma-library", "old-uuid", "Vol1.cbz")
+	if err := store.UpdateProgress(oldSaf, "Vol1", "archive", 9, 20, 0.5); err != nil {
+		t.Fatalf("UpdateProgress SAF failed: %v", err)
+	}
+	_, _ = store.ToggleBookmark(oldSaf, "Vol1", "archive", 9, 20)
+	_ = store.SaveCoverBytes(store.HistoryIDForPath(oldSaf), []byte{0xFF, 0xD8, 0xFF, 0xD9})
+	if err := store.AssociateSAFSource(oldSaf, "content://tree/1", "doc-1", "Vol1.cbz", false); err != nil {
+		t.Fatalf("AssociateSAFSource old failed: %v", err)
+	}
+
+	newSaf := filepath.Join(dir, "cache", "koma-library", "new-uuid", "Vol1.cbz")
+	if err := store.AssociateSAFSource(newSaf, "content://tree/1", "doc-1", "Vol1.cbz", false); err != nil {
+		t.Fatalf("AssociateSAFSource migrate failed: %v", err)
+	}
+
+	migrated, ok := store.LookupEntry(newSaf)
+	if !ok || migrated.LastPage != 9 || !migrated.Bookmarked || migrated.SafDocId != "doc-1" {
+		t.Fatalf("expected migrated SAF entry with page 9 & bookmark, got ok=%v %+v", ok, migrated)
+	}
+	if _, stillOld := store.LookupEntry(oldSaf); stillOld {
+		t.Fatalf("expected old UUID history entry removed after migration")
+	}
+	if !store.HasCover(migrated.ID) {
+		t.Fatalf("expected cover thumbnail migrated to new ID")
+	}
+}

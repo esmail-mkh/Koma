@@ -96,6 +96,25 @@ func chapterFilesystemPaths(ch *loadedChapter) []string {
 	return paths
 }
 
+// HasOpenPath reports whether any currently open chapter references targetPath.
+func (e *Engine) HasOpenPath(targetPath string) bool {
+	cleanTarget := filepath.Clean(strings.TrimSpace(targetPath))
+	if cleanTarget == "" {
+		return false
+	}
+	if abs, err := filepath.Abs(cleanTarget); err == nil {
+		cleanTarget = abs
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, ch := range e.chapters {
+		if chapterReferencesPath(ch, cleanTarget) {
+			return true
+		}
+	}
+	return false
+}
+
 func isStrictlyWithinRoot(path, root string) bool {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {

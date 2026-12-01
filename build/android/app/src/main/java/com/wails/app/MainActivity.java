@@ -16,6 +16,7 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -95,6 +96,7 @@ public class MainActivity extends AppCompatActivity {
     private volatile float safeBottomCss = 0f;
     private volatile float safeLeftCss = 0f;
     private volatile float safeRightCss = 0f;
+    private volatile String latestBatteryJson = "{\"level\":-1,\"state\":\"unknown\",\"lowPowerMode\":false}";
     private static final int PHOTO_CAPTURE_REQUEST = 7002;
     private static final int VIDEO_CAPTURE_REQUEST = 7003;
     private static final int CAMERA_PERMISSION_REQUEST = 7010;
@@ -1264,7 +1266,12 @@ public class MainActivity extends AppCompatActivity {
             o.put("level", (double) level);
             o.put("state", state);
             o.put("lowPowerMode", lowPower);
-            if (bridge != null) bridge.emitSystemEvent("android:BatteryChanged", o.toString());
+            String payload = o.toString();
+            latestBatteryJson = payload;
+            if (bridge != null) {
+                bridge.emitSystemEvent("android:BatteryChanged", payload);
+                bridge.emitEvent("koma:battery", payload);
+            }
         } catch (Exception e) {
             Log.e(TAG, "emitBattery failed", e);
         }
@@ -1403,6 +1410,27 @@ public class MainActivity extends AppCompatActivity {
 
     void setVolumeKeyPagingEnabled(boolean enabled) {
         this.volumeKeyPagingEnabled = enabled;
+    }
+
+    void setOrientationLock(final String mode) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if ("portrait".equals(mode)) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            } else if ("landscape".equals(mode)) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            } else {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+        });
+    }
+
+    String getBatteryInfoJson() {
+        Intent sticky = registerSticky(Intent.ACTION_BATTERY_CHANGED);
+        if (sticky != null) {
+            emitBattery(sticky);
+        }
+        return latestBatteryJson;
     }
 
     void cancelActiveImports() {

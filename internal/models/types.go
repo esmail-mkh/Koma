@@ -99,6 +99,7 @@ type ReaderSettings struct {
 	KeepScreenOn         bool         `json:"keepScreenOn"`
 	VolumeKeyPaging      bool         `json:"volumeKeyPaging"`
 	ImmersiveMode        bool         `json:"immersiveMode"`
+	OrientationLock      string       `json:"orientationLock"` // "auto" | "portrait" | "landscape"
 	Glassmorphism        bool         `json:"glassmorphism"`
 	SidebarOpen          bool         `json:"sidebarOpen"`
 	Filters              ImageFilters `json:"filters"`
@@ -119,6 +120,12 @@ type HistoryEntry struct {
 	UpdatedAt   string  `json:"updatedAt"` // RFC3339 timestamp
 	Bookmarked  bool    `json:"bookmarked"`
 	CoverURL    string  `json:"coverUrl,omitempty"`
+	Ephemeral   bool    `json:"ephemeral,omitempty"`
+	Missing     bool    `json:"missing,omitempty"`
+	SafTreeUri  string  `json:"safTreeUri,omitempty"`
+	SafDocId    string  `json:"safDocId,omitempty"`
+	SafName     string  `json:"safName,omitempty"`
+	SafIsDir    bool    `json:"safIsDir,omitempty"`
 }
 
 // AppInfo exposes application metadata and local data paths.
@@ -157,6 +164,7 @@ func DefaultReaderSettings() ReaderSettings {
 		KeepScreenOn:         true,
 		VolumeKeyPaging:      true,
 		ImmersiveMode:        true,
+		OrientationLock:      "auto",
 		Glassmorphism:        true,
 		SidebarOpen:          true,
 		Filters: ImageFilters{

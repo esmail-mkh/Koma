@@ -61,6 +61,12 @@ export interface HistoryEntry {
     "updatedAt": string;
     "bookmarked": boolean;
     "coverUrl"?: string;
+    "ephemeral"?: boolean;
+    "missing"?: boolean;
+    "safTreeUri"?: string;
+    "safDocId"?: string;
+    "safName"?: string;
+    "safIsDir"?: boolean;
 }
 
 /**
@@ -179,6 +185,11 @@ export interface ReaderSettings {
     "keepScreenOn": boolean;
     "volumeKeyPaging": boolean;
     "immersiveMode": boolean;
+
+    /**
+     * "auto" | "portrait" | "landscape"
+     */
+    "orientationLock": string;
     "glassmorphism": boolean;
     "sidebarOpen": boolean;
     "filters": ImageFilters;
