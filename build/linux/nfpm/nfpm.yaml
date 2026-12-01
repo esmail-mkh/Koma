@@ -1,7 +1,7 @@
 name: "koma"
 arch: ${GOARCH}
 platform: "linux"
-version: "1.2.0"
+version: "1.2.1"
 section: "graphics"
 priority: "optional"
 maintainer: "Esmaeil MKH <sokot121@gmail.com>"

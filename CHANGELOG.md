@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-01
+
+### Added
+- **Android Status Overlay Toggle (`showStatusOverlay`)**: Added a toggle under Android behavior settings to show the immersive clock and battery percentage pill when HUD controls are hidden; disabled by default so clean reading stays unobstructed unless turned on by the user.
+
+### Changed
+- **RTL Formatting in Automated Release Notes**: Wrapped the Persian section of generated GitHub Release notes inside `<div dir="rtl">` with right-aligned download table columns (`---:`), while isolating terminal checksum blocks in `<div dir="ltr">`.
+
+### Fixed
+- **Mobile Auto-Scroll Speed Popover Clipping**: Anchored the mobile auto-scroll speed popover centered cleanly above the full two-row `FloatingHud` (`w-72 max-w-full`, compatible with Android 10 Chrome 74+ WebView) instead of off-center buttons, preventing horizontal cutoff in both RTL and LTR and auto-closing popovers when hiding the HUD.
+- **Android Drawer Outward Swipe-to-Close**: Bound `useDrawerCloseSwipe` across the full overlay wrappers (drawer surface and dimmed backdrop) of `SidebarDrawer` and `SettingsDrawer`, locked inner scrollable lists to vertical panning (`touchAction: pan-y`, `overflow-x-hidden`), and handled horizontal close recovery across `touchcancel` events.
+
+### 🇮🇷 فارسی
+
+#### ✨ امکانات جدید
+- **کلید تنظیم نمایش ساعت و باتری در اندروید (`showStatusOverlay`)**: کپسول نمایش ساعت و درصد باتری به‌صورت پیش‌فرض خاموش شد و کلید روشن/خاموش کردن آن (هنگام مخفی شدن ابزارها) به بخش تنظیمات رفتار برنامه در اندروید اضافه گردید.
+
+#### 🔄 تغییرات
+- **راست‌چین‌سازی بخش فارسی یادداشت‌های انتشار GitHub**: بخش فارسی در فایل یادداشت‌های انتشار خودکار گیتهاب درون بلوک استاندارد `<div dir="rtl">` و جدول دانلود راست‌چین (`---:`) قرار گرفت و بلوک دستورات ترمینال چپ‌به‌راست (`<div dir="ltr">`) حفظ شد.
+
+#### 🐛 رفع باگ‌ها
+- **رفع بریده‌شدن پنل تنظیم سرعت اسکرول خودکار در اندروید**: پنل تنظیم سرعت در نمای موبایل به‌صورت وسط‌چین بالای کل نوار دو ردیفه HUD (`w-72 max-w-full` سازگار با WebView اندروید ۱۰) قرار گرفت تا در هیچ عرض صفحه و زبانی (`RTL/LTR`) از کادر بیرون نزند و با مخفی شدن نوار، خودکار بسته شود.
+- **رفع باگ بسته نشدن سایدبار و تنظیمات با سوایپ معکوس در اندروید**: اتصال ژست سوایپ بستن به کل کانتینر کشوها و بک‌دراپ در `SidebarDrawer` و `SettingsDrawer`، قفل اسکرول افقی لیست‌های داخلی روی `touchAction: pan-y` / `overflow-x-hidden` و بازیابی سوایپ در رویداد `touchcancel` برای بسته شدن سریع و روان کشوها.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
@@ -99,7 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **اصلاح محدودهٔ کلیک دکمه‌های نوار عنوان**: جلوگیری از کوچک‌شدن ناحیهٔ کلیک در حالت `:active` و تداخل حاشیهٔ تغییر اندازهٔ پنجرهٔ بدون قاب Wails، تا دکمه‌های Minimize، Maximize/Restore و Close در تمام لبه‌ها و گوشه‌ها به‌درستی عمل کنند.
 - **سازگاری کامل با WebView اندروید ۱۰**: تنظیم خروجی CSS و JS فرانت‌اند برای Chrome 74 به بالا (`Tailwind CSS v3`، مقدار جایگزین `vh` برای `dvh`، کلاس‌های فیزیکی `[dir="ltr"]`/`[dir="rtl"]` و ترنسپایل ES2019) تا استایل‌ها و دکمه‌ها روی نسخه‌های قدیمی‌تر WebView اندروید ۱۰ بدون نقص نمایش داده شوند.
 
-[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/esmail-mkh/Koma/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/esmail-mkh/Koma/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/esmail-mkh/Koma/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/esmail-mkh/Koma/releases/tag/v1.0.0

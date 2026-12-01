@@ -9,7 +9,7 @@ on:
         required: false
         default: true
       release_tag:
-        description: 'Optional release tag name (e.g. v1.2.0); defaults to v<version> from build/config.yml'
+        description: 'Optional release tag name (e.g. v1.2.1); defaults to v<version> from build/config.yml'
         type: string
         required: false
         default: ''
