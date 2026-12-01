@@ -1,14 +1,19 @@
-import React from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import {
   BookOpen,
   Columns2,
+  Contrast,
+  HardDrive,
   Languages,
   Moon,
   RotateCcw,
   ScrollText,
+  Sparkles,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react'
+import { api } from '../api/wailsBridge'
 import { TranslationStrings } from '../i18n'
 import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import {
@@ -19,18 +24,30 @@ import {
   ReaderMode,
   ReaderSettings,
   ReadingDirection,
+  StorageStats,
+  TempCacheStats,
   Theme,
 } from '../types/reader'
 
 interface SettingsDrawerProps {
   t: TranslationStrings
   isOpen: boolean
+  isAndroid: boolean
   settings: ReaderSettings
   coverOffset: boolean
   onToggleCoverOffset: () => void
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void
+  onApplyPreset: (presetName: string, patch: Partial<ReaderSettings>) => void
   onUpdateFilters: (patch: Partial<ImageFilters>) => void
+  onClearCacheDone: (freedLabel: string) => void
   onClose: () => void
+}
+
+function formatSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 interface SwitchRowProps {
@@ -65,16 +82,102 @@ const SwitchRow: React.FC<SwitchRowProps> = ({ label, checked, onChange }) => (
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   t,
   isOpen,
+  isAndroid,
   settings,
   coverOffset,
   onToggleCoverOffset,
   onUpdateSettings,
+  onApplyPreset,
   onUpdateFilters,
+  onClearCacheDone,
   onClose,
 }) => {
   const { shouldRender, isEntered } = useAnimatedMount(isOpen, 250)
+  const [storageStats, setStorageStats] = useState<StorageStats>({
+    cachePages: 0,
+    cacheBytes: 0,
+    coversBytes: 0,
+  })
+  const [tempStats, setTempStats] = useState<TempCacheStats>({ bytes: 0, files: 0 })
+  const [clearingCache, setClearingCache] = useState(false)
+
+  const refreshStats = useCallback(async () => {
+    try {
+      const stats = await api.getStorageStats()
+      setStorageStats(stats)
+    } catch {
+      // ignore
+    }
+    if (isAndroid) {
+      setTempStats(api.android.getTempCacheStats())
+    }
+  }, [isAndroid])
+
+  useEffect(() => {
+    if (isOpen) {
+      void refreshStats()
+    }
+  }, [isOpen, refreshStats])
+
+  const handleClearCache = async () => {
+    setClearingCache(true)
+    try {
+      const beforeRam = storageStats.cacheBytes
+      await api.clearCache()
+      let freedTemp = 0
+      if (isAndroid) {
+        const cleared = api.android.clearTempCache()
+        freedTemp = cleared.bytes
+      }
+      await refreshStats()
+      onClearCacheDone(formatSize(beforeRam + freedTemp))
+    } finally {
+      setClearingCache(false)
+    }
+  }
 
   if (!shouldRender) return null
+
+  const presets: {
+    id: string
+    label: string
+    active: boolean
+    patch: Partial<ReaderSettings>
+  }[] = [
+    {
+      id: 'webtoon',
+      label: t.settings.presetWebtoon,
+      active: settings.readerMode === 'webtoon' && settings.pageGap === 0,
+      patch: {
+        readerMode: 'webtoon',
+        fitMode: 'width',
+        pageGap: 0,
+        maxContentWidth: 820,
+      },
+    },
+    {
+      id: 'manga-rtl',
+      label: t.settings.presetMangaRtl,
+      active: settings.readerMode === 'single' && settings.readingDirection === 'rtl',
+      patch: {
+        readerMode: 'single',
+        readingDirection: 'rtl',
+        fitMode: 'height',
+        pageGap: 8,
+      },
+    },
+    {
+      id: 'comic-ltr',
+      label: t.settings.presetComicLtr,
+      active: settings.readerMode === 'double' && settings.readingDirection === 'ltr',
+      patch: {
+        readerMode: 'double',
+        readingDirection: 'ltr',
+        fitMode: 'height',
+        pageGap: 8,
+      },
+    },
+  ]
 
   const modeOptions: { id: ReaderMode; label: string; icon: React.ReactNode }[] = [
     { id: 'webtoon', label: t.settings.modeWebtoon, icon: <ScrollText className="h-3.5 w-3.5" /> },
@@ -119,7 +222,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             onClick={onClose}
             title={t.settings.close}
             aria-label={t.settings.close}
-            className="ui-transition flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+            className="ui-transition flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
           >
             <X className="h-4 w-4" />
           </button>
@@ -127,6 +230,30 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
         {/* Scrollable Content */}
         <div className="scrollbar-thin flex-1 divide-y divide-[var(--border-hairline)] overflow-y-auto px-4">
+          {/* Quick Presets */}
+          <section className="space-y-2.5 py-4">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              <span>{t.settings.presetsSection}</span>
+            </h3>
+            <div className="grid grid-cols-3 gap-1.5">
+              {presets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onApplyPreset(preset.label, preset.patch)}
+                  className={`ui-transition rounded-xl border px-2 py-2 text-[11px] font-semibold active:scale-[0.97] ${
+                    preset.active
+                      ? 'border-[var(--accent-primary-40)] bg-[var(--bg-active)] text-[var(--accent-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
           {/* Layout & Direction */}
           <section className="space-y-3 py-4">
             <h3 className="text-xs font-semibold text-[var(--text-primary)]">
@@ -433,13 +560,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <h3 className="mb-2 text-xs font-semibold text-[var(--text-primary)]">
               {t.settings.behaviorSection}
             </h3>
-            <SwitchRow
-              label={t.settings.autoDiscoverSiblings}
-              checked={settings.autoDiscoverSiblings}
-              onChange={(autoDiscoverSiblings) =>
-                onUpdateSettings({ autoDiscoverSiblings })
-              }
-            />
+            {!isAndroid && (
+              <SwitchRow
+                label={t.settings.autoDiscoverSiblings}
+                checked={settings.autoDiscoverSiblings}
+                onChange={(autoDiscoverSiblings) =>
+                  onUpdateSettings({ autoDiscoverSiblings })
+                }
+              />
+            )}
             <SwitchRow
               label={t.settings.autoNextChapter}
               checked={settings.autoNextChapter}
@@ -454,6 +583,29 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 onUpdateSettings({ showPageNumbers })
               }
             />
+            {isAndroid && (
+              <>
+                <SwitchRow
+                  label={t.settings.keepScreenOn}
+                  checked={settings.keepScreenOn}
+                  onChange={(keepScreenOn) => onUpdateSettings({ keepScreenOn })}
+                />
+                <SwitchRow
+                  label={t.settings.volumeKeyPaging}
+                  checked={settings.volumeKeyPaging}
+                  onChange={(volumeKeyPaging) =>
+                    onUpdateSettings({ volumeKeyPaging })
+                  }
+                />
+                <SwitchRow
+                  label={t.settings.immersiveMode}
+                  checked={settings.immersiveMode}
+                  onChange={(immersiveMode) =>
+                    onUpdateSettings({ immersiveMode })
+                  }
+                />
+              </>
+            )}
           </section>
 
           {/* Appearance & Language */}
@@ -462,15 +614,21 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {t.settings.appearanceSection}
             </h3>
 
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
-              {(['dark', 'light'] as Theme[]).map((th) => {
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
+              {(['light', 'dark', 'amoled'] as Theme[]).map((th) => {
                 const active = settings.theme === th
+                const label =
+                  th === 'light'
+                    ? t.settings.themeLight
+                    : th === 'amoled'
+                      ? t.settings.themeAmoled
+                      : t.settings.themeDark
                 return (
                   <button
                     key={th}
                     type="button"
                     onClick={() => onUpdateSettings({ theme: th })}
-                    className={`ui-transition flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.97] ${
+                    className={`ui-transition flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold active:scale-[0.97] ${
                       active
                         ? 'bg-[var(--bg-elevated-solid)] text-[var(--accent-primary)] shadow-xs'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -478,12 +636,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   >
                     {th === 'dark' ? (
                       <Moon className="h-3.5 w-3.5" />
+                    ) : th === 'amoled' ? (
+                      <Contrast className="h-3.5 w-3.5" />
                     ) : (
                       <Sun className="h-3.5 w-3.5" />
                     )}
-                    <span>
-                      {th === 'dark' ? t.settings.themeDark : t.settings.themeLight}
-                    </span>
+                    <span>{label}</span>
                   </button>
                 )
               })}
@@ -509,6 +667,47 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 )
               })}
             </div>
+          </section>
+
+          {/* Storage & Cache */}
+          <section className="space-y-3 py-4">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <HardDrive className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              <span>{t.settings.storageSection}</span>
+            </h3>
+
+            <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">{t.settings.ramCacheLabel}</span>
+                <span dir="ltr" className="tabular-mono font-semibold text-[var(--text-primary)]">
+                  {formatSize(storageStats.cacheBytes)}
+                </span>
+              </div>
+              {isAndroid && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">{t.settings.tempCacheLabel}</span>
+                  <span dir="ltr" className="tabular-mono font-semibold text-[var(--text-primary)]">
+                    {formatSize(tempStats.bytes)}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">{t.settings.coversCacheLabel}</span>
+                <span dir="ltr" className="tabular-mono font-semibold text-[var(--text-primary)]">
+                  {formatSize(storageStats.coversBytes)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={clearingCache}
+              onClick={() => void handleClearCache()}
+              className="ui-transition flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{clearingCache ? t.settings.clearingCache : t.settings.clearCacheBtn}</span>
+            </button>
           </section>
         </div>
       </aside>

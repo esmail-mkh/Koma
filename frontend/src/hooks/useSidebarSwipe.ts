@@ -1,7 +1,8 @@
 import { useRef } from 'react'
 import type { TouchEvent } from 'react'
 
-const EDGE_WIDTH = 52
+const EDGE_MIN_INSET = 18
+const EDGE_MAX_OFFSET = 96
 const MIN_SWIPE = 64
 
 export function useSidebarSwipe(enabled: boolean, openSidebar: () => void) {
@@ -20,8 +21,10 @@ export function useSidebarSwipe(enabled: boolean, openSidebar: () => void) {
 
       const touch = event.touches[0]
       const bounds = event.currentTarget.getBoundingClientRect()
-      const fromLeft = touch.clientX - bounds.left <= EDGE_WIDTH
-      const fromRight = bounds.right - touch.clientX <= EDGE_WIDTH
+      const leftDist = touch.clientX - bounds.left
+      const rightDist = bounds.right - touch.clientX
+      const fromLeft = leftDist >= EDGE_MIN_INSET && leftDist <= EDGE_MAX_OFFSET
+      const fromRight = rightDist >= EDGE_MIN_INSET && rightDist <= EDGE_MAX_OFFSET
       if (fromLeft || fromRight) {
         start.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY, direction: fromLeft ? 1 : -1 }
       }

@@ -43,6 +43,7 @@ interface ReaderViewportProps {
   onPageChange: (pageIndex: number, scrollRatio: number) => void
   onZoomDelta: (deltaPercent: number) => void
   onZoomSet: (zoomPercent: number) => void
+  onZoomReset: () => void
   onPrevChapter: () => void
   onNextChapter: () => void
   onMiddleClickArea: () => void
@@ -342,6 +343,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       onPageChange,
       onZoomDelta,
       onZoomSet,
+      onZoomReset,
       onPrevChapter,
       onNextChapter,
       onMiddleClickArea,
@@ -379,6 +381,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     settingsRef.current = settings
     const onZoomSetRef = useRef(onZoomSet)
     onZoomSetRef.current = onZoomSet
+    const onZoomResetRef = useRef(onZoomReset)
+    onZoomResetRef.current = onZoomReset
+    const handlePagedSideRef = useRef<(side: 'left' | 'right') => void>(() => {})
     const pagesLengthRef = useRef(pages.length)
     pagesLengthRef.current = pages.length
     const isRTLRef = useRef(isRTL)
@@ -391,6 +396,18 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     })
     const wasPinchGestureRef = useRef<boolean>(false)
     const suppressNextTapUntilRef = useRef<number>(0)
+    const lastTouchEndTimeRef = useRef<number>(0)
+    const lastSingleTapRef = useRef<{ x: number; y: number; t: number } | null>(null)
+    const pendingTapTimerRef = useRef<number | null>(null)
+    const touchGestureRef = useRef<{
+      id: number
+      startX: number
+      startY: number
+      startT: number
+      moved: boolean
+      startScrollLeft: number
+      maxScrollX: number
+    } | null>(null)
     const pinchBadgeTimerRef = useRef<number | null>(null)
     const [pinchZoomBadge, setPinchZoomBadge] = useState<number | null>(null)
 
@@ -481,9 +498,31 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         }
       }
 
+      const showZoomBadge = (pct: number) => {
+        setPinchZoomBadge(pct)
+        if (pinchBadgeTimerRef.current !== null) {
+          window.clearTimeout(pinchBadgeTimerRef.current)
+        }
+        pinchBadgeTimerRef.current = window.setTimeout(() => {
+          setPinchZoomBadge(null)
+        }, 900)
+      }
+
       const handleTouchStart = (e: TouchEvent) => {
         setHoverZone(null)
+        const target = e.target as HTMLElement | null
+        if (target?.closest('button, a, input, select, textarea')) {
+          touchGestureRef.current = null
+          return
+        }
+
         if (e.touches.length === 2) {
+          touchGestureRef.current = null
+          lastSingleTapRef.current = null
+          if (pendingTapTimerRef.current !== null) {
+            window.clearTimeout(pendingTapTimerRef.current)
+            pendingTapTimerRef.current = null
+          }
           const dist = getTouchDist(e.touches[0], e.touches[1])
           if (dist < 10) return
           if (settingsRef.current.readerMode === 'webtoon') {
@@ -507,39 +546,151 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           wasPinchGestureRef.current = true
         } else if (e.touches.length === 1) {
           wasPinchGestureRef.current = false
+          const touch = e.touches[0]
+          const maxScrollX = Math.max(0, el.scrollWidth - el.clientWidth)
+          const normLeft =
+            isRTLRef.current && maxScrollX > 0 && el.scrollLeft <= 0
+              ? maxScrollX + el.scrollLeft
+              : el.scrollLeft
+          touchGestureRef.current = {
+            id: touch.identifier,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            startT: performance.now(),
+            moved: false,
+            startScrollLeft: normLeft,
+            maxScrollX,
+          }
         }
       }
 
       const handleTouchMove = (e: TouchEvent) => {
-        if (!pinchStateRef.current.active || e.touches.length !== 2) return
-        e.preventDefault()
-        const dist = getTouchDist(e.touches[0], e.touches[1])
-        const ratio = dist / pinchStateRef.current.startDist
-        const nextZoom = Math.max(
-          25,
-          Math.min(300, Math.round(pinchStateRef.current.startZoom * ratio)),
-        )
-        if (nextZoom !== pinchStateRef.current.lastAppliedZoom) {
-          pinchStateRef.current.lastAppliedZoom = nextZoom
-          onZoomSetRef.current(nextZoom)
-          setPinchZoomBadge(nextZoom)
-          if (pinchBadgeTimerRef.current !== null) {
-            window.clearTimeout(pinchBadgeTimerRef.current)
+        if (pinchStateRef.current.active && e.touches.length === 2) {
+          e.preventDefault()
+          const dist = getTouchDist(e.touches[0], e.touches[1])
+          const ratio = dist / pinchStateRef.current.startDist
+          const nextZoom = Math.max(
+            25,
+            Math.min(300, Math.round(pinchStateRef.current.startZoom * ratio)),
+          )
+          if (nextZoom !== pinchStateRef.current.lastAppliedZoom) {
+            pinchStateRef.current.lastAppliedZoom = nextZoom
+            onZoomSetRef.current(nextZoom)
+            showZoomBadge(nextZoom)
           }
-          pinchBadgeTimerRef.current = window.setTimeout(() => {
-            setPinchZoomBadge(null)
-          }, 900)
+          return
+        }
+
+        const gesture = touchGestureRef.current
+        if (gesture && e.touches.length === 1 && e.touches[0].identifier === gesture.id) {
+          const dx = e.touches[0].clientX - gesture.startX
+          const dy = e.touches[0].clientY - gesture.startY
+          if (Math.hypot(dx, dy) > 16) {
+            gesture.moved = true
+          }
         }
       }
 
       const handleTouchEnd = (e: TouchEvent) => {
+        const now = performance.now()
+        lastTouchEndTimeRef.current = now
+
         if (e.touches.length < 2 && pinchStateRef.current.active) {
           pinchStateRef.current.active = false
-          suppressNextTapUntilRef.current = performance.now() + 380
+          suppressNextTapUntilRef.current = now + 380
         }
         if (e.touches.length === 0 && wasPinchGestureRef.current) {
-          suppressNextTapUntilRef.current = performance.now() + 380
+          suppressNextTapUntilRef.current = now + 380
           wasPinchGestureRef.current = false
+          touchGestureRef.current = null
+          return
+        }
+
+        const gesture = touchGestureRef.current
+        if (!gesture || e.touches.length > 0) return
+        touchGestureRef.current = null
+
+        const touch = Array.from(e.changedTouches).find((t) => t.identifier === gesture.id)
+        if (!touch) return
+
+        const dx = touch.clientX - gesture.startX
+        const dy = touch.clientY - gesture.startY
+        const dt = now - gesture.startT
+
+        // Horizontal swipe paging in Single / Double modes when at horizontal edge or not zoomed wide.
+        if (
+          settingsRef.current.readerMode !== 'webtoon' &&
+          Math.abs(dx) >= 54 &&
+          Math.abs(dx) >= Math.abs(dy) * 1.4 &&
+          dt < 650
+        ) {
+          const atLeftEdge = gesture.maxScrollX <= 8 || gesture.startScrollLeft <= 6
+          const atRightEdge =
+            gesture.maxScrollX <= 8 || gesture.maxScrollX - gesture.startScrollLeft <= 6
+          const swipeSide: 'left' | 'right' = dx < 0 ? 'right' : 'left'
+          const canSwipe = swipeSide === 'right' ? atRightEdge : atLeftEdge
+          if (canSwipe) {
+            lastSingleTapRef.current = null
+            if (pendingTapTimerRef.current !== null) {
+              window.clearTimeout(pendingTapTimerRef.current)
+              pendingTapTimerRef.current = null
+            }
+            suppressNextTapUntilRef.current = now + 400
+            handlePagedSideRef.current(swipeSide)
+            return
+          }
+        }
+
+        // Double-tap zoom anywhere on reader pages.
+        if (!gesture.moved && dt < 280) {
+          const prevTap = lastSingleTapRef.current
+          if (
+            prevTap &&
+            now - prevTap.t <= 280 &&
+            Math.hypot(touch.clientX - prevTap.x, touch.clientY - prevTap.y) <= 34
+          ) {
+            lastSingleTapRef.current = null
+            if (pendingTapTimerRef.current !== null) {
+              window.clearTimeout(pendingTapTimerRef.current)
+              pendingTapTimerRef.current = null
+            }
+            suppressNextTapUntilRef.current = now + 420
+
+            const rect = el.getBoundingClientRect()
+            const tapRelX = Math.max(0, Math.min(1, (touch.clientX - rect.left) / Math.max(1, rect.width)))
+            if (settingsRef.current.readerMode === 'webtoon') {
+              const focalY = el.scrollTop + (touch.clientY - rect.top)
+              const pageIdx = findPageIndexAtY(pageElsRef.current, pagesLengthRef.current, focalY)
+              const pageEl = pageElsRef.current.get(pageIdx)
+              const withinY = pageEl
+                ? Math.max(0, Math.min(1, (focalY - pageEl.offsetTop) / Math.max(1, pageEl.offsetHeight)))
+                : 0.5
+              scrollAnchorRef.current = {
+                atTop: false,
+                atBottom: false,
+                pageIndex: pageIdx,
+                withinPageRatio: withinY,
+                centerXRatio: tapRelX,
+              }
+            } else {
+              pagedAnchorRef.current = {
+                centerXRatio: tapRelX,
+                centerYRatio: Math.max(0, Math.min(1, (touch.clientY - rect.top) / Math.max(1, rect.height))),
+              }
+            }
+
+            const isZoomedIn =
+              settingsRef.current.fitMode === 'custom' && settingsRef.current.zoom > 115
+            if (isZoomedIn) {
+              onZoomResetRef.current()
+              showZoomBadge(100)
+            } else {
+              onZoomSetRef.current(200)
+              showZoomBadge(200)
+            }
+            return
+          }
+          lastSingleTapRef.current = { x: touch.clientX, y: touch.clientY, t: now }
         }
       }
 
@@ -1050,6 +1201,22 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
         onPrevChapter()
       }
     }
+    handlePagedSideRef.current = handlePagedSideAction
+
+    const scheduleOrRunSingleTap = (action: () => void) => {
+      const fromTouch = performance.now() - lastTouchEndTimeRef.current < 160
+      if (!fromTouch) {
+        action()
+        return
+      }
+      if (pendingTapTimerRef.current !== null) {
+        window.clearTimeout(pendingTapTimerRef.current)
+      }
+      pendingTapTimerRef.current = window.setTimeout(() => {
+        pendingTapTimerRef.current = null
+        action()
+      }, 210)
+    }
 
     if (isLoadingChapter) {
       return (
@@ -1079,7 +1246,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           onClick={(e) => {
             if (performance.now() < suppressNextTapUntilRef.current) return
             if ((e.target as HTMLElement).closest('button, a, input')) return
-            onMiddleClickArea()
+            scheduleOrRunSingleTap(onMiddleClickArea)
           }}
           className={`relative flex-1 overflow-auto bg-[var(--bg-canvas)] ${
             isMobileViewport
@@ -1267,11 +1434,11 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       if (relX > el.clientWidth - 16 || relY > el.clientHeight - 16) return
 
       if (relX < rect.width * 0.28) {
-        handlePagedSideAction('left')
+        scheduleOrRunSingleTap(() => handlePagedSideAction('left'))
       } else if (relX > rect.width * 0.72) {
-        handlePagedSideAction('right')
+        scheduleOrRunSingleTap(() => handlePagedSideAction('right'))
       } else {
-        onMiddleClickArea()
+        scheduleOrRunSingleTap(onMiddleClickArea)
       }
     }
 

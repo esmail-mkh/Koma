@@ -1,5 +1,5 @@
 export type Language = 'en' | 'fa'
-export type Theme = 'dark' | 'light'
+export type Theme = 'dark' | 'light' | 'amoled'
 export type FitMode = 'width' | 'height' | 'original' | 'custom'
 export type ReaderMode = 'webtoon' | 'single' | 'double'
 export type ReadingDirection = 'ltr' | 'rtl'
@@ -26,6 +26,9 @@ export interface ReaderSettings {
   autoDiscoverSiblings: boolean
   autoNextChapter: boolean
   showPageNumbers: boolean
+  keepScreenOn: boolean
+  volumeKeyPaging: boolean
+  immersiveMode: boolean
   sidebarOpen: boolean
   filters: ImageFilters
   windowWidth: number
@@ -62,6 +65,9 @@ export interface SiblingChapter {
   extension: string
   isCurrent: boolean
   index: number
+  lastPage?: number
+  totalPages?: number
+  completed?: boolean
 }
 
 export interface ChapterContent {
@@ -87,6 +93,48 @@ export interface HistoryEntry {
   scrollRatio: number
   updatedAt: string
   bookmarked: boolean
+  coverUrl?: string
+}
+
+export interface OpenProgressEvent {
+  stage: 'scan' | 'archive' | 'done' | string
+  current: number
+  total: number
+  label: string
+}
+
+export interface StorageStats {
+  cachePages: number
+  cacheBytes: number
+  coversBytes: number
+}
+
+export interface AndroidLibraryRoot {
+  uri: string
+  name: string
+  docId: string
+}
+
+export interface AndroidLibraryEntry {
+  docId: string
+  name: string
+  isDir: boolean
+  ext: string
+  sizeBytes: number
+}
+
+export interface AndroidImportProgress {
+  requestId: string
+  copiedBytes: number
+  totalBytes: number
+  filesCopied: number
+  totalFiles: number
+  label: string
+}
+
+export interface TempCacheStats {
+  bytes: number
+  files: number
 }
 
 export interface AppInfo {
@@ -111,7 +159,7 @@ export interface ToastMessage {
   message: string
 }
 
-export type ActiveModal = 'none' | 'about' | 'shortcuts'
+export type ActiveModal = 'none' | 'about' | 'shortcuts' | 'library'
 
 export const DEFAULT_FILTERS: ImageFilters = {
   brightness: 100,
@@ -134,6 +182,9 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   autoDiscoverSiblings: true,
   autoNextChapter: false,
   showPageNumbers: true,
+  keepScreenOn: true,
+  volumeKeyPaging: true,
+  immersiveMode: true,
   sidebarOpen: true,
   filters: { ...DEFAULT_FILTERS },
   windowWidth: 1360,

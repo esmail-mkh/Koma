@@ -32,6 +32,24 @@ type SiblingChapter struct {
 	Extension  string `json:"extension"`
 	IsCurrent  bool   `json:"isCurrent"`
 	Index      int    `json:"index"`
+	LastPage   int    `json:"lastPage,omitempty"`
+	TotalPages int    `json:"totalPages,omitempty"`
+	Completed  bool   `json:"completed,omitempty"`
+}
+
+// OpenProgressEvent reports backend loading progress when opening folders or archives.
+type OpenProgressEvent struct {
+	Stage   string `json:"stage"` // "scan" | "archive" | "done"
+	Current int    `json:"current"`
+	Total   int    `json:"total"`
+	Label   string `json:"label"`
+}
+
+// StorageStats reports in-memory cache and disk thumbnail cache sizes.
+type StorageStats struct {
+	CachePages  int   `json:"cachePages"`
+	CacheBytes  int64 `json:"cacheBytes"`
+	CoversBytes int64 `json:"coversBytes"`
 }
 
 // ChapterContent holds the full payload for the active chapter.
@@ -61,7 +79,7 @@ type ImageFilters struct {
 // ReaderSettings persists user preferences and window geometry.
 type ReaderSettings struct {
 	Language             string       `json:"language"`         // "en" | "fa"
-	Theme                string       `json:"theme"`            // "dark" | "light"
+	Theme                string       `json:"theme"`            // "dark" | "light" | "amoled"
 	Zoom                 float64      `json:"zoom"`             // Percentage, default 100
 	FitMode              string       `json:"fitMode"`          // "width" | "height" | "original" | "custom"
 	ReaderMode           string       `json:"readerMode"`       // "webtoon" | "single" | "double"
@@ -72,6 +90,9 @@ type ReaderSettings struct {
 	AutoDiscoverSiblings bool         `json:"autoDiscoverSiblings"`
 	AutoNextChapter      bool         `json:"autoNextChapter"`
 	ShowPageNumbers      bool         `json:"showPageNumbers"`
+	KeepScreenOn         bool         `json:"keepScreenOn"`
+	VolumeKeyPaging      bool         `json:"volumeKeyPaging"`
+	ImmersiveMode        bool         `json:"immersiveMode"`
 	SidebarOpen          bool         `json:"sidebarOpen"`
 	Filters              ImageFilters `json:"filters"`
 	WindowWidth          int          `json:"windowWidth"`
@@ -90,6 +111,7 @@ type HistoryEntry struct {
 	ScrollRatio float64 `json:"scrollRatio"`
 	UpdatedAt   string  `json:"updatedAt"` // RFC3339 timestamp
 	Bookmarked  bool    `json:"bookmarked"`
+	CoverURL    string  `json:"coverUrl,omitempty"`
 }
 
 // AppInfo exposes application metadata and local data paths.
@@ -125,6 +147,9 @@ func DefaultReaderSettings() ReaderSettings {
 		AutoDiscoverSiblings: true,
 		AutoNextChapter:      false,
 		ShowPageNumbers:      true,
+		KeepScreenOn:         true,
+		VolumeKeyPaging:      true,
+		ImmersiveMode:        true,
 		SidebarOpen:          true,
 		Filters: ImageFilters{
 			Brightness: 100,

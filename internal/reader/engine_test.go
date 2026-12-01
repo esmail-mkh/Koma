@@ -3,6 +3,7 @@ package reader
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -12,9 +13,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"manga-reader/internal/models"
 	"manga-reader/internal/storage"
 )
 
@@ -562,5 +565,70 @@ func TestWailsPickerSiblingsAndImageGrouping(t *testing.T) {
 	}
 	if len(imgRes2.Chapters) != 4 {
 		t.Fatalf("expected 4 total chapters after second image batch, got %d", len(imgRes2.Chapters))
+	}
+}
+
+func TestCoverGenerationSiblingProgressAndCancelOpen(t *testing.T) {
+	engine, store := newTestEngine(t)
+	seriesDir := t.TempDir()
+
+	ch1Dir := filepath.Join(seriesDir, "Ch01")
+	ch2Dir := filepath.Join(seriesDir, "Ch02")
+	writeFile(t, filepath.Join(ch1Dir, "001.png"), makePNGBytes(t, 440, 660))
+	writeFile(t, filepath.Join(ch1Dir, "002.png"), makePNGBytes(t, 440, 660))
+	writeFile(t, filepath.Join(ch2Dir, "001.png"), makePNGBytes(t, 440, 660))
+
+	if err := store.UpdateProgress(ch1Dir, "Ch01", "folder", 1, 2, 1.0); err != nil {
+		t.Fatalf("UpdateProgress failed: %v", err)
+	}
+
+	var events []models.OpenProgressEvent
+	engine.SetProgressCallback(func(ev models.OpenProgressEvent) {
+		events = append(events, ev)
+	})
+
+	res, err := engine.OpenPaths([]string{ch2Dir})
+	if err != nil {
+		t.Fatalf("OpenPaths ch2 failed: %v", err)
+	}
+	if len(events) == 0 || events[len(events)-1].Stage != "done" {
+		t.Fatalf("expected progress events ending in done, got %+v", events)
+	}
+	if res.Active == nil || len(res.Active.Siblings) != 2 {
+		t.Fatalf("expected 2 siblings, got %+v", res.Active)
+	}
+	if !res.Active.Siblings[0].Completed || res.Active.Siblings[0].TotalPages != 2 {
+		t.Fatalf("expected Ch01 sibling marked Completed with TotalPages=2, got %+v", res.Active.Siblings[0])
+	}
+
+	coverID := store.HistoryIDForPath(ch2Dir)
+	deadline := time.Now().Add(2 * time.Second)
+	for !store.HasCover(coverID) && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !store.HasCover(coverID) {
+		t.Fatalf("expected async cover generated for %s", ch2Dir)
+	}
+
+	// Serve cover via MediaHandler and reject invalid traversal IDs.
+	handler := engine.MediaHandler()
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/manga-media/cover/"+coverID+".jpg", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" || rec.Body.Len() == 0 {
+		t.Fatalf("expected 200 image/jpeg cover, got code=%d ct=%q len=%d", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+	}
+
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/manga-media/cover/bad-id.jpg", nil))
+	if recBad.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for invalid cover id, got %d", recBad.Code)
+	}
+
+	// Verify canceled context stops OpenPathsWithContext cleanly.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = engine.OpenPathsWithContext(canceledCtx, []string{ch1Dir})
+	if !strings.Contains(fmt.Sprint(err), "canceled") {
+		t.Fatalf("expected context canceled error, got %v", err)
 	}
 }

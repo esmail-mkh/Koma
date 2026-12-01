@@ -494,6 +494,21 @@ public class WailsBridge {
         });
     }
 
+    public boolean isInitialized() {
+        return initialized;
+    }
+
+    /**
+     * Finish the host Activity cleanly (used when user confirms exit via double Back).
+     */
+    public void finishActivity() {
+        mainHandler.post(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                activity.finish();
+            }
+        });
+    }
+
     /**
      * Keep the screen on (1) or release the hold (0) via FLAG_KEEP_SCREEN_ON.
      */
@@ -503,6 +518,60 @@ public class WailsBridge {
                 activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             } else {
                 activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+    }
+
+    /**
+     * Synchronize Android status/navigation bars with app theme and immersive reader state.
+     */
+    public void setSystemUi(final String theme, final boolean immersiveHidden) {
+        mainHandler.post(() -> {
+            try {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                final boolean isLight = "light".equals(theme);
+                final boolean isAmoled = "amoled".equals(theme);
+                final int barColor = isLight ? 0xFFF6F5F0 : (isAmoled ? 0xFF000000 : 0xFF0B0E17);
+
+                final android.view.Window window = activity.getWindow();
+                window.setStatusBarColor(barColor);
+                window.setNavigationBarColor(barColor);
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowInsetsController controller = window.getInsetsController();
+                    if (controller != null) {
+                        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        controller.setSystemBarsAppearance(isLight ? mask : 0, mask);
+                        controller.setSystemBarsBehavior(
+                                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                        if (immersiveHidden) {
+                            controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                        } else {
+                            controller.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                        }
+                    }
+                } else {
+                    int vis = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+                    if (isLight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    }
+                    if (isLight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vis |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    if (immersiveHidden) {
+                        vis |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                    }
+                    window.getDecorView().setSystemUiVisibility(vis);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "setSystemUi failed", e);
             }
         });
     }

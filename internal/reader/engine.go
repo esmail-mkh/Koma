@@ -40,6 +40,9 @@ type Engine struct {
 
 	probeSem    chan struct{}
 	prefetchSem chan struct{}
+	coverSem    chan struct{}
+	progressMu  sync.RWMutex
+	progressFn  func(models.OpenProgressEvent)
 	baseCtx     context.Context
 	baseCancel  context.CancelFunc
 }
@@ -54,8 +57,32 @@ func NewEngine(store *storage.Store, cacheBudgetBytes int64) *Engine {
 		order:       []string{},
 		probeSem:    make(chan struct{}, dimWorkerCount),
 		prefetchSem: make(chan struct{}, 4),
+		coverSem:    make(chan struct{}, 2),
 		baseCtx:     ctx,
 		baseCancel:  cancel,
+	}
+}
+
+// SetProgressCallback registers an optional callback for open/scan progress updates.
+func (e *Engine) SetProgressCallback(fn func(models.OpenProgressEvent)) {
+	e.progressMu.Lock()
+	e.progressFn = fn
+	e.progressMu.Unlock()
+}
+
+func (e *Engine) emitProgress(ev models.OpenProgressEvent) {
+	e.progressMu.RLock()
+	fn := e.progressFn
+	e.progressMu.RUnlock()
+	if fn != nil {
+		fn(ev)
+	}
+}
+
+// ClearMemoryCache clears all cached pages from RAM without closing open chapters.
+func (e *Engine) ClearMemoryCache() {
+	if e.cache != nil {
+		e.cache.Clear()
 	}
 }
 
@@ -72,6 +99,14 @@ func (e *Engine) Close() {
 
 // OpenPaths inspects files/folders/archives, opens chapters smoothly, restores progress, and activates the target chapter.
 func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
+	return e.OpenPathsWithContext(e.baseCtx, paths)
+}
+
+// OpenPathsWithContext inspects paths with cancellation and progress updates.
+func (e *Engine) OpenPathsWithContext(ctx context.Context, paths []string) (*models.OpenResult, error) {
+	if ctx == nil {
+		ctx = e.baseCtx
+	}
 	result := &models.OpenResult{
 		Chapters: []models.ChapterSummary{},
 		Errors:   []string{},
@@ -106,6 +141,9 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 	var items []openItem
 
 	for _, raw := range paths {
+		if ctx.Err() != nil {
+			return &models.OpenResult{Chapters: e.listChapterSummaries(), Errors: []string{}}, context.Canceled
+		}
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
 			continue
@@ -178,7 +216,27 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 		}
 	}
 
-	for _, item := range items {
+	totalItems := len(items)
+	for itemIdx, item := range items {
+		if ctx.Err() != nil {
+			e.emitProgress(models.OpenProgressEvent{Stage: "done", Current: itemIdx, Total: totalItems, Label: ""})
+			return &models.OpenResult{Chapters: e.listChapterSummaries(), Errors: []string{}}, context.Canceled
+		}
+		itemLabel := filepath.Base(item.path)
+		if itemLabel == "." || itemLabel == "" {
+			itemLabel = item.path
+		}
+		stage := "scan"
+		if item.kind == targetArchive {
+			stage = "archive"
+		}
+		e.emitProgress(models.OpenProgressEvent{
+			Stage:   stage,
+			Current: itemIdx,
+			Total:   totalItems,
+			Label:   itemLabel,
+		})
+
 		switch item.kind {
 		case targetArchive:
 			if existingID := e.findExistingBySourceAndPath("archive", item.path); existingID != "" {
@@ -228,9 +286,15 @@ func (e *Engine) OpenPaths(paths []string) (*models.OpenResult, error) {
 		}
 	}
 
+	e.emitProgress(models.OpenProgressEvent{Stage: "done", Current: totalItems, Total: totalItems, Label: ""})
+
 	// Start dimension probing in background for newly added folder/zip chapters.
 	for _, ch := range newlyOpened {
 		e.startBackgroundDimensionProbe(ch)
+	}
+
+	if ctx.Err() != nil {
+		return &models.OpenResult{Chapters: e.listChapterSummaries(), Errors: []string{}}, context.Canceled
 	}
 
 	if firstTargetID != "" {
@@ -471,6 +535,9 @@ func (e *Engine) ActivateChapter(chapterID string) (*models.ChapterContent, erro
 
 	// Probe dimensions synchronously for the immediate viewport window within a tight latency budget.
 	e.probeInitialWindow(ch, startIdx)
+
+	// Warm page 0 cover thumbnail asynchronously for history cards.
+	e.ensureCoverThumbnailAsync(ch)
 
 	// Start RAR sequential stream if needed and warm upcoming pages + adjacent chapter.
 	if ch.kind == kindRar && ch.rarManager != nil {
@@ -846,21 +913,32 @@ func (e *Engine) discoverSiblingsForChapter(ch *loadedChapter) []models.SiblingC
 		return []models.SiblingChapter{}
 	}
 	summary := ch.summary
+	var siblings []models.SiblingChapter
 	if len(ch.zipSiblings) > 0 {
-		siblings := slices.Clone(ch.zipSiblings)
+		siblings = slices.Clone(ch.zipSiblings)
 		for i := range siblings {
 			siblings[i].IsCurrent = siblings[i].Path == summary.Path
 		}
-		return siblings
+	} else if summary.ParentDir == "" || runtime.GOOS == "android" || isWailsPickerPath(summary.Path) || isWailsPickerPath(summary.ParentDir) {
+		return []models.SiblingChapter{}
+	} else if summary.SourceType != "folder" && summary.SourceType != "archive" {
+		return []models.SiblingChapter{}
+	} else {
+		siblings = DiscoverSiblings(summary.ParentDir, summary.Path)
 	}
 
-	if summary.ParentDir == "" || runtime.GOOS == "android" || isWailsPickerPath(summary.Path) || isWailsPickerPath(summary.ParentDir) {
-		return []models.SiblingChapter{}
+	if e.store != nil {
+		for i := range siblings {
+			if entry, ok := e.store.LookupEntry(siblings[i].Path); ok {
+				siblings[i].LastPage = entry.LastPage
+				siblings[i].TotalPages = entry.TotalPages
+				if entry.TotalPages > 0 && (entry.LastPage >= entry.TotalPages-1 || entry.ScrollRatio >= 0.96) {
+					siblings[i].Completed = true
+				}
+			}
+		}
 	}
-	if summary.SourceType != "folder" && summary.SourceType != "archive" {
-		return []models.SiblingChapter{}
-	}
-	return DiscoverSiblings(summary.ParentDir, summary.Path)
+	return siblings
 }
 
 // DiscoverSiblings scans parentDir for sibling archives and sibling folders containing >= 1 image.

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   Bookmark,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Keyboard,
+  Play,
   Sparkles,
 } from 'lucide-react'
 import { formatRelativeTime, interpolate, TranslationStrings } from '../i18n'
@@ -28,6 +29,38 @@ interface WelcomeScreenProps {
   onOpenShortcuts: () => void
 }
 
+const CoverThumb: React.FC<{
+  coverUrl?: string
+  title: string
+  className?: string
+  iconSize?: string
+}> = ({ coverUrl, title, className = 'h-14 w-10', iconSize = 'h-4 w-4' }) => {
+  const [failed, setFailed] = useState(false)
+  if (coverUrl && !failed) {
+    return (
+      <img
+        src={coverUrl}
+        alt={title}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className={`${className} shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] object-cover shadow-sm`}
+      />
+    )
+  }
+  return (
+    <div
+      className={`${className} flex shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-gradient-to-br from-indigo-500/20 via-violet-500/15 to-rose-500/20 text-[var(--accent-primary)]`}
+    >
+      <BookOpen className={iconSize} />
+    </div>
+  )
+}
+
+function calcProgressPct(entry: HistoryEntry): number {
+  if (!entry.totalPages || entry.totalPages <= 0) return 0
+  return Math.min(100, Math.max(2, Math.round(((entry.lastPage + 1) / entry.totalPages) * 100)))
+}
+
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   t,
   history,
@@ -43,21 +76,45 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenHistoryTab,
   onOpenShortcuts,
 }) => {
+  const latest = history[0] ?? null
   const recent = history.slice(0, 6)
 
+  const folderCard = canPickFolder && (
+    <div
+      className={`mr-fade-up ${isAndroid ? 'col-span-2' : ''}`}
+      style={{ animationDelay: isAndroid ? '60ms' : '190ms' }}
+    >
+      <button
+        type="button"
+        onClick={onOpenFolder}
+        className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+      >
+        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
+          <FolderOpen className="h-5 w-5" />
+        </div>
+        <span className="text-sm font-semibold text-[var(--text-primary)]">
+          {isAndroid ? t.fileManager.title : t.welcome.openFolderTitle}
+        </span>
+        <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+          {isAndroid ? t.fileManager.description : t.welcome.openFolderDesc}
+        </span>
+      </button>
+    </div>
+  )
+
   return (
-    <div className="scrollbar-thin flex flex-1 flex-col items-center overflow-y-auto bg-[var(--bg-canvas)] px-4 pt-8 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
-      <div className="my-auto w-full max-w-3xl space-y-8">
+    <div className="scrollbar-thin flex flex-1 flex-col items-center overflow-y-auto bg-[var(--bg-canvas)] px-4 pt-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
+      <div className="my-auto w-full max-w-3xl space-y-6 sm:space-y-8">
         {/* Clean Focal Welcome Header */}
         <div className="mr-fade-up flex flex-col items-center text-center">
-          <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-lg">
-            <BookOpen className="h-8 w-8" />
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-lg sm:mb-5 sm:h-16 sm:w-16">
+            <BookOpen className="h-7 w-7 sm:h-8 sm:w-8" />
           </div>
 
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+          <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
             {t.welcome.headline}
           </h1>
-          <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-2 max-w-xl text-xs leading-relaxed text-[var(--text-secondary)] sm:mt-2.5 sm:text-sm">
             {canPickFolder && !isAndroid ? t.welcome.subheadline : t.welcome.subheadlineMobile}
           </p>
 
@@ -68,6 +125,67 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           )}
         </div>
 
+        {/* Resume Last Read Spotlight */}
+        {latest && (
+          <div className="mr-fade-up" style={{ animationDelay: '40ms' }}>
+            <button
+              type="button"
+              onClick={() => onOpenHistoryEntry(latest)}
+              className="group ui-transition relative flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border border-[var(--accent-primary-40)] bg-[var(--bg-surface)] p-3.5 text-start shadow-md hover:-translate-y-0.5 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.99] sm:gap-4 sm:p-4"
+            >
+              <CoverThumb
+                coverUrl={latest.coverUrl}
+                title={latest.title}
+                className="h-20 w-14 sm:h-24 sm:w-16"
+                iconSize="h-6 w-6"
+              />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-[var(--bg-active)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-primary)]">
+                    {t.welcome.continueTitle}
+                  </span>
+                  {latest.bookmarked && (
+                    <Bookmark
+                      className="h-3.5 w-3.5 text-amber-400"
+                      fill="currentColor"
+                    />
+                  )}
+                </div>
+
+                <h2 className="truncate text-sm font-bold text-[var(--text-primary)] sm:text-base">
+                  {latest.title}
+                </h2>
+
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)]">
+                  {latest.totalPages > 0 && (
+                    <span className="font-semibold tabular-nums text-[var(--accent-primary)]">
+                      {interpolate(t.sidebar.resumePage, {
+                        page: Math.min(latest.totalPages, latest.lastPage + 1),
+                        total: latest.totalPages,
+                      })}
+                    </span>
+                  )}
+                  <span>{formatRelativeTime(latest.updatedAt, t)}</span>
+                </div>
+
+                {latest.totalPages > 0 && (
+                  <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent-primary)]"
+                      style={{ width: `${calcProgressPct(latest)}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <span className="ui-transition inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3.5 text-xs font-semibold text-white shadow-sm group-hover:bg-[var(--accent-primary-hover)] sm:px-4">
+                <Play className="h-3.5 w-3.5" fill="currentColor" />
+                <span className="hidden sm:inline">{t.welcome.continueResume}</span>
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Action Grid */}
         <div
           className={`grid ${
@@ -76,7 +194,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               : 'grid-cols-2 gap-2.5 sm:gap-3'
           }`}
         >
-          <div className="mr-fade-up" style={{ animationDelay: '70ms' }}>
+          {isAndroid && folderCard}
+
+          <div className="mr-fade-up" style={{ animationDelay: '90ms' }}>
             <button
               type="button"
               onClick={onOpenImages}
@@ -94,7 +214,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </button>
           </div>
 
-          <div className="mr-fade-up" style={{ animationDelay: '130ms' }}>
+          <div className="mr-fade-up" style={{ animationDelay: '140ms' }}>
             <button
               type="button"
               onClick={onOpenArchives}
@@ -112,30 +232,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </button>
           </div>
 
-          {canPickFolder && (
-            <div className={`mr-fade-up ${isAndroid ? 'col-span-2' : ''}`} style={{ animationDelay: '190ms' }}>
-              <button
-                type="button"
-                onClick={onOpenFolder}
-                className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
-              >
-                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
-                  <FolderOpen className="h-5 w-5" />
-                </div>
-                <span className="text-sm font-semibold text-[var(--text-primary)]">
-                  {isAndroid ? t.fileManager.title : t.welcome.openFolderTitle}
-                </span>
-                <span className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                  {isAndroid ? t.fileManager.description : t.welcome.openFolderDesc}
-                </span>
-              </button>
-            </div>
-          )}
+          {!isAndroid && folderCard}
         </div>
 
         {/* Standalone Browser Demo Quick Trigger */}
         {isStandaloneBrowser && (
-          <div className="mr-fade-up flex justify-center" style={{ animationDelay: '220ms' }}>
+          <div className="mr-fade-up flex justify-center" style={{ animationDelay: '210ms' }}>
             <button
               type="button"
               onClick={onOpenDemo}
@@ -147,7 +249,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </div>
         )}
 
-        {/* Recent Reads */}
+        {/* Recent Reads with Cover Thumbnails */}
         {recent.length > 0 && (
           <div
             className="mr-fade-up rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
@@ -167,41 +269,54 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {recent.map((item) => (
-                <button
-                  key={item.path}
-                  type="button"
-                  onClick={() => onOpenHistoryEntry(item)}
-                  title={item.path}
-                  className="ui-transition flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-start hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      {item.bookmarked && (
-                        <Bookmark
-                          className="h-3.5 w-3.5 shrink-0 text-amber-400"
-                          fill="currentColor"
-                        />
-                      )}
-                      <span className="truncate text-xs font-medium text-[var(--text-primary)]">
-                        {item.title}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                      {item.totalPages > 0 && (
-                        <span className="font-medium tabular-nums text-[var(--accent-primary)]">
-                          {interpolate(t.sidebar.resumePage, {
-                            page: Math.min(item.totalPages, item.lastPage + 1),
-                            total: item.totalPages,
-                          })}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {recent.map((item) => {
+                const pct = calcProgressPct(item)
+                return (
+                  <button
+                    key={item.path}
+                    type="button"
+                    onClick={() => onOpenHistoryEntry(item)}
+                    title={item.path}
+                    className="ui-transition flex items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
+                  >
+                    <CoverThumb coverUrl={item.coverUrl} title={item.title} />
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {item.bookmarked && (
+                          <Bookmark
+                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                            fill="currentColor"
+                          />
+                        )}
+                        <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+                          {item.title}
                         </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                        {item.totalPages > 0 && (
+                          <span className="font-medium tabular-nums text-[var(--accent-primary)]">
+                            {interpolate(t.sidebar.resumePage, {
+                              page: Math.min(item.totalPages, item.lastPage + 1),
+                              total: item.totalPages,
+                            })}
+                          </span>
+                        )}
+                        <span>{formatRelativeTime(item.updatedAt, t)}</span>
+                      </div>
+                      {item.totalPages > 0 && (
+                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent-primary)] opacity-80"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       )}
-                      <span>{formatRelativeTime(item.updatedAt, t)}</span>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                )
+              })}
             </div>
           </div>
         )}

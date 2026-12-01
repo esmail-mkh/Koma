@@ -22,6 +22,20 @@ export function ActivateChapter(chapterId: string): $CancellablePromise<models$0
 }
 
 /**
+ * CancelOpen requests cancellation of an in-flight OpenPaths operation.
+ */
+export function CancelOpen(): $CancellablePromise<void> {
+    return $Call.ByID(3501485099);
+}
+
+/**
+ * ClearCache clears the in-memory page cache (keeping active chapter handles valid).
+ */
+export function ClearCache(): $CancellablePromise<void> {
+    return $Call.ByID(4073765884);
+}
+
+/**
  * ClearHistory clears reading history.
  */
 export function ClearHistory(): $CancellablePromise<void> {
@@ -40,6 +54,13 @@ export function CloseAllChapters(): $CancellablePromise<void> {
  */
 export function CloseChapter(chapterId: string): $CancellablePromise<void> {
     return $Call.ByID(2488817888, chapterId);
+}
+
+/**
+ * DeleteHistoryEntry removes a single reading history entry and its cached cover thumbnail.
+ */
+export function DeleteHistoryEntry(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1556051678, path);
 }
 
 /**
@@ -71,6 +92,13 @@ export function GetSettings(): $CancellablePromise<models$0.ReaderSettings> {
 }
 
 /**
+ * GetStorageStats returns current RAM page cache and disk cover cache statistics.
+ */
+export function GetStorageStats(): $CancellablePromise<models$0.StorageStats> {
+    return $Call.ByID(1921400859);
+}
+
+/**
  * OpenAnyFilesDialog opens a file picker for images or archives.
  */
 export function OpenAnyFilesDialog(): $CancellablePromise<models$0.OpenResult | null> {
@@ -99,7 +127,7 @@ export function OpenExternalURL(url: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenFolderDialog opens a folder picker for a chapter or series directory.
+ * OpenFolderDialog opens a folder picker or the Android library browser.
  */
 export function OpenFolderDialog(): $CancellablePromise<models$0.OpenResult | null> {
     return $Call.ByID(3350279665);

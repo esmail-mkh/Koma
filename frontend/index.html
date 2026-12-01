@@ -9,8 +9,11 @@
       var savedTheme = localStorage.getItem('mr_theme_cache');
       var savedLang = localStorage.getItem('mr_lang_cache');
       if (savedTheme === 'light') {
-        document.documentElement.classList.remove('dark');
+        document.documentElement.classList.remove('dark', 'amoled');
+      } else if (savedTheme === 'amoled') {
+        document.documentElement.classList.add('dark', 'amoled');
       } else {
+        document.documentElement.classList.remove('amoled');
         document.documentElement.classList.add('dark');
       }
       if (savedLang === 'fa') {

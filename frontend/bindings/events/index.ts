@@ -13,3 +13,8 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
  */
 export const FilesDropped = "files-dropped";
 
+/**
+ * Name of the custom event "open-progress".
+ */
+export const OpenProgress = "open-progress";
+

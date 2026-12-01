@@ -18,6 +18,7 @@ var assets embed.FS
 
 func init() {
 	application.RegisterEvent[*models.OpenResult]("files-dropped")
+	application.RegisterEvent[models.OpenProgressEvent]("open-progress")
 }
 
 func main() {

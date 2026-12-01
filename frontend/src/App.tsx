@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { System } from '@wailsio/runtime'
 import { AboutModal } from './components/AboutModal'
+import { AndroidLibraryModal } from './components/AndroidLibraryModal'
 import { DragDropOverlay } from './components/DragDropOverlay'
 import { FloatingHud } from './components/FloatingHud'
 import { ReaderViewport, ReaderViewportHandle } from './components/ReaderViewport'
@@ -31,10 +32,12 @@ import {
   DEFAULT_SETTINGS,
   HistoryEntry,
   ImageFilters,
+  OpenProgressEvent,
   OpenResult,
   PlatformInfo,
   ReaderMode,
   ReaderSettings,
+  Theme,
   ToastMessage,
 } from './types/reader'
 
@@ -92,6 +95,7 @@ export function App() {
   const [zenVisible, setZenVisible] = useState<boolean>(true)
   const [zenBannerVisible, setZenBannerVisible] = useState<boolean>(false)
   const [isLoadingChapter, setIsLoadingChapter] = useState<boolean>(false)
+  const [openProgress, setOpenProgress] = useState<OpenProgressEvent | null>(null)
   const [isDraggingFiles, setIsDraggingFiles] = useState<boolean>(false)
   const [autoScrollPlaying, setAutoScrollPlaying] = useState<boolean>(false)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
@@ -102,6 +106,9 @@ export function App() {
   const saveTimerRef = useRef<number | null>(null)
   const progressTimerRef = useRef<number | null>(null)
   const zenTimerRef = useRef<number | null>(null)
+  const lastAndroidBackAtRef = useRef<number>(0)
+  const androidBackHandlerRef = useRef<() => void>(() => {})
+  const volumeKeyHandlerRef = useRef<(direction: 'up' | 'down') => void>(() => {})
   const activeChapterRef = useRef<ChapterContent | null>(null)
   const windowLockedRef = useRef<boolean>(false)
   windowLockedRef.current = isMaximized || isFullscreen || platformInfo.isMobile
@@ -126,7 +133,12 @@ export function App() {
     ? mobileSidebarOpen && !isFullscreen
     : settings.sidebarOpen && !isFullscreen
   const sidebarSwipe = useSidebarSwipe(
-    isAndroid && !effectiveSidebarOpen && !settingsOpen && !thumbnailsOpen && activeModal === 'none',
+    isAndroid &&
+      !effectiveSidebarOpen &&
+      !settingsOpen &&
+      !thumbnailsOpen &&
+      activeModal === 'none' &&
+      (!activeChapter || settings.readerMode === 'webtoon'),
     () => setMobileSidebarOpen(true),
   )
 
@@ -168,17 +180,50 @@ export function App() {
     setToasts((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
-  // Sync HTML attributes for Dark/Light theme and LTR/RTL direction
+  // Sync HTML attributes for Light / Dark / AMOLED theme and LTR/RTL direction
   useEffect(() => {
     const root = document.documentElement
-    if (settings.theme === 'dark') {
-      root.classList.add('dark')
+    if (settings.theme === 'light') {
+      root.classList.remove('dark', 'amoled')
+    } else if (settings.theme === 'amoled') {
+      root.classList.add('dark', 'amoled')
     } else {
-      root.classList.remove('dark')
+      root.classList.remove('amoled')
+      root.classList.add('dark')
     }
     root.lang = settings.language
     root.dir = settings.language === 'fa' ? 'rtl' : 'ltr'
   }, [settings.theme, settings.language])
+
+  // Synchronize Android system bars, wake lock, and hardware volume paging
+  useEffect(() => {
+    if (!isAndroid) return
+    api.android.setKeepAwake(Boolean(settings.keepScreenOn && activeChapter))
+    api.android.setSystemUi(
+      settings.theme,
+      Boolean(activeChapter && settings.immersiveMode && mobileHudHidden),
+    )
+    api.android.setVolumeKeyPaging(
+      Boolean(
+        settings.volumeKeyPaging &&
+          activeChapter &&
+          activeModal === 'none' &&
+          !settingsOpen &&
+          !thumbnailsOpen,
+      ),
+    )
+  }, [
+    isAndroid,
+    activeChapter,
+    settings.keepScreenOn,
+    settings.theme,
+    settings.immersiveMode,
+    settings.volumeKeyPaging,
+    mobileHudHidden,
+    activeModal,
+    settingsOpen,
+    thumbnailsOpen,
+  ])
 
   // Flush any pending progress update immediately
   const flushProgress = useCallback(() => {
@@ -325,6 +370,23 @@ export function App() {
     const unlistenIntentFiles = api.onIntentFiles(drainPendingIntentFiles)
     drainPendingIntentFiles()
 
+    const unlistenOpenProgress = api.onOpenProgress((ev) => {
+      if (!mounted) return
+      if (ev.stage === 'done') {
+        setOpenProgress(null)
+      } else {
+        setOpenProgress(ev)
+      }
+    })
+
+    const unlistenAndroidBack = api.android.onBack(() => {
+      if (mounted) androidBackHandlerRef.current()
+    })
+
+    const unlistenVolumeKey = api.android.onVolumeKey((dir) => {
+      if (mounted) volumeKeyHandlerRef.current(dir)
+    })
+
     let resizeTimer: number | null = null
     const handleResize = () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -344,6 +406,9 @@ export function App() {
       unlistenFileDrop()
       unlistenDrop()
       unlistenIntentFiles()
+      unlistenOpenProgress()
+      unlistenAndroidBack()
+      unlistenVolumeKey()
       window.removeEventListener('resize', handleResize)
       window.removeEventListener('beforeunload', handleUnload)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -884,9 +949,41 @@ export function App() {
       return
     }
     if (!platformInfo.canPickFolder) return
+    if (isAndroid && api.android.hasLibraryBridge()) {
+      setActiveModal('library')
+      return
+    }
     const res = await api.openFolderDialog().catch(() => null)
     handleOpenResult(res)
-  }, [standaloneBrowser, platformInfo.canPickFolder, handleOpenResult])
+  }, [standaloneBrowser, platformInfo.canPickFolder, isAndroid, handleOpenResult])
+
+  const handleOpenImportedPath = useCallback(
+    async (path: string) => {
+      if (!path) return
+      flushProgress()
+      setIsLoadingChapter(true)
+      try {
+        const res = await api.openPaths([path])
+        handleOpenResult(res)
+      } catch {
+        pushToast(t.toasts.openFailed, 'error')
+      } finally {
+        setIsLoadingChapter(false)
+        setOpenProgress(null)
+      }
+    },
+    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+  )
+
+  const handleCancelLoading = useCallback(() => {
+    intentLoadingRef.current = false
+    api.cancelOpen()
+    if (isAndroid) {
+      api.android.cancelImport()
+    }
+    setIsLoadingChapter(false)
+    setOpenProgress(null)
+  }, [isAndroid])
 
   const handleOpenAny = useCallback(async () => {
     if (standaloneBrowser) {
@@ -908,6 +1005,7 @@ export function App() {
         pushToast(t.toasts.openFailed, 'error')
       } finally {
         setIsLoadingChapter(false)
+        setOpenProgress(null)
       }
     },
     [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
@@ -970,11 +1068,45 @@ export function App() {
     [refreshHistory, pushToast, t.toasts.bookmarkAdded, t.toasts.bookmarkRemoved],
   )
 
+  const handleDeleteHistoryEntry = useCallback(
+    async (entry: HistoryEntry) => {
+      await api.deleteHistoryEntry(entry.path).catch(() => {})
+      setHistory((prev) => prev.filter((item) => item.path !== entry.path))
+      pushToast(t.toasts.historyEntryRemoved, 'info')
+    },
+    [pushToast, t.toasts.historyEntryRemoved],
+  )
+
   const handleClearHistory = useCallback(async () => {
     await api.clearHistory().catch(() => {})
     setHistory([])
     pushToast(t.toasts.historyCleared, 'info')
   }, [pushToast, t.toasts.historyCleared])
+
+  const cycleTheme = useCallback(() => {
+    const order: Theme[] = ['dark', 'amoled', 'light']
+    const next = order[(order.indexOf(settings.theme) + 1) % order.length]
+    updateSettings({ theme: next })
+  }, [settings.theme, updateSettings])
+
+  const handleApplyPreset = useCallback(
+    (presetName: string, patch: Partial<ReaderSettings>) => {
+      setAutoScrollPlaying(false)
+      updateSettings(patch)
+      pushToast(interpolate(t.toasts.presetApplied, { name: presetName }), 'success')
+    },
+    [pushToast, t.toasts.presetApplied, updateSettings],
+  )
+
+  const handleClearCacheDone = useCallback(
+    async (freedLabel: string) => {
+      if (isAndroid && activeChapterRef.current) {
+        await closeAllChapters()
+      }
+      pushToast(interpolate(t.toasts.cacheCleared, { size: freedLabel }), 'success')
+    },
+    [closeAllChapters, isAndroid, pushToast, t.toasts.cacheCleared],
+  )
 
   const toggleFullscreen = useCallback(async () => {
     if (platformInfo.isMobile) return
@@ -1038,6 +1170,55 @@ export function App() {
     },
   })
 
+  androidBackHandlerRef.current = () => {
+    if (activeModal !== 'none') {
+      setActiveModal('none')
+      return
+    }
+    if (settingsOpen) {
+      setSettingsOpen(false)
+      return
+    }
+    if (thumbnailsOpen) {
+      setThumbnailsOpen(false)
+      return
+    }
+    if (isMobileViewport && mobileSidebarOpen) {
+      setMobileSidebarOpen(false)
+      return
+    }
+    if (activeChapter) {
+      flushProgress()
+      setAutoScrollPlaying(false)
+      setMobileHudHidden(false)
+      setActiveChapter(null)
+      lastAndroidBackAtRef.current = performance.now()
+      pushToast(t.toasts.returnedToLibrary, 'info')
+      return
+    }
+    const now = performance.now()
+    if (now - lastAndroidBackAtRef.current < 2000) {
+      api.android.finishApp()
+    } else {
+      lastAndroidBackAtRef.current = now
+      pushToast(t.toasts.pressBackAgainToExit, 'info')
+    }
+  }
+
+  volumeKeyHandlerRef.current = (dir) => {
+    if (!activeChapter || activeModal !== 'none' || settingsOpen || thumbnailsOpen) {
+      return
+    }
+    if (settings.readerMode === 'webtoon') {
+      const step = Math.max(240, Math.round(window.innerHeight * 0.65))
+      viewportRef.current?.scrollStep(dir === 'down' ? step : -step)
+    } else if (dir === 'down') {
+      handleNextPage()
+    } else {
+      handlePrevPage()
+    }
+  }
+
   const activePageLabel = activeChapter
     ? `${currentPage + 1} / ${activeChapter.pages.length}`
     : undefined
@@ -1088,9 +1269,8 @@ export function App() {
         onOpenArchives={() => void handleOpenArchives()}
         onOpenFolder={() => void handleOpenFolder()}
         onOpenAny={() => void handleOpenAny()}
-        onToggleTheme={() =>
-          updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-        }
+        onCycleTheme={cycleTheme}
+        onSelectTheme={(theme) => updateSettings({ theme })}
         onToggleLanguage={() =>
           updateSettings({ language: settings.language === 'en' ? 'fa' : 'en' })
         }
@@ -1144,6 +1324,7 @@ export function App() {
             void handleOpenHistoryEntry(entry)
           }}
           onToggleHistoryBookmark={(entry) => void toggleHistoryBookmark(entry)}
+          onDeleteHistoryEntry={(entry) => void handleDeleteHistoryEntry(entry)}
           onClearHistory={() => void handleClearHistory()}
           onCloseDrawer={() => setMobileSidebarOpen(false)}
         />
@@ -1163,6 +1344,7 @@ export function App() {
             onPageChange={handlePageChange}
             onZoomDelta={applyZoomDelta}
             onZoomSet={setZoomLevel}
+            onZoomReset={resetZoom}
             onPrevChapter={goPrevChapter}
             onNextChapter={goNextChapter}
             onMiddleClickArea={() => {
@@ -1174,9 +1356,39 @@ export function App() {
             }}
           />
         ) : isLoadingChapter ? (
-          <div className="mr-fade-in flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
-            <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
-            <p className="text-sm font-medium">{t.reader.loadingChapter}</p>
+          <div className="mr-fade-in flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)] px-6 text-center text-[var(--text-secondary)]">
+            <Loader2 className="h-8 w-8 animate-spin text-[var(--accent-primary)]" />
+            <div className="w-full max-w-xs space-y-2">
+              <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                {openProgress && openProgress.total > 0 && openProgress.label
+                  ? interpolate(t.reader.openingStage, {
+                      label: openProgress.label,
+                      current: Math.min(openProgress.total, openProgress.current + 1),
+                      total: openProgress.total,
+                    })
+                  : t.reader.loadingChapter}
+              </p>
+              {openProgress && openProgress.total > 0 && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-150"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(8, Math.round(((openProgress.current + 1) / openProgress.total) * 100)),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelLoading}
+              className="ui-transition rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
+            >
+              {t.reader.cancelLoading}
+            </button>
           </div>
         ) : (
           <WelcomeScreen
@@ -1268,15 +1480,27 @@ export function App() {
       <SettingsDrawer
         t={t}
         isOpen={settingsOpen}
+        isAndroid={isAndroid}
         settings={settings}
         coverOffset={coverOffset}
         onToggleCoverOffset={() => setCoverOffset((v) => !v)}
         onUpdateSettings={updateSettings}
+        onApplyPreset={handleApplyPreset}
         onUpdateFilters={updateFilters}
+        onClearCacheDone={(sizeLabel) => void handleClearCacheDone(sizeLabel)}
         onClose={() => setSettingsOpen(false)}
       />
 
       {/* Modals */}
+      <AndroidLibraryModal
+        t={t}
+        language={settings.language}
+        isOpen={activeModal === 'library'}
+        onOpenImportedPath={(path) => void handleOpenImportedPath(path)}
+        onError={(msg) => pushToast(msg, 'error')}
+        onClose={() => setActiveModal('none')}
+      />
+
       <AboutModal
         t={t}
         isOpen={activeModal === 'about'}

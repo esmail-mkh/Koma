@@ -30,6 +30,11 @@ func (e *Engine) MediaHandler() http.Handler {
 			return
 		}
 
+		if parts[0] == "cover" {
+			e.serveCoverThumbnail(w, r, parts[1])
+			return
+		}
+
 		chapterID := parts[0]
 		pageIndex, err := strconv.Atoi(parts[1])
 		if err != nil || pageIndex < 0 {
@@ -67,9 +72,42 @@ func (e *Engine) MediaHandler() http.Handler {
 			return
 		}
 
+		if pageIndex == 0 {
+			e.saveCoverFromBytesAsync(ch.summary.Path, data)
+		}
+
 		w.Header().Set("Content-Type", DetectImageMIME(pg.name, data))
 		http.ServeContent(w, r, pg.name, pg.modTime, bytes.NewReader(data))
 	})
+}
+
+func (e *Engine) serveCoverThumbnail(w http.ResponseWriter, r *http.Request, rawName string) {
+	if e.store == nil {
+		http.NotFound(w, r)
+		return
+	}
+	id := strings.TrimSuffix(rawName, ".jpg")
+	coverPath, err := e.store.CoverFilePath(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(coverPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil || stat.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Content-Type", "image/jpeg")
+	http.ServeContent(w, r, id+".jpg", stat.ModTime(), f)
 }
 
 func (e *Engine) serveDiskImage(w http.ResponseWriter, r *http.Request, ch *loadedChapter, pg internalPage) {

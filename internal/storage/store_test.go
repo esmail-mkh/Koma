@@ -298,3 +298,70 @@ func TestLegacyMigrationPartialNonOverwriting(t *testing.T) {
 		t.Fatalf("expected missing history.json migrated, got %d entries", len(komaStore.GetHistory()))
 	}
 }
+
+func TestAmoledThemeDeleteHistoryAndCoverHelpers(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "EMKH_Apps", "Koma")
+	store, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+
+	s := store.GetSettings()
+	if !s.KeepScreenOn || !s.VolumeKeyPaging || !s.ImmersiveMode {
+		t.Fatalf("expected KeepScreenOn, VolumeKeyPaging, ImmersiveMode defaults true: %+v", s)
+	}
+
+	s.Theme = "amoled"
+	s.KeepScreenOn = false
+	if err := store.SaveSettings(s); err != nil {
+		t.Fatalf("SaveSettings amoled failed: %v", err)
+	}
+	if store.GetSettings().Theme != "amoled" || store.GetSettings().KeepScreenOn {
+		t.Fatalf("unexpected persisted amoled/keepScreenOn settings: %+v", store.GetSettings())
+	}
+
+	p1 := filepath.Join(t.TempDir(), "ch01.cbz")
+	p2 := filepath.Join(t.TempDir(), "ch02.cbz")
+	if err := store.UpdateProgress(p1, "Ch 1", "archive", 5, 10, 0.5); err != nil {
+		t.Fatalf("UpdateProgress p1 failed: %v", err)
+	}
+	if err := store.UpdateProgress(p2, "Ch 2", "archive", 9, 10, 1.0); err != nil {
+		t.Fatalf("UpdateProgress p2 failed: %v", err)
+	}
+
+	id1 := store.HistoryIDForPath(p1)
+	if err := store.SaveCoverBytes(id1, []byte("fakejpeg")); err != nil {
+		t.Fatalf("SaveCoverBytes failed: %v", err)
+	}
+	if !store.HasCover(id1) {
+		t.Fatalf("expected HasCover true for %s", id1)
+	}
+	if store.CoversSizeBytes() <= 0 {
+		t.Fatalf("expected positive CoversSizeBytes")
+	}
+
+	hist := store.GetHistory()
+	foundCover := false
+	for _, entry := range hist {
+		if entry.ID == id1 && strings.Contains(entry.CoverURL, id1) {
+			foundCover = true
+		}
+	}
+	if !foundCover {
+		t.Fatalf("expected CoverURL populated in GetHistory(): %+v", hist)
+	}
+
+	if err := store.DeleteHistoryEntry(p1); err != nil {
+		t.Fatalf("DeleteHistoryEntry failed: %v", err)
+	}
+	if store.HasCover(id1) {
+		t.Fatalf("expected deleted entry cover file removed")
+	}
+	if len(store.GetHistory()) != 1 {
+		t.Fatalf("expected 1 remaining history entry, got %d", len(store.GetHistory()))
+	}
+
+	if _, err := store.CoverFilePath("../evil"); err == nil {
+		t.Fatalf("expected traversal CoverFilePath rejected")
+	}
+}

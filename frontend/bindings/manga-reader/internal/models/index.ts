@@ -7,9 +7,11 @@ export type {
     ChapterSummary,
     HistoryEntry,
     ImageFilters,
+    OpenProgressEvent,
     OpenResult,
     PageInfo,
     PlatformInfo,
     ReaderSettings,
-    SiblingChapter
+    SiblingChapter,
+    StorageStats
 } from "./models.js";

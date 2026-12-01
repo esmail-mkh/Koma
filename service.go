@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"manga-reader/internal/models"
 	"manga-reader/internal/reader"
@@ -27,9 +28,11 @@ const (
 
 // KomaService exposes the backend API bound to the Wails v3 frontend.
 type KomaService struct {
-	ctx    context.Context
-	store  *storage.Store
-	engine *reader.Engine
+	ctx        context.Context
+	store      *storage.Store
+	engine     *reader.Engine
+	openMu     sync.Mutex
+	openCancel context.CancelFunc
 }
 
 // NewKomaService creates a new KomaService backed by the default storage directory.
@@ -44,9 +47,15 @@ func NewKomaService() *KomaService {
 
 // NewKomaServiceWithStore creates a new KomaService backed by the supplied store.
 func NewKomaServiceWithStore(store *storage.Store) *KomaService {
+	engine := reader.NewEngine(store, reader.DefaultCacheBudgetBytes)
+	engine.SetProgressCallback(func(ev models.OpenProgressEvent) {
+		if app := application.Get(); app != nil {
+			app.Event.Emit("open-progress", ev)
+		}
+	})
 	return &KomaService{
 		store:  store,
-		engine: reader.NewEngine(store, reader.DefaultCacheBudgetBytes),
+		engine: engine,
 	}
 }
 
@@ -181,12 +190,40 @@ func (s *KomaService) ToggleBookmark(path, title, sourceType string, page, total
 	return s.store.ToggleBookmark(path, title, sourceType, page, totalPages)
 }
 
+// DeleteHistoryEntry removes a single reading history entry and its cached cover thumbnail.
+func (s *KomaService) DeleteHistoryEntry(path string) error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.DeleteHistoryEntry(path)
+}
+
 // ClearHistory clears reading history.
 func (s *KomaService) ClearHistory() error {
 	if s.store == nil {
 		return errors.New("storage unavailable")
 	}
 	return s.store.ClearHistory()
+}
+
+// GetStorageStats returns current RAM page cache and disk cover cache statistics.
+func (s *KomaService) GetStorageStats() models.StorageStats {
+	stats := models.StorageStats{}
+	if s.engine != nil {
+		stats.CachePages, stats.CacheBytes = s.engine.CacheStats()
+	}
+	if s.store != nil {
+		stats.CoversBytes = s.store.CoversSizeBytes()
+	}
+	return stats
+}
+
+// ClearCache clears the in-memory page cache (keeping active chapter handles valid).
+func (s *KomaService) ClearCache() error {
+	if s.engine != nil {
+		s.engine.ClearMemoryCache()
+	}
+	return nil
 }
 
 func (s *KomaService) openMultiFileDialog(app *application.App, dlg *application.OpenFileDialogStruct) (*models.OpenResult, error) {
@@ -267,12 +304,47 @@ func (s *KomaService) OpenAnyFilesDialog() (*models.OpenResult, error) {
 	return s.openMultiFileDialog(app, dlg)
 }
 
+// CancelOpen requests cancellation of an in-flight OpenPaths operation.
+func (s *KomaService) CancelOpen() {
+	s.openMu.Lock()
+	cancel := s.openCancel
+	s.openMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 // OpenPaths opens files or folders directly from dropped or CLI paths.
 func (s *KomaService) OpenPaths(paths []string) (*models.OpenResult, error) {
 	if s.engine == nil {
 		return nil, errors.New("reader engine unavailable")
 	}
-	return s.engine.OpenPaths(paths)
+
+	parentCtx := s.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
+
+	s.openMu.Lock()
+	if s.openCancel != nil {
+		s.openCancel()
+	}
+	s.openCancel = cancel
+	s.openMu.Unlock()
+
+	defer func() {
+		cancel()
+		s.openMu.Lock()
+		s.openCancel = nil
+		s.openMu.Unlock()
+	}()
+
+	res, err := s.engine.OpenPathsWithContext(ctx, paths)
+	if errors.Is(err, context.Canceled) {
+		return res, nil
+	}
+	return res, err
 }
 
 // ActivateChapter switches the active chapter and returns its pages and siblings.

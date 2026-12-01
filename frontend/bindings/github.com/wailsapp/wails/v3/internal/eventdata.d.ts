@@ -13,6 +13,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "files-dropped": models$0.OpenResult | null;
+            "open-progress": models$0.OpenProgressEvent;
         }
     }
 }

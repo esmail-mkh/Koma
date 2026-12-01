@@ -23,6 +23,7 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.webkit.ConsoleMessage;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -33,6 +34,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
@@ -54,6 +56,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * MainActivity hosts the WebView and manages the Wails application lifecycle.
@@ -79,6 +82,9 @@ public class MainActivity extends AppCompatActivity {
     // The Go-side dialog ID of the in-flight file picker (-1 when idle)
     private int pendingFilePickerCallbackID = -1;
     private KomaFileBrowser fileBrowser;
+    private KomaLibraryManager libraryManager;
+    private volatile boolean volumeKeyPagingEnabled = false;
+    private volatile AtomicBoolean activeIntentCancelFlag;
     private static final int PHOTO_CAPTURE_REQUEST = 7002;
     private static final int VIDEO_CAPTURE_REQUEST = 7003;
     private static final int CAMERA_PERMISSION_REQUEST = 7010;
@@ -110,9 +116,24 @@ public class MainActivity extends AppCompatActivity {
         // Initialize the native Go library
         bridge = new WailsBridge(this);
         bridge.initialize();
+        libraryManager = new KomaLibraryManager(this, bridge);
 
         // Set up WebView
         setupWebView();
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                } else if (bridge != null && bridge.isInitialized()) {
+                    bridge.emitEvent("koma:android-back", "{}");
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
 
         // Load the application
         loadApplication();
@@ -253,7 +274,8 @@ public class MainActivity extends AppCompatActivity {
         });
 
         // Add JavaScript interface for Go communication
-        webView.addJavascriptInterface(new WailsJSBridge(bridge, webView), "wails");
+        webView.setBackgroundColor(0xFF0B0E17);
+        webView.addJavascriptInterface(new WailsJSBridge(this, bridge, webView), "wails");
 
         // A WebChromeClient is required for HTML <input type="file"> elements to
         // work; without onShowFileChooser the WebView silently ignores clicks on
@@ -561,6 +583,10 @@ public class MainActivity extends AppCompatActivity {
             if (fileBrowser != null) fileBrowser.onFolderResult(resultCode, data);
             return;
         }
+        if (requestCode == KomaLibraryManager.ADD_LIBRARY_ROOT_REQUEST) {
+            if (libraryManager != null) libraryManager.onAddRootResult(resultCode, data);
+            return;
+        }
         if (requestCode == WEBVIEW_FILE_CHOOSER_REQUEST) {
             if (webViewFileChooserCallback == null) {
                 return;
@@ -666,19 +692,49 @@ public class MainActivity extends AppCompatActivity {
         }
 
         final String intentType = intent.getType();
+        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        this.activeIntentCancelFlag = cancelFlag;
         bridge.beginPendingOpenFilesImport();
         new Thread(() -> {
             List<String> paths = new ArrayList<>();
             List<String> errors = new ArrayList<>();
-            for (Uri uri : uris) {
-                String path = copyUriToCache(uri, intentType);
-                if (path != null) {
-                    paths.add(path);
+            try {
+                for (Uri uri : uris) {
+                    if (cancelFlag.get()) {
+                        break;
+                    }
+                    String path = copyUriToCache(uri, intentType, cancelFlag);
+                    if (cancelFlag.get()) {
+                        if (path != null) {
+                            File pf = new File(path);
+                            if (pf.getParentFile() != null) {
+                                deleteDirectory(pf.getParentFile());
+                            }
+                        }
+                        break;
+                    }
+                    if (path != null) {
+                        paths.add(path);
+                    } else {
+                        errors.add(getString(R.string.intent_open_error));
+                    }
+                }
+            } finally {
+                if (this.activeIntentCancelFlag == cancelFlag) {
+                    this.activeIntentCancelFlag = null;
+                }
+                if (cancelFlag.get()) {
+                    for (String p : paths) {
+                        File pf = new File(p);
+                        if (pf.getParentFile() != null) {
+                            deleteDirectory(pf.getParentFile());
+                        }
+                    }
+                    bridge.finishPendingOpenFilesImport(new ArrayList<>(), new ArrayList<>());
                 } else {
-                    errors.add(getString(R.string.intent_open_error));
+                    bridge.finishPendingOpenFilesImport(paths, errors);
                 }
             }
-            bridge.finishPendingOpenFilesImport(paths, errors);
         }, "koma-intent-open").start();
     }
 
@@ -739,12 +795,12 @@ public class MainActivity extends AppCompatActivity {
      */
     @Nullable
     private String copyUriToCache(@Nullable Uri uri) {
-        return copyUriToCache(uri, null);
+        return copyUriToCache(uri, null, null);
     }
 
     @Nullable
-    private String copyUriToCache(@Nullable Uri uri, @Nullable String fallbackMimeType) {
-        if (uri == null) {
+    private String copyUriToCache(@Nullable Uri uri, @Nullable String fallbackMimeType, @Nullable AtomicBoolean cancelFlag) {
+        if (uri == null || (cancelFlag != null && cancelFlag.get())) {
             return null;
         }
         String scheme = uri.getScheme();
@@ -783,6 +839,10 @@ public class MainActivity extends AppCompatActivity {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buf)) > 0) {
+                    if (cancelFlag != null && cancelFlag.get()) {
+                        deleteDirectory(dir);
+                        return null;
+                    }
                     os.write(buf, 0, n);
                 }
             }
@@ -1284,6 +1344,90 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    KomaLibraryManager getLibraryManager() {
+        return libraryManager;
+    }
+
+    void setVolumeKeyPagingEnabled(boolean enabled) {
+        this.volumeKeyPagingEnabled = enabled;
+    }
+
+    void cancelActiveImports() {
+        AtomicBoolean intentFlag = this.activeIntentCancelFlag;
+        if (intentFlag != null) {
+            intentFlag.set(true);
+        }
+        if (libraryManager != null) {
+            libraryManager.cancelImport();
+        }
+    }
+
+    String getTempCacheStatsJson() {
+        long[] stats = new long[]{0L, 0L};
+        accumulateDirStats(new File(getCacheDir(), "koma-library"), stats);
+        accumulateDirStats(new File(getCacheDir(), "wails-picker"), stats);
+        try {
+            return new JSONObject()
+                    .put("bytes", stats[0])
+                    .put("files", stats[1])
+                    .toString();
+        } catch (Exception e) {
+            return "{\"bytes\":0,\"files\":0}";
+        }
+    }
+
+    String clearTempCacheJson() {
+        cancelActiveImports();
+        long[] stats = new long[]{0L, 0L};
+        File libDir = new File(getCacheDir(), "koma-library");
+        File pickerDir = new File(getCacheDir(), "wails-picker");
+        accumulateDirStats(libDir, stats);
+        accumulateDirStats(pickerDir, stats);
+        if (libDir.exists()) {
+            deleteDirectory(libDir);
+        }
+        if (pickerDir.exists()) {
+            deleteDirectory(pickerDir);
+        }
+        try {
+            return new JSONObject()
+                    .put("bytes", stats[0])
+                    .put("files", stats[1])
+                    .toString();
+        } catch (Exception e) {
+            return "{\"bytes\":0,\"files\":0}";
+        }
+    }
+
+    private static void accumulateDirStats(@Nullable File dir, long[] out) {
+        if (dir == null || !dir.exists()) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                accumulateDirStats(child, out);
+            } else {
+                out[0] += Math.max(0L, child.length());
+                out[1] += 1L;
+            }
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (volumeKeyPagingEnabled && bridge != null && bridge.isInitialized()) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    String dir = (code == KeyEvent.KEYCODE_VOLUME_UP) ? "up" : "down";
+                    bridge.emitEvent("koma:volume-key", "{\"direction\":\"" + dir + "\"}");
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -1293,15 +1437,6 @@ public class MainActivity extends AppCompatActivity {
         }
         if (webView != null) {
             webView.destroy();
-        }
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
         }
     }
 }

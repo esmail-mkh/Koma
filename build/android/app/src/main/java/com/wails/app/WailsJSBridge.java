@@ -20,10 +20,12 @@ public class WailsJSBridge {
     // Pooled threads avoid unbounded thread creation under high call volume.
     private static final ExecutorService executor = Executors.newCachedThreadPool();
 
+    private final MainActivity activity;
     private final WailsBridge bridge;
     private final WebView webView;
 
-    public WailsJSBridge(WailsBridge bridge, WebView webView) {
+    public WailsJSBridge(MainActivity activity, WailsBridge bridge, WebView webView) {
+        this.activity = activity;
         this.bridge = bridge;
         this.webView = webView;
     }
@@ -122,6 +124,81 @@ public class WailsJSBridge {
     @JavascriptInterface
     public String consumePendingOpenFiles() {
         return bridge.consumePendingOpenFilesJson();
+    }
+
+    @JavascriptInterface
+    public void setKeepAwake(boolean enabled) {
+        bridge.setKeepAwake(enabled ? 1 : 0);
+    }
+
+    @JavascriptInterface
+    public void setSystemUi(String theme, boolean immersiveHidden) {
+        bridge.setSystemUi(theme != null ? theme : "dark", immersiveHidden);
+    }
+
+    @JavascriptInterface
+    public void setVolumeKeyPaging(boolean enabled) {
+        if (activity != null) {
+            activity.setVolumeKeyPagingEnabled(enabled);
+        }
+    }
+
+    @JavascriptInterface
+    public void finishApp() {
+        bridge.finishActivity();
+    }
+
+    @JavascriptInterface
+    public String getLibraryRoots() {
+        KomaLibraryManager mgr = activity != null ? activity.getLibraryManager() : null;
+        return mgr != null ? mgr.getRootsJson() : "[]";
+    }
+
+    @JavascriptInterface
+    public void addLibraryRoot() {
+        KomaLibraryManager mgr = activity != null ? activity.getLibraryManager() : null;
+        if (mgr != null) {
+            mgr.requestAddRoot();
+        }
+    }
+
+    @JavascriptInterface
+    public String removeLibraryRoot(String treeUri) {
+        KomaLibraryManager mgr = activity != null ? activity.getLibraryManager() : null;
+        return mgr != null ? mgr.removeRoot(treeUri) : "[]";
+    }
+
+    @JavascriptInterface
+    public void listLibraryEntries(String requestId, String treeUri, String docId) {
+        KomaLibraryManager mgr = activity != null ? activity.getLibraryManager() : null;
+        if (mgr != null) {
+            mgr.listEntriesAsync(requestId, treeUri, docId);
+        }
+    }
+
+    @JavascriptInterface
+    public void importLibraryEntry(String requestId, String treeUri, String docId, String name, boolean isDir) {
+        KomaLibraryManager mgr = activity != null ? activity.getLibraryManager() : null;
+        if (mgr != null) {
+            mgr.importEntryAsync(requestId, treeUri, docId, name, isDir);
+        }
+    }
+
+    @JavascriptInterface
+    public void cancelImport() {
+        if (activity != null) {
+            activity.cancelActiveImports();
+        }
+    }
+
+    @JavascriptInterface
+    public String getTempCacheStats() {
+        return activity != null ? activity.getTempCacheStatsJson() : "{\"bytes\":0,\"files\":0}";
+    }
+
+    @JavascriptInterface
+    public String clearTempCache() {
+        return activity != null ? activity.clearTempCacheJson() : "{\"bytes\":0,\"files\":0}";
     }
 
     /**

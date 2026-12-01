@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import {
   Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -8,6 +9,7 @@ import {
   Folder,
   Image as ImageIcon,
   Layers,
+  Search,
   Trash2,
   X,
 } from 'lucide-react'
@@ -41,8 +43,33 @@ interface SidebarDrawerProps {
   canNextChapter: boolean
   onOpenHistoryEntry: (entry: HistoryEntry) => void
   onToggleHistoryBookmark: (entry: HistoryEntry) => void
+  onDeleteHistoryEntry: (entry: HistoryEntry) => void
   onClearHistory: () => void
   onCloseDrawer: () => void
+}
+
+const HistoryCoverThumb: React.FC<{ coverUrl?: string; title: string; fallbackIcon: React.ReactNode }> = ({
+  coverUrl,
+  title,
+  fallbackIcon,
+}) => {
+  const [failed, setFailed] = useState(false)
+  if (coverUrl && !failed) {
+    return (
+      <img
+        src={coverUrl}
+        alt={title}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="h-12 w-9 shrink-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] object-cover"
+      />
+    )
+  }
+  return (
+    <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+      {fallbackIcon}
+    </div>
+  )
 }
 
 function getSourceIcon(sourceType: string) {
@@ -80,20 +107,40 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   canNextChapter,
   onOpenHistoryEntry,
   onToggleHistoryBookmark,
+  onDeleteHistoryEntry,
   onClearHistory,
   onCloseDrawer,
 }) => {
   const isRTL = language === 'fa'
   const [bookmarksOnly, setBookmarksOnly] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
-
-  const filteredHistory = useMemo(() => {
-    if (!bookmarksOnly) return history
-    return history.filter((item) => item.bookmarked)
-  }, [history, bookmarksOnly])
+  const [chapterQuery, setChapterQuery] = useState('')
+  const [historyQuery, setHistoryQuery] = useState('')
 
   const activeId = activeChapter?.chapter.id
   const siblings = activeChapter?.siblings ?? []
+
+  const filteredChapters = useMemo(() => {
+    const q = chapterQuery.trim().toLowerCase()
+    if (!q) return chapters
+    return chapters.filter((ch) => ch.title.toLowerCase().includes(q))
+  }, [chapters, chapterQuery])
+
+  const filteredSiblings = useMemo(() => {
+    const q = chapterQuery.trim().toLowerCase()
+    if (!q) return siblings
+    return siblings.filter((s) => s.title.toLowerCase().includes(q))
+  }, [siblings, chapterQuery])
+
+  const filteredHistory = useMemo(() => {
+    const base = bookmarksOnly ? history.filter((item) => item.bookmarked) : history
+    const q = historyQuery.trim().toLowerCase()
+    if (!q) return base
+    return base.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) || item.path.toLowerCase().includes(q),
+    )
+  }, [history, bookmarksOnly, historyQuery])
 
   const drawerContent = (
     <div
@@ -144,7 +191,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             onClick={onCloseDrawer}
             title={t.about.close}
             aria-label={t.about.close}
-            className="ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
+            className="ui-transition flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-90"
           >
             <X className="h-4 w-4" />
           </button>
@@ -154,6 +201,30 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
       {/* Tab Body */}
       {activeTab === 'chapters' ? (
         <div key="chapters" className="mr-fade-in scrollbar-thin flex flex-1 flex-col overflow-y-auto">
+          {(chapters.length > 0 || siblings.length > 0) && (
+            <div className="px-2.5 pt-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 ltr:left-2.5 rtl:right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={chapterQuery}
+                  onChange={(e) => setChapterQuery(e.target.value)}
+                  placeholder={t.sidebar.searchChapters}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1.5 ltr:pr-7 ltr:pl-8 rtl:pr-8 rtl:pl-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+                {chapterQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setChapterQuery('')}
+                    className="absolute top-1/2 ltr:right-1.5 rtl:left-1.5 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Open Chapters Header */}
           <div className="flex items-center justify-between px-3 pt-3 pb-1.5">
             <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
@@ -187,8 +258,12 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               <p className="rounded-lg border border-dashed border-[var(--border-hairline)] px-3 py-5 text-center text-xs text-[var(--text-muted)]">
                 {t.sidebar.noChaptersOpen}
               </p>
+            ) : filteredChapters.length === 0 ? (
+              <p className="px-2 py-3 text-center text-xs text-[var(--text-muted)]">
+                {t.sidebar.noMatches}
+              </p>
             ) : (
-              chapters.map((ch) => {
+              filteredChapters.map((ch) => {
                 const isActive = ch.id === activeId
                 const Icon = getSourceIcon(ch.sourceType)
                 const badge = getSourceBadge(ch.sourceType, ch.extension, t)
@@ -327,23 +402,47 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                 <p className="px-2 py-3 text-xs text-[var(--text-muted)]">
                   {t.sidebar.noNeighbors}
                 </p>
+              ) : filteredSiblings.length === 0 ? (
+                <p className="px-2 py-3 text-center text-xs text-[var(--text-muted)]">
+                  {t.sidebar.noMatches}
+                </p>
               ) : (
-                siblings.map((sib) => {
+                filteredSiblings.map((sib) => {
                   const Icon = getSourceIcon(sib.sourceType)
+                  const partialPage =
+                    !sib.completed && sib.totalPages && sib.lastPage && sib.lastPage > 0
+                      ? `${sib.lastPage + 1}/${sib.totalPages}`
+                      : ''
                   return (
                     <button
                       key={sib.path}
                       type="button"
                       onClick={() => onOpenSibling(sib.path)}
                       title={sib.path}
-                      className={`ui-transition flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start active:scale-[0.985] ${
+                      className={`ui-transition flex min-h-[38px] w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start active:scale-[0.985] ${
                         sib.isCurrent
                           ? 'bg-[var(--bg-active)] text-[var(--accent-primary)] font-semibold'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                          : sib.completed
+                            ? 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" />
                       <span className="flex-1 truncate text-xs">{sib.title}</span>
+                      {sib.completed && !sib.isCurrent && (
+                        <span
+                          title={t.sidebar.readBadge}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400"
+                        >
+                          <Check className="h-2.5 w-2.5" />
+                          <span>{t.sidebar.readBadge}</span>
+                        </span>
+                      )}
+                      {partialPage && !sib.isCurrent && (
+                        <span dir="ltr" className="tabular-mono shrink-0 text-[10px] text-[var(--accent-primary)]">
+                          {partialPage}
+                        </span>
+                      )}
                       {sib.extension && (
                         <span className="tabular-mono text-[10px] uppercase text-[var(--text-muted)]">
                           {sib.extension.replace(/^\./, '')}
@@ -359,6 +458,30 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
       ) : (
         /* History & Bookmarks Tab */
         <div key="history" className="mr-fade-in flex flex-1 flex-col overflow-hidden">
+          {history.length > 0 && (
+            <div className="border-b border-[var(--border-hairline)] px-2.5 pt-2.5 pb-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 ltr:left-2.5 rtl:right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={historyQuery}
+                  onChange={(e) => setHistoryQuery(e.target.value)}
+                  placeholder={t.sidebar.searchHistory}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1.5 ltr:pr-7 ltr:pl-8 rtl:pr-8 rtl:pl-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+                {historyQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoryQuery('')}
+                    className="absolute top-1/2 ltr:right-1.5 rtl:left-1.5 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-2">
             <div className="flex rounded-lg bg-[var(--bg-subtle)] p-0.5 text-[11px] font-medium">
               <button
@@ -423,10 +546,14 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             )}
           </div>
 
-          <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto p-2">
+          <div className="scrollbar-thin flex-1 space-y-1.5 overflow-y-auto p-2">
             {filteredHistory.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-[var(--text-muted)]">
-                {bookmarksOnly ? t.sidebar.noBookmarks : t.sidebar.noHistory}
+                {historyQuery.trim()
+                  ? t.sidebar.noMatches
+                  : bookmarksOnly
+                    ? t.sidebar.noBookmarks
+                    : t.sidebar.noHistory}
               </p>
             ) : (
               filteredHistory.map((entry) => {
@@ -438,6 +565,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         total: entry.totalPages,
                       })
                     : ''
+                const pct =
+                  entry.totalPages > 0
+                    ? Math.min(
+                        100,
+                        Math.max(3, Math.round(((entry.lastPage + 1) / entry.totalPages) * 100)),
+                      )
+                    : 0
 
                 return (
                   <div
@@ -452,14 +586,18 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         onOpenHistoryEntry(entry)
                       }
                     }}
-                    className="group ui-transition flex cursor-pointer items-start gap-2 rounded-lg border border-transparent px-2.5 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
+                    className="group ui-transition flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-2 py-2 hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
                   >
-                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                    <HistoryCoverThumb
+                      coverUrl={entry.coverUrl}
+                      title={entry.title}
+                      fallbackIcon={<Icon className="h-4 w-4 text-[var(--text-muted)]" />}
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                         {entry.title}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
                         {resumeStr && (
                           <span className="font-medium tabular-nums text-[var(--accent-primary)]">
                             {resumeStr}
@@ -467,35 +605,57 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         )}
                         <span>{formatRelativeTime(entry.updatedAt, t)}</span>
                       </div>
+                      {entry.totalPages > 0 && (
+                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent-primary)] opacity-80"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onToggleHistoryBookmark(entry)
-                      }}
-                      title={
-                        entry.bookmarked
-                          ? t.sidebar.removeBookmark
-                          : t.sidebar.toggleBookmark
-                      }
-                      aria-label={
-                        entry.bookmarked
-                          ? t.sidebar.removeBookmark
-                          : t.sidebar.toggleBookmark
-                      }
-                      className={`ui-transition flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
-                        entry.bookmarked
-                          ? 'text-amber-400 hover:bg-amber-500/15'
-                          : 'text-[var(--text-muted)] opacity-50 hover:bg-[var(--bg-hover)] group-hover:opacity-100'
-                      }`}
-                    >
-                      <Bookmark
-                        className="h-3.5 w-3.5"
-                        fill={entry.bookmarked ? 'currentColor' : 'none'}
-                      />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onToggleHistoryBookmark(entry)
+                        }}
+                        title={
+                          entry.bookmarked
+                            ? t.sidebar.removeBookmark
+                            : t.sidebar.toggleBookmark
+                        }
+                        aria-label={
+                          entry.bookmarked
+                            ? t.sidebar.removeBookmark
+                            : t.sidebar.toggleBookmark
+                        }
+                        className={`ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
+                          entry.bookmarked
+                            ? 'text-amber-400 hover:bg-amber-500/15'
+                            : 'text-[var(--text-muted)] opacity-55 hover:bg-[var(--bg-hover)] group-hover:opacity-100'
+                        }`}
+                      >
+                        <Bookmark
+                          className="h-3.5 w-3.5"
+                          fill={entry.bookmarked ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onDeleteHistoryEntry(entry)
+                        }}
+                        title={t.sidebar.deleteEntry}
+                        aria-label={t.sidebar.deleteEntry}
+                        className="ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-55 hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 )
               })

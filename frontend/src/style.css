@@ -80,6 +80,39 @@ html.dark {
   color-scheme: dark;
 }
 
+html.amoled {
+  --bg-canvas: #000000;
+  --bg-surface: #030305;
+  --bg-surface-95: rgba(0, 0, 0, 0.94);
+  --bg-elevated: rgba(8, 10, 16, 0.92);
+  --bg-elevated-solid: #090B11;
+  --bg-subtle: rgba(148, 163, 184, 0.08);
+  --bg-hover: rgba(148, 163, 184, 0.15);
+  --bg-active: rgba(99, 102, 241, 0.20);
+
+  --border-hairline: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.25);
+
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #8B99B0;
+
+  --accent-primary: #6366F1;
+  --accent-primary-hover: #818CF8;
+  --accent-primary-40: rgba(99, 102, 241, 0.42);
+  --accent-primary-50: rgba(99, 102, 241, 0.52);
+  --accent-primary-glow: rgba(99, 102, 241, 0.30);
+  --accent-warm: #F43F5E;
+  --accent-amber: #F59E0B;
+
+  --shadow-glass: 0 16px 40px -10px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-modal: 0 28px 72px -14px rgba(0, 0, 0, 0.92);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.22);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
+
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -200,6 +233,18 @@ input[type="range"].mr-slider:focus-visible {
 
 input[type="range"].mr-slider:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px var(--accent-primary-glow);
+}
+
+@media (pointer: coarse) {
+  input[type="range"].mr-slider::-webkit-slider-runnable-track {
+    height: 7px;
+  }
+
+  input[type="range"].mr-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -6.5px;
+  }
 }
 
 /* Motion Primitives & Smooth Spring-Like Easing */

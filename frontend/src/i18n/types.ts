@@ -10,7 +10,10 @@ export interface TranslationStrings {
     openAny: string
     switchToDark: string
     switchToLight: string
+    switchToAmoled: string
+    cycleTheme: string
     switchLanguage: string
+    moreActions: string
     settings: string
     shortcuts: string
     about: string
@@ -35,12 +38,17 @@ export interface TranslationStrings {
     prevChapter: string
     nextChapter: string
     currentBadge: string
+    readBadge: string
     pagesShort: string
     resumePage: string
+    searchChapters: string
+    searchHistory: string
+    noMatches: string
     bookmarksOnly: string
     allHistory: string
     clearHistory: string
     confirmClearHistory: string
+    deleteEntry: string
     cancel: string
     noHistory: string
     noBookmarks: string
@@ -54,6 +62,8 @@ export interface TranslationStrings {
     headline: string
     subheadline: string
     subheadlineMobile: string
+    continueTitle: string
+    continueResume: string
     openImagesTitle: string
     openImagesDesc: string
     openArchivesTitle: string
@@ -71,6 +81,20 @@ export interface TranslationStrings {
   fileManager: {
     title: string
     description: string
+    addFolder: string
+    removeFolder: string
+    noFolders: string
+    noFoldersHint: string
+    selectRoot: string
+    openFolderHere: string
+    upFolder: string
+    searchPlaceholder: string
+    emptyFolder: string
+    loadingFolder: string
+    importingLabel: string
+    cancel: string
+    close: string
+    itemsCount: string
   }
   dragDrop: {
     title: string
@@ -79,6 +103,8 @@ export interface TranslationStrings {
   reader: {
     pageOf: string
     loadingChapter: string
+    openingStage: string
+    cancelLoading: string
     loadingImage: string
     failedImage: string
     retry: string
@@ -119,6 +145,10 @@ export interface TranslationStrings {
   settings: {
     title: string
     close: string
+    presetsSection: string
+    presetWebtoon: string
+    presetMangaRtl: string
+    presetComicLtr: string
     readingModeSection: string
     modeWebtoon: string
     modeSingle: string
@@ -150,11 +180,21 @@ export interface TranslationStrings {
     autoDiscoverSiblings: string
     autoNextChapter: string
     showPageNumbers: string
+    keepScreenOn: string
+    volumeKeyPaging: string
+    immersiveMode: string
     appearanceSection: string
     themeLabel: string
     themeDark: string
+    themeAmoled: string
     themeLight: string
     languageLabel: string
+    storageSection: string
+    ramCacheLabel: string
+    tempCacheLabel: string
+    coversCacheLabel: string
+    clearCacheBtn: string
+    clearingCache: string
   }
   about: {
     title: string
@@ -202,12 +242,17 @@ export interface TranslationStrings {
     bookmarkAdded: string
     bookmarkRemoved: string
     historyCleared: string
+    historyEntryRemoved: string
     copiedUrl: string
     autoScrollReachedEnd: string
     switchedChapter: string
     openFailed: string
     noMoreChapters: string
     addedChapters: string
+    pressBackAgainToExit: string
+    cacheCleared: string
+    presetApplied: string
+    returnedToLibrary: string
   }
   time: {
     justNow: string

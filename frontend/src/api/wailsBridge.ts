@@ -2,16 +2,23 @@ import { Events } from '@wailsio/runtime'
 import { KomaService } from '../../bindings/manga-reader'
 import type * as WailsModels from '../../bindings/manga-reader/internal/models'
 import {
+  AndroidImportProgress,
+  AndroidLibraryEntry,
+  AndroidLibraryRoot,
   AppInfo,
   ChapterContent,
   ChapterSummary,
   DEFAULT_FILTERS,
   DEFAULT_SETTINGS,
   HistoryEntry,
+  OpenProgressEvent,
   OpenResult,
   PageInfo,
   PlatformInfo,
   ReaderSettings,
+  StorageStats,
+  TempCacheStats,
+  Theme,
 } from '../types/reader'
 
 const LS_SETTINGS_KEY = 'mr_browser_settings_v1'
@@ -78,9 +85,11 @@ function normalizeOpenResult(
 
 function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): ReaderSettings {
   if (!raw) return { ...DEFAULT_SETTINGS, filters: { ...DEFAULT_FILTERS } }
+  const theme: Theme =
+    raw.theme === 'light' || raw.theme === 'amoled' ? raw.theme : 'dark'
   return {
     language: raw.language === 'fa' ? 'fa' : 'en',
-    theme: raw.theme === 'light' ? 'light' : 'dark',
+    theme,
     zoom: typeof raw.zoom === 'number' && raw.zoom > 0 ? raw.zoom : 100,
     fitMode:
       raw.fitMode === 'width' ||
@@ -108,6 +117,12 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
     autoNextChapter: Boolean(raw.autoNextChapter),
     showPageNumbers:
       typeof raw.showPageNumbers === 'boolean' ? raw.showPageNumbers : true,
+    keepScreenOn:
+      typeof raw.keepScreenOn === 'boolean' ? raw.keepScreenOn : true,
+    volumeKeyPaging:
+      typeof raw.volumeKeyPaging === 'boolean' ? raw.volumeKeyPaging : true,
+    immersiveMode:
+      typeof raw.immersiveMode === 'boolean' ? raw.immersiveMode : true,
     sidebarOpen: typeof raw.sidebarOpen === 'boolean' ? raw.sidebarOpen : true,
     filters: {
       brightness:
@@ -403,12 +418,51 @@ export const api = {
     return next
   },
 
+  async deleteHistoryEntry(path: string): Promise<void> {
+    if (!path) return
+    if (isWailsEnv()) {
+      await KomaService.DeleteHistoryEntry(path)
+      return
+    }
+    try {
+      const list = await api.getHistory()
+      const filtered = list.filter((h) => h.path !== path)
+      localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(filtered))
+    } catch {
+      // ignore
+    }
+  },
+
   async clearHistory(): Promise<void> {
     if (isWailsEnv()) {
       await KomaService.ClearHistory()
       return
     }
     localStorage.removeItem(LS_HISTORY_KEY)
+  },
+
+  async getStorageStats(): Promise<StorageStats> {
+    if (isWailsEnv()) {
+      const st = await KomaService.GetStorageStats()
+      return {
+        cachePages: st?.cachePages ?? 0,
+        cacheBytes: st?.cacheBytes ?? 0,
+        coversBytes: st?.coversBytes ?? 0,
+      }
+    }
+    return { cachePages: 0, cacheBytes: 0, coversBytes: 0 }
+  },
+
+  async clearCache(): Promise<void> {
+    if (isWailsEnv()) {
+      await KomaService.ClearCache()
+    }
+  },
+
+  cancelOpen(): void {
+    if (isWailsEnv()) {
+      void KomaService.CancelOpen()
+    }
   },
 
   async openImageFilesDialog(): Promise<OpenResult | null> {
@@ -606,5 +660,259 @@ export const api = {
       })
     }
     return () => {}
+  },
+
+  onOpenProgress(cb: (ev: OpenProgressEvent) => void): () => void {
+    if (isWailsRuntimeEnv()) {
+      return Events.On('open-progress', (ev) => {
+        if (ev?.data) {
+          cb(ev.data as OpenProgressEvent)
+        }
+      })
+    }
+    return () => {}
+  },
+
+  android: {
+    hasLibraryBridge(): boolean {
+      if (typeof window === 'undefined') return false
+      const w = (window as unknown as { wails?: Record<string, unknown> }).wails
+      return Boolean(w && typeof w.listLibraryEntries === 'function')
+    },
+
+    setKeepAwake(enabled: boolean): void {
+      if (typeof window === 'undefined') return
+      const w = (window as unknown as { wails?: { setKeepAwake?: (v: boolean) => void } }).wails
+      w?.setKeepAwake?.(enabled)
+    },
+
+    setSystemUi(theme: Theme, immersiveHidden: boolean): void {
+      if (typeof window === 'undefined') return
+      const w = (
+        window as unknown as { wails?: { setSystemUi?: (t: string, h: boolean) => void } }
+      ).wails
+      w?.setSystemUi?.(theme, immersiveHidden)
+    },
+
+    setVolumeKeyPaging(enabled: boolean): void {
+      if (typeof window === 'undefined') return
+      const w = (
+        window as unknown as { wails?: { setVolumeKeyPaging?: (v: boolean) => void } }
+      ).wails
+      w?.setVolumeKeyPaging?.(enabled)
+    },
+
+    finishApp(): void {
+      if (typeof window === 'undefined') return
+      const w = (window as unknown as { wails?: { finishApp?: () => void } }).wails
+      w?.finishApp?.()
+    },
+
+    getLibraryRoots(): AndroidLibraryRoot[] {
+      if (typeof window === 'undefined') return []
+      const w = (window as unknown as { wails?: { getLibraryRoots?: () => string } }).wails
+      const raw = w?.getLibraryRoots?.()
+      if (!raw) return []
+      try {
+        const parsed = JSON.parse(raw)
+        return Array.isArray(parsed) ? (parsed as AndroidLibraryRoot[]) : []
+      } catch {
+        return []
+      }
+    },
+
+    addLibraryRoot(): void {
+      if (typeof window === 'undefined') return
+      const w = (window as unknown as { wails?: { addLibraryRoot?: () => void } }).wails
+      w?.addLibraryRoot?.()
+    },
+
+    removeLibraryRoot(treeUri: string): AndroidLibraryRoot[] {
+      if (typeof window === 'undefined') return []
+      const w = (
+        window as unknown as { wails?: { removeLibraryRoot?: (u: string) => string } }
+      ).wails
+      const raw = w?.removeLibraryRoot?.(treeUri)
+      if (!raw) return []
+      try {
+        const parsed = JSON.parse(raw)
+        return Array.isArray(parsed) ? (parsed as AndroidLibraryRoot[]) : []
+      } catch {
+        return []
+      }
+    },
+
+    listLibraryEntries(requestId: string, treeUri: string, docId: string): void {
+      if (typeof window === 'undefined') return
+      const w = (
+        window as unknown as {
+          wails?: { listLibraryEntries?: (r: string, t: string, d: string) => void }
+        }
+      ).wails
+      w?.listLibraryEntries?.(requestId, treeUri, docId)
+    },
+
+    importLibraryEntry(
+      requestId: string,
+      treeUri: string,
+      docId: string,
+      name: string,
+      isDir: boolean,
+    ): void {
+      if (typeof window === 'undefined') return
+      const w = (
+        window as unknown as {
+          wails?: {
+            importLibraryEntry?: (
+              r: string,
+              t: string,
+              d: string,
+              n: string,
+              dir: boolean,
+            ) => void
+          }
+        }
+      ).wails
+      w?.importLibraryEntry?.(requestId, treeUri, docId, name, isDir)
+    },
+
+    cancelImport(): void {
+      if (typeof window === 'undefined') return
+      const w = (window as unknown as { wails?: { cancelImport?: () => void } }).wails
+      w?.cancelImport?.()
+    },
+
+    getTempCacheStats(): TempCacheStats {
+      if (typeof window === 'undefined') return { bytes: 0, files: 0 }
+      const w = (window as unknown as { wails?: { getTempCacheStats?: () => string } }).wails
+      const raw = w?.getTempCacheStats?.()
+      if (!raw) return { bytes: 0, files: 0 }
+      try {
+        const parsed = JSON.parse(raw) as Partial<TempCacheStats>
+        return {
+          bytes: typeof parsed.bytes === 'number' ? parsed.bytes : 0,
+          files: typeof parsed.files === 'number' ? parsed.files : 0,
+        }
+      } catch {
+        return { bytes: 0, files: 0 }
+      }
+    },
+
+    clearTempCache(): TempCacheStats {
+      if (typeof window === 'undefined') return { bytes: 0, files: 0 }
+      const w = (window as unknown as { wails?: { clearTempCache?: () => string } }).wails
+      const raw = w?.clearTempCache?.()
+      if (!raw) return { bytes: 0, files: 0 }
+      try {
+        const parsed = JSON.parse(raw) as Partial<TempCacheStats>
+        return {
+          bytes: typeof parsed.bytes === 'number' ? parsed.bytes : 0,
+          files: typeof parsed.files === 'number' ? parsed.files : 0,
+        }
+      } catch {
+        return { bytes: 0, files: 0 }
+      }
+    },
+
+    onBack(cb: () => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:android-back', () => cb())
+    },
+
+    onVolumeKey(cb: (direction: 'up' | 'down') => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:volume-key', (ev) => {
+        const raw = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+        const dir = raw?.direction === 'up' ? 'up' : raw?.direction === 'down' ? 'down' : null
+        if (dir) cb(dir)
+      })
+    },
+
+    onLibraryRoots(cb: (roots: AndroidLibraryRoot[]) => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:library-roots', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (Array.isArray(parsed)) cb(parsed as AndroidLibraryRoot[])
+        } catch {
+          // ignore
+        }
+      })
+    },
+
+    onLibraryRootAdded(cb: (root: AndroidLibraryRoot) => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:library-root-added', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed?.uri) cb(parsed as AndroidLibraryRoot)
+        } catch {
+          // ignore
+        }
+      })
+    },
+
+    onLibraryEntries(
+      cb: (payload: {
+        requestId: string
+        treeUri: string
+        docId: string
+        entries?: AndroidLibraryEntry[]
+        error?: string
+      }) => void,
+    ): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:library-entries', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed) cb(parsed)
+        } catch {
+          // ignore
+        }
+      })
+    },
+
+    onImportProgress(cb: (progress: AndroidImportProgress) => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:import-progress', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed) cb(parsed as AndroidImportProgress)
+        } catch {
+          // ignore
+        }
+      })
+    },
+
+    onLibraryImportDone(
+      cb: (payload: {
+        requestId: string
+        path?: string
+        cancelled?: boolean
+        error?: string
+      }) => void,
+    ): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:library-import-done', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed) cb(parsed)
+        } catch {
+          // ignore
+        }
+      })
+    },
+
+    onLibraryError(cb: (message: string) => void): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:library-error', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed?.error) cb(String(parsed.error))
+        } catch {
+          // ignore
+        }
+      })
+    },
   },
 }

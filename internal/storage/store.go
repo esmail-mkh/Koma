@@ -25,6 +25,7 @@ const (
 	legacyAppDataDirName     = "MangaReader"
 	settingsFileName         = "settings.json"
 	historyFileName          = "history.json"
+	coversDirName            = "covers"
 )
 
 // Store manages atomic JSON persistence for settings and reading history.
@@ -142,18 +143,28 @@ func (s *Store) UpdateWindowGeometry(width, height int, maximized bool) error {
 // GetHistory returns a defensive copy of reading history sorted newest-first.
 func (s *Store) GetHistory() []models.HistoryEntry {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	out := make([]models.HistoryEntry, len(s.history))
 	copy(out, s.history)
+	s.mu.RUnlock()
+
+	for i := range out {
+		id := out[i].ID
+		if id == "" {
+			id = hashPathID(normalizePathKey(out[i].Path))
+			out[i].ID = id
+		}
+		if s.HasCover(id) {
+			out[i].CoverURL = "/manga-media/cover/" + id + ".jpg"
+		}
+	}
 	return out
 }
 
-// LookupProgress retrieves the saved page and scroll ratio for a path.
-func (s *Store) LookupProgress(path string) (lastPage int, scrollRatio float64, found bool) {
+// LookupEntry retrieves the persisted history record for a path if present.
+func (s *Store) LookupEntry(path string) (models.HistoryEntry, bool) {
 	key := normalizePathKey(path)
 	if key == "" {
-		return 0, 0, false
+		return models.HistoryEntry{}, false
 	}
 
 	s.mu.RLock()
@@ -161,10 +172,19 @@ func (s *Store) LookupProgress(path string) (lastPage int, scrollRatio float64, 
 
 	for _, entry := range s.history {
 		if normalizePathKey(entry.Path) == key {
-			return entry.LastPage, entry.ScrollRatio, true
+			return entry, true
 		}
 	}
-	return 0, 0, false
+	return models.HistoryEntry{}, false
+}
+
+// LookupProgress retrieves the saved page and scroll ratio for a path.
+func (s *Store) LookupProgress(path string) (lastPage int, scrollRatio float64, found bool) {
+	entry, ok := s.LookupEntry(path)
+	if !ok {
+		return 0, 0, false
+	}
+	return entry.LastPage, entry.ScrollRatio, true
 }
 
 // UpdateProgress records reading progress for a chapter path and persists history atomically.
@@ -312,17 +332,137 @@ func (s *Store) ToggleBookmark(path, title, sourceType string, page, totalPages 
 	return newState, nil
 }
 
-// ClearHistory removes all persisted history entries atomically.
+// DeleteHistoryEntry removes a single persisted history entry by path and cleans its cover thumbnail.
+func (s *Store) DeleteHistoryEntry(path string) error {
+	key := normalizePathKey(path)
+	if key == "" {
+		return nil
+	}
+
+	s.mu.Lock()
+	var removedIDs []string
+	kept := make([]models.HistoryEntry, 0, len(s.history))
+	for _, entry := range s.history {
+		if normalizePathKey(entry.Path) == key {
+			if entry.ID != "" {
+				removedIDs = append(removedIDs, entry.ID)
+			}
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	if len(kept) == len(s.history) {
+		s.mu.Unlock()
+		return nil
+	}
+
+	if err := writeJSONAtomic(s.historyPath(), kept); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.history = kept
+	s.mu.Unlock()
+
+	if id := hashPathID(key); id != "" {
+		removedIDs = append(removedIDs, id)
+	}
+	for _, id := range removedIDs {
+		if coverPath, err := s.CoverFilePath(id); err == nil {
+			_ = os.Remove(coverPath)
+		}
+	}
+	return nil
+}
+
+// ClearHistory removes all persisted history entries and cached cover thumbnails atomically.
 func (s *Store) ClearHistory() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	empty := []models.HistoryEntry{}
 	if err := writeJSONAtomic(s.historyPath(), empty); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	s.history = empty
+	s.mu.Unlock()
+
+	_ = s.ClearCovers()
 	return nil
+}
+
+// HistoryIDForPath returns the deterministic history/cover identifier for a path.
+func (s *Store) HistoryIDForPath(path string) string {
+	key := normalizePathKey(path)
+	if key == "" {
+		return ""
+	}
+	return hashPathID(key)
+}
+
+func isValidCoverID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// CoverFilePath returns the filesystem path for a cached JPEG cover thumbnail.
+func (s *Store) CoverFilePath(historyID string) (string, error) {
+	if !isValidCoverID(historyID) {
+		return "", errors.New("invalid cover identifier")
+	}
+	return filepath.Join(s.dataDir, coversDirName, historyID+".jpg"), nil
+}
+
+// HasCover reports whether a cached cover thumbnail exists on disk.
+func (s *Store) HasCover(historyID string) bool {
+	p, err := s.CoverFilePath(historyID)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(p)
+	return err == nil && !info.IsDir() && info.Size() > 0
+}
+
+// SaveCoverBytes atomically persists a cover JPEG thumbnail for historyID.
+func (s *Store) SaveCoverBytes(historyID string, jpegBytes []byte) error {
+	if len(jpegBytes) == 0 {
+		return nil
+	}
+	p, err := s.CoverFilePath(historyID)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(p, jpegBytes)
+}
+
+// CoversSizeBytes returns the total byte size of cached cover thumbnails on disk.
+func (s *Store) CoversSizeBytes() int64 {
+	dir := filepath.Join(s.dataDir, coversDirName)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if info, statErr := entry.Info(); statErr == nil {
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+// ClearCovers removes all cached cover thumbnails from disk.
+func (s *Store) ClearCovers() error {
+	return os.RemoveAll(filepath.Join(s.dataDir, coversDirName))
 }
 
 func (s *Store) settingsPath() string {
@@ -390,7 +530,7 @@ func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 	}
 
 	switch in.Theme {
-	case "dark", "light":
+	case "dark", "light", "amoled":
 	default:
 		in.Theme = def.Theme
 	}

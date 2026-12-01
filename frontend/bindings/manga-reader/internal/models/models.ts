@@ -60,6 +60,7 @@ export interface HistoryEntry {
      */
     "updatedAt": string;
     "bookmarked": boolean;
+    "coverUrl"?: string;
 }
 
 /**
@@ -82,6 +83,19 @@ export interface ImageFilters {
     "warmth": number;
     "grayscale": boolean;
     "invert": boolean;
+}
+
+/**
+ * OpenProgressEvent reports backend loading progress when opening folders or archives.
+ */
+export interface OpenProgressEvent {
+    /**
+     * "scan" | "archive" | "done"
+     */
+    "stage": string;
+    "current": number;
+    "total": number;
+    "label": string;
 }
 
 /**
@@ -125,7 +139,7 @@ export interface ReaderSettings {
     "language": string;
 
     /**
-     * "dark" | "light"
+     * "dark" | "light" | "amoled"
      */
     "theme": string;
 
@@ -154,6 +168,9 @@ export interface ReaderSettings {
     "autoDiscoverSiblings": boolean;
     "autoNextChapter": boolean;
     "showPageNumbers": boolean;
+    "keepScreenOn": boolean;
+    "volumeKeyPaging": boolean;
+    "immersiveMode": boolean;
     "sidebarOpen": boolean;
     "filters": ImageFilters;
     "windowWidth": number;
@@ -171,4 +188,16 @@ export interface SiblingChapter {
     "extension": string;
     "isCurrent": boolean;
     "index": number;
+    "lastPage"?: number;
+    "totalPages"?: number;
+    "completed"?: boolean;
+}
+
+/**
+ * StorageStats reports in-memory cache and disk thumbnail cache sizes.
+ */
+export interface StorageStats {
+    "cachePages": number;
+    "cacheBytes": number;
+    "coversBytes": number;
 }
