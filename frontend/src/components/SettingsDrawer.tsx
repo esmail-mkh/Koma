@@ -16,6 +16,7 @@ import {
 import { api } from '../api/wailsBridge'
 import { TranslationStrings } from '../i18n'
 import { useAnimatedMount } from '../hooks/useAnimatedMount'
+import { useDrawerCloseSwipe } from '../hooks/useSidebarSwipe'
 import {
   DEFAULT_FILTERS,
   FitMode,
@@ -96,6 +97,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
 }) => {
   const { shouldRender, isEntered } = useAnimatedMount(isOpen, 250)
+  const isRTL = settings.language === 'fa'
+  const drawerCloseSwipe = useDrawerCloseSwipe(
+    isOpen,
+    isRTL ? 'left' : 'right',
+    onClose,
+  )
   const [storageStats, setStorageStats] = useState<StorageStats>({
     cachePages: 0,
     cacheBytes: 0,
@@ -209,11 +216,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         }`}
       />
       <aside
+        {...drawerCloseSwipe}
         className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col ltr:border-l rtl:border-r border-[var(--glass-border)] pt-[var(--koma-safe-top)] pb-[var(--koma-safe-bottom)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'translate-x-0 opacity-100'
             : 'ltr:translate-x-full rtl:-translate-x-full opacity-95'
         }`}
+        style={{ touchAction: 'pan-y' }}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">

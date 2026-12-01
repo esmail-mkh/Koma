@@ -1022,7 +1022,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     // Compute webtoon column width cleanly
     const webtoonColumnWidth = useMemo(() => {
       const sidePad = viewportSize.w < 640 ? 0 : 32
-      const avail = Math.max(240, viewportSize.w - sidePad)
+      const avail = Math.max(240, Math.floor(viewportSize.w - sidePad))
       const cap =
         settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
           ? Math.min(avail, settings.maxContentWidth)
@@ -1032,6 +1032,15 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       if (settings.fitMode === 'custom') return Math.round(cap * (settings.zoom / 100))
       return cap
     }, [viewportSize.w, settings.maxContentWidth, settings.fitMode, settings.zoom])
+
+    const webtoonSidePad = viewportSize.w < 640 ? 0 : 32
+    const webtoonCanPanX =
+      settings.fitMode === 'original' ||
+      (settings.fitMode === 'custom' &&
+        webtoonColumnWidth > Math.max(240, Math.floor(viewportSize.w - webtoonSidePad)))
+    const pagedCanPanX =
+      settings.fitMode === 'original' ||
+      (settings.fitMode === 'custom' && settings.zoom > 100)
 
     const scrollToPage = useCallback(
       (pageIndex: number, behavior: ScrollBehavior = 'auto') => {
@@ -1582,12 +1591,16 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             if ((e.target as HTMLElement).closest('button, a, input')) return
             scheduleOrRunSingleTap(onMiddleClickArea)
           }}
-          className={`relative flex-1 overflow-auto bg-[var(--bg-canvas)] ${
+          className={`relative flex-1 ${
+            webtoonCanPanX
+              ? 'overflow-auto overscroll-x-contain'
+              : 'overflow-y-auto overflow-x-hidden overscroll-x-none'
+          } bg-[var(--bg-canvas)] ${
             isMobileViewport
               ? 'px-0 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
               : 'px-3 pt-4 pb-28'
           }`}
-          style={{ touchAction: 'pan-x pan-y' }}
+          style={{ touchAction: webtoonCanPanX ? 'pan-x pan-y' : 'pan-y' }}
         >
           {immersiveStatusPill}
           {pinchZoomBadge !== null && (
@@ -1606,6 +1619,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 settings.fitMode === 'original'
                   ? 'max-content'
                   : `${webtoonColumnWidth}px`,
+              maxWidth: webtoonCanPanX ? undefined : '100%',
               minWidth: settings.fitMode === 'original' ? '100%' : undefined,
             }}
           >
@@ -1837,14 +1851,18 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           onMouseMove={handlePagedMouseMove}
           onMouseLeave={() => setHoverZone(null)}
           onClick={handlePagedClick}
-          className={`relative flex flex-1 overflow-auto ${
+          className={`relative flex flex-1 ${
+            pagedCanPanX
+              ? 'overflow-auto overscroll-x-contain'
+              : 'overflow-y-auto overflow-x-hidden overscroll-x-none'
+          } ${
             isMobileViewport
               ? 'px-2 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
               : 'px-4 pt-4 pb-24'
           }`}
           style={{
             cursor: hoverZone ? 'pointer' : 'default',
-            touchAction: 'pan-x pan-y',
+            touchAction: pagedCanPanX ? 'pan-x pan-y' : 'pan-y',
           }}
         >
           {immersiveStatusPill}

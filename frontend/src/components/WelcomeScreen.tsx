@@ -115,7 +115,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         aria-hidden="true"
         className="mr-ambient-aura pointer-events-none absolute inset-0"
       />
-      <div className="scrollbar-thin relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-6 pb-[calc(2.5rem+var(--koma-safe-bottom))] sm:px-6 sm:py-10">
+      <div
+        className="scrollbar-thin relative z-10 flex flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-x-none px-4 pt-6 pb-[calc(2.5rem+var(--koma-safe-bottom))] sm:px-6 sm:py-10"
+        style={{ touchAction: 'pan-y' }}
+      >
         <div className="my-auto w-full max-w-3xl space-y-6 sm:space-y-8">
         {/* Clean Focal Welcome Header */}
         <div className="mr-fade-up flex flex-col items-center text-center">

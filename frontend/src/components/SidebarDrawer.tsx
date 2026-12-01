@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { useDrawerCloseSwipe } from '../hooks/useSidebarSwipe'
 import { formatRelativeTime, interpolate, TranslationStrings } from '../i18n'
 import {
   ChapterContent,
@@ -115,6 +116,11 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onCloseDrawer,
 }) => {
   const isRTL = language === 'fa'
+  const drawerCloseSwipe = useDrawerCloseSwipe(
+    isMobileViewport && isOpen,
+    isRTL ? 'right' : 'left',
+    onCloseDrawer,
+  )
   const [bookmarksOnly, setBookmarksOnly] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [chapterQuery, setChapterQuery] = useState('')
@@ -692,6 +698,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           }`}
         />
         <aside
+          {...drawerCloseSwipe}
           id="chapter-sidebar"
           aria-hidden={!isOpen}
           inert={!isOpen}
@@ -700,6 +707,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               ? 'pointer-events-auto translate-x-0 opacity-100'
               : 'pointer-events-none ltr:-translate-x-full rtl:translate-x-full opacity-0'
           }`}
+          style={{ touchAction: 'pan-y' }}
         >
           {drawerContent}
         </aside>

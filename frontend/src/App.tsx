@@ -175,15 +175,18 @@ export function App() {
   const effectiveSidebarOpen = isMobileViewport
     ? mobileSidebarOpen && !isFullscreen
     : settings.sidebarOpen && !isFullscreen
-  const sidebarSwipe = useSidebarSwipe(
-    isAndroid &&
+  const sidebarSwipe = useSidebarSwipe({
+    enabled:
+      (isAndroid || platformInfo.isMobile) &&
       !effectiveSidebarOpen &&
       !settingsOpen &&
       !thumbnailsOpen &&
       activeModal === 'none' &&
       (!activeChapter || settings.readerMode === 'webtoon'),
-    () => setMobileSidebarOpen(true),
-  )
+    isRTL: settings.language === 'fa',
+    onOpenSidebar: () => setMobileSidebarOpen(true),
+    onOpenSettings: () => setSettingsOpen(true),
+  })
 
   useEffect(() => {
     if (!activeChapter || !isMobileViewport) {
