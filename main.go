@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"manga-reader/internal/models"
 
@@ -21,7 +22,17 @@ func init() {
 	application.RegisterEvent[models.OpenProgressEvent]("open-progress")
 }
 
+var mobileMainStarted atomic.Bool
+
 func main() {
+	isMobile := runtime.GOOS == "android" || runtime.GOOS == "ios"
+	if isMobile && mobileMainStarted.Swap(true) {
+		// On Android, recreating MainActivity within a warm process invokes nativeInit()
+		// again after updating the JNI bridge reference. The Wails app singleton and HTTP
+		// services are already running, so returning here avoids a duplicate app.Run() crash.
+		return
+	}
+
 	svc := NewKomaService()
 	settings := svc.GetSettings()
 
@@ -35,8 +46,6 @@ func main() {
 	if settings.WindowMaximized {
 		startState = application.WindowStateMaximised
 	}
-
-	isMobile := runtime.GOOS == "android" || runtime.GOOS == "ios"
 
 	app := application.New(application.Options{
 		Name:        appName,

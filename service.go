@@ -46,9 +46,37 @@ func NewKomaService() *KomaService {
 	return NewKomaServiceWithStore(store)
 }
 
+func resolveManagedTempRoots() []string {
+	var candidates []string
+	addCacheBase := func(base string) {
+		trimmed := strings.TrimSpace(base)
+		if trimmed == "" {
+			return
+		}
+		candidates = append(candidates,
+			filepath.Join(trimmed, "wails-picker"),
+			filepath.Join(trimmed, "koma-library"),
+		)
+	}
+
+	if isMobileRuntime() {
+		if docsDir, err := storage.ResolveDocumentsDir(); err == nil && strings.TrimSpace(docsDir) != "" {
+			// On Android, ResolveDocumentsDir() returns Context.getFilesDir();
+			// Context.getCacheDir() sits beside it as "<appRoot>/cache".
+			addCacheBase(filepath.Join(filepath.Dir(docsDir), "cache"))
+		}
+	}
+	if cacheDir, err := os.UserCacheDir(); err == nil {
+		addCacheBase(cacheDir)
+	}
+	addCacheBase(os.TempDir())
+	return candidates
+}
+
 // NewKomaServiceWithStore creates a new KomaService backed by the supplied store.
 func NewKomaServiceWithStore(store *storage.Store) *KomaService {
 	engine := reader.NewEngine(store, reader.DefaultCacheBudgetBytes)
+	engine.SetManagedTempRoots(resolveManagedTempRoots())
 	engine.SetProgressCallback(func(ev models.OpenProgressEvent) {
 		if app := application.Get(); app != nil {
 			app.Event.Emit("open-progress", ev)

@@ -41,6 +41,8 @@ type Engine struct {
 	probeSem    chan struct{}
 	prefetchSem chan struct{}
 	coverSem    chan struct{}
+	tempMu           sync.RWMutex
+	managedTempRoots []string
 	progressMu  sync.RWMutex
 	progressFn  func(models.OpenProgressEvent)
 	baseCtx     context.Context
@@ -557,8 +559,13 @@ func (e *Engine) ActivateChapter(chapterID string) (*models.ChapterContent, erro
 	}
 
 	e.mu.Lock()
+	prevActiveID := e.activeChapterID
 	e.activeChapterID = chapterID
 	e.mu.Unlock()
+
+	if prevActiveID != "" && prevActiveID != chapterID && e.cache != nil {
+		e.cache.DeleteChapter(prevActiveID)
+	}
 
 	summary := e.hydrateSummary(ch.summarySnapshot())
 	startIdx := summary.LastPage
@@ -694,7 +701,9 @@ func (e *Engine) CloseChapter(chapterID string) error {
 	}
 	e.mu.Unlock()
 
+	targets := chapterFilesystemPaths(ch)
 	ch.close(e.cache)
+	e.cleanupTempTargetsIfUnused(targets)
 	return nil
 }
 
@@ -710,10 +719,13 @@ func (e *Engine) CloseAllChapters() error {
 	e.activeChapterID = ""
 	e.mu.Unlock()
 
+	var allTargets []string
 	for _, ch := range all {
+		allTargets = append(allTargets, chapterFilesystemPaths(ch)...)
 		ch.close(nil)
 	}
 	e.cache.Clear()
+	e.cleanupTempTargetsIfUnused(allTargets)
 	return nil
 }
 

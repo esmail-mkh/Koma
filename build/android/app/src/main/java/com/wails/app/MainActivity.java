@@ -74,6 +74,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String WAILS_SCHEME = "https";
     private static final String WAILS_HOST = "wails.localhost";
     private static final int FILE_PICKER_REQUEST = 7001;
+    private static volatile boolean coldTempCacheCleaned = false;
 
     private WebView webView;
     private Uri devServer;
@@ -173,6 +174,11 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+
+        if (!coldTempCacheCleaned) {
+            coldTempCacheCleaned = true;
+            cleanupOrphanedTempCachesOnColdStart();
+        }
 
         // Load the application
         loadApplication();
@@ -1504,12 +1510,53 @@ public class MainActivity extends AppCompatActivity {
         return super.dispatchKeyEvent(event);
     }
 
+    private void cleanupOrphanedTempCachesOnColdStart() {
+        final File cacheDir = getCacheDir();
+        if (cacheDir == null) return;
+        final List<File> graveyard = new ArrayList<>();
+        String suffix = "-stale-" + UUID.randomUUID();
+        for (String name : new String[]{"wails-picker", "koma-library"}) {
+            File dir = new File(cacheDir, name);
+            if (dir.exists()) {
+                File renamed = new File(cacheDir, name + suffix);
+                if (dir.renameTo(renamed)) {
+                    graveyard.add(renamed);
+                } else {
+                    File[] oldEntries = dir.listFiles();
+                    if (oldEntries != null) {
+                        for (File entry : oldEntries) {
+                            graveyard.add(entry);
+                        }
+                    }
+                }
+            }
+        }
+        File[] extras = cacheDir.listFiles();
+        if (extras != null) {
+            for (File f : extras) {
+                String n = f.getName();
+                if (n.startsWith("wails-picker-stale-") || n.startsWith("koma-library-stale-")) {
+                    if (!graveyard.contains(f)) {
+                        graveyard.add(f);
+                    }
+                }
+            }
+        }
+        if (!graveyard.isEmpty()) {
+            new Thread(() -> {
+                for (File dir : graveyard) {
+                    deleteDirectory(dir);
+                }
+            }, "koma-cache-reaper").start();
+        }
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
         unregisterSystemEventReceivers();
         if (bridge != null) {
-            bridge.shutdown();
+            bridge.releaseActivity();
         }
         if (webView != null) {
             webView.destroy();

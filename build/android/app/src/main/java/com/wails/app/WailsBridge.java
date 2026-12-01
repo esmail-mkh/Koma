@@ -173,6 +173,24 @@ public class WailsBridge {
     }
 
     /**
+     * Release activity-bound UI handlers without shutting down the shared Go
+     * runtime when Android destroys or recreates MainActivity within a warm process.
+     */
+    public void releaseActivity() {
+        mainHandler.removeCallbacksAndMessages(null);
+        pauseFeaturesForBackground();
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {
+            }
+            tts = null;
+        }
+        webView = null;
+    }
+
+    /**
      * Shutdown the native Go library
      */
     public void shutdown() {

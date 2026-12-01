@@ -60,6 +60,25 @@ function isProtectedInteractiveTarget(target: EventTarget | null): boolean {
   return Boolean(el?.closest(NO_RESIZE_SELECTOR))
 }
 
+function isTempStagedPath(path: string | undefined | null): boolean {
+  return Boolean(path && /[\\/](?:wails-picker|koma-library)[\\/]/i.test(path))
+}
+
+function hasFinishedChapter(
+  chapter: ChapterContent | null,
+  pageIdx: number,
+  scrollRatio: number,
+  readerMode: ReaderMode,
+): boolean {
+  if (!chapter) return false
+  const total = chapter.pages.length
+  if (total <= 1) return true
+  if (pageIdx >= total - 1) return true
+  if (readerMode === 'double' && pageIdx >= total - 2) return true
+  if (readerMode === 'webtoon' && scrollRatio >= 0.96) return true
+  return false
+}
+
 export function App() {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS)
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo>(() => {
@@ -112,9 +131,16 @@ export function App() {
   const androidBackHandlerRef = useRef<() => void>(() => {})
   const volumeKeyHandlerRef = useRef<(direction: 'up' | 'down') => void>(() => {})
   const activeChapterRef = useRef<ChapterContent | null>(null)
+  const chaptersRef = useRef<ChapterSummary[]>([])
+  chaptersRef.current = chapters
+  const currentPageRef = useRef<number>(0)
+  currentPageRef.current = currentPage
+  const lastScrollRatioRef = useRef<number>(0)
+  const prevActiveChapterIdRef = useRef<string>('')
   const windowLockedRef = useRef<boolean>(false)
   windowLockedRef.current = isMaximized || isFullscreen || platformInfo.isMobile
   const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
+  const closeTempChaptersRef = useRef<(keepPaths: string[]) => Promise<void>>(async () => {})
   const pushToastRef = useRef<(message: string, kind?: ToastMessage['kind']) => void>(() => {})
   const openFailedMsgRef = useRef<string>('')
   const pdfCoverAttemptedRef = useRef<Set<string>>(new Set())
@@ -302,9 +328,40 @@ export function App() {
     [flushProgress, pushToast, refreshHistory],
   )
 
+  const closePreviousTempChapters = useCallback(async (keepPaths: string[]) => {
+    const keepSet = new Set(keepPaths.map((p) => p.trim()))
+    const stale = chaptersRef.current.filter(
+      (c) => isTempStagedPath(c.path) && !keepSet.has(c.path.trim()),
+    )
+    if (stale.length === 0) return
+    const staleIds = new Set(stale.map((c) => c.id))
+    await Promise.all(stale.map((c) => api.closeChapter(c.id).catch(() => {})))
+    setChapters((prev) => prev.filter((c) => !staleIds.has(c.id)))
+    if (activeChapterRef.current && staleIds.has(activeChapterRef.current.chapter.id)) {
+      setActiveChapter(null)
+      setCurrentPage(0)
+    }
+  }, [])
+
   useEffect(() => {
     handleOpenResultRef.current = handleOpenResult
   }, [handleOpenResult])
+
+  useEffect(() => {
+    closeTempChaptersRef.current = closePreviousTempChapters
+  }, [closePreviousTempChapters])
+
+  useEffect(() => {
+    const nextId = activeChapter?.chapter.id || ''
+    const prevId = prevActiveChapterIdRef.current
+    if (prevId && prevId !== nextId) {
+      pdfEngine.closeChapter(prevId)
+    }
+    if (prevId !== nextId) {
+      lastScrollRatioRef.current = activeChapterRef.current?.chapter.lastScrollRatio || 0
+    }
+    prevActiveChapterIdRef.current = nextId
+  }, [activeChapter?.chapter.id])
 
   useEffect(() => {
     pushToastRef.current = pushToast
@@ -366,6 +423,7 @@ export function App() {
           setActiveModal('none')
           setIsLoadingChapter(true)
           try {
+            await closeTempChaptersRef.current(pending.paths)
             const res = await api.openPaths(pending.paths)
             if (mounted) handleOpenResultRef.current(res)
           } catch {
@@ -747,10 +805,33 @@ export function App() {
   // Smart Preloading + Go Prefetching
   useImagePreloader(activeChapter, currentPage, chapters, pdfWarmWidthPx)
 
+  const closeFinishedTempChapter = useCallback(
+    async (
+      prev: ChapterContent | null,
+      pageIdx: number,
+      scrollRatio: number,
+      nextChapterId?: string,
+    ) => {
+      if (!prev || prev.chapter.id === nextChapterId) return
+      if (
+        !isTempStagedPath(prev.chapter.path) ||
+        !hasFinishedChapter(prev, pageIdx, scrollRatio, settings.readerMode)
+      ) {
+        return
+      }
+      await api.closeChapter(prev.chapter.id).catch(() => {})
+      setChapters((list) => list.filter((c) => c.id !== prev.chapter.id))
+    },
+    [settings.readerMode],
+  )
+
   // Chapter Activation & Switching
   const selectChapter = useCallback(
     async (chapterId: string) => {
       if (activeChapter?.chapter.id === chapterId) return
+      const prev = activeChapter
+      const prevPage = currentPageRef.current
+      const prevRatio = lastScrollRatioRef.current
       flushProgress()
       setAutoScrollPlaying(false)
       setIsLoadingChapter(true)
@@ -765,6 +846,7 @@ export function App() {
           )
           setCurrentPage(targetPage)
           refreshHistory()
+          await closeFinishedTempChapter(prev, prevPage, prevRatio, content.chapter.id)
         }
       } catch {
         pushToast(t.toasts.openFailed, 'error')
@@ -772,24 +854,30 @@ export function App() {
         setIsLoadingChapter(false)
       }
     },
-    [activeChapter, flushProgress, pushToast, refreshHistory, t.toasts.openFailed],
+    [activeChapter, closeFinishedTempChapter, flushProgress, pushToast, refreshHistory, t.toasts.openFailed],
   )
 
   const openSibling = useCallback(
     async (path: string) => {
+      const prev = activeChapterRef.current
+      const prevPage = currentPageRef.current
+      const prevRatio = lastScrollRatioRef.current
       flushProgress()
       setAutoScrollPlaying(false)
       setIsLoadingChapter(true)
       try {
         const res = await api.openSiblingChapter(path)
         handleOpenResult(res)
+        if (res?.active) {
+          await closeFinishedTempChapter(prev, prevPage, prevRatio, res.active.chapter.id)
+        }
       } catch {
         pushToast(t.toasts.openFailed, 'error')
       } finally {
         setIsLoadingChapter(false)
       }
     },
-    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+    [closeFinishedTempChapter, flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
   )
 
   const closeChapter = useCallback(
@@ -905,6 +993,7 @@ export function App() {
         0,
         Math.min(activeChapter.pages.length - 1, pageIndex),
       )
+      lastScrollRatioRef.current = ratio
       setCurrentPage(clamped)
 
       const ch = activeChapter.chapter
@@ -1118,6 +1207,7 @@ export function App() {
       flushProgress()
       setIsLoadingChapter(true)
       try {
+        await closePreviousTempChapters([path])
         const res = await api.openPaths([path])
         handleOpenResult(res)
       } catch {
@@ -1127,7 +1217,7 @@ export function App() {
         setOpenProgress(null)
       }
     },
-    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+    [closePreviousTempChapters, flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
   )
 
   const handleCancelLoading = useCallback(() => {
@@ -1346,17 +1436,43 @@ export function App() {
       return
     }
     if (activeChapter) {
+      const leaving = activeChapter
+      const wasFinished = hasFinishedChapter(
+        leaving,
+        currentPage,
+        lastScrollRatioRef.current,
+        settings.readerMode,
+      )
       flushProgress()
       setAutoScrollPlaying(false)
       setMobileHudHidden(false)
       setActiveChapter(null)
+      void api.clearCache().catch(() => {})
+      if (wasFinished && isTempStagedPath(leaving.chapter.path)) {
+        void api
+          .closeChapter(leaving.chapter.id)
+          .then(() => {
+            setChapters((prev) => prev.filter((c) => c.id !== leaving.chapter.id))
+          })
+          .catch(() => {})
+      }
       lastAndroidBackAtRef.current = performance.now()
       pushToast(t.toasts.returnedToLibrary, 'info')
       return
     }
     const now = performance.now()
     if (now - lastAndroidBackAtRef.current < 2000) {
-      api.android.finishApp()
+      flushProgress()
+      void api
+        .closeAllChapters()
+        .catch(() => {})
+        .finally(() => {
+          setChapters([])
+          setActiveChapter(null)
+          setCurrentPage(0)
+          api.android.clearTempCache()
+          api.android.finishApp()
+        })
     } else {
       lastAndroidBackAtRef.current = now
       pushToast(t.toasts.pressBackAgainToExit, 'info')
