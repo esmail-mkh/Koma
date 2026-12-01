@@ -1926,7 +1926,9 @@ export function App() {
             isAndroid={isAndroid}
             batteryInfo={batteryInfo}
             immersiveStatusVisible={Boolean(
-              isAndroid && (isFullscreen || (settings.immersiveMode && mobileHudHidden)),
+              isAndroid &&
+                settings.showStatusOverlay &&
+                (isFullscreen || mobileHudHidden),
             )}
             canPrevChapter={Boolean(prevTarget)}
             canNextChapter={Boolean(nextTarget)}

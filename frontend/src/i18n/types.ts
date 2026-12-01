@@ -196,6 +196,7 @@ export interface TranslationStrings {
     keepScreenOn: string
     volumeKeyPaging: string
     immersiveMode: string
+    showStatusOverlay: string
     orientationLockLabel: string
     orientationAuto: string
     orientationPortrait: string

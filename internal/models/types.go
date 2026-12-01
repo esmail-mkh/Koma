@@ -99,6 +99,7 @@ type ReaderSettings struct {
 	KeepScreenOn         bool         `json:"keepScreenOn"`
 	VolumeKeyPaging      bool         `json:"volumeKeyPaging"`
 	ImmersiveMode        bool         `json:"immersiveMode"`
+	ShowStatusOverlay    bool         `json:"showStatusOverlay"`
 	OrientationLock      string       `json:"orientationLock"` // "auto" | "portrait" | "landscape"
 	Glassmorphism        bool         `json:"glassmorphism"`
 	SidebarOpen          bool         `json:"sidebarOpen"`
@@ -165,6 +166,7 @@ func DefaultReaderSettings() ReaderSettings {
 		KeepScreenOn:         true,
 		VolumeKeyPaging:      true,
 		ImmersiveMode:        true,
+		ShowStatusOverlay:    false,
 		OrientationLock:      "auto",
 		Glassmorphism:        true,
 		SidebarOpen:          true,

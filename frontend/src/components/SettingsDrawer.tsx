@@ -620,6 +620,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     onUpdateSettings({ immersiveMode })
                   }
                 />
+                <SwitchRow
+                  label={t.settings.showStatusOverlay}
+                  checked={settings.showStatusOverlay}
+                  onChange={(showStatusOverlay) =>
+                    onUpdateSettings({ showStatusOverlay })
+                  }
+                />
 
                 <div className="space-y-1.5 pt-2">
                   <span className="text-xs text-[var(--text-secondary)]">

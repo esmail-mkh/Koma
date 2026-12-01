@@ -127,6 +127,7 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
       typeof raw.volumeKeyPaging === 'boolean' ? raw.volumeKeyPaging : true,
     immersiveMode:
       typeof raw.immersiveMode === 'boolean' ? raw.immersiveMode : true,
+    showStatusOverlay: Boolean(raw.showStatusOverlay),
     orientationLock:
       raw.orientationLock === 'portrait' || raw.orientationLock === 'landscape'
         ? raw.orientationLock

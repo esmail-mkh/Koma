@@ -200,6 +200,7 @@ export const en: TranslationStrings = {
     keepScreenOn: 'Keep screen awake while reading',
     volumeKeyPaging: 'Turn pages with hardware volume keys',
     immersiveMode: 'Hide system bars when HUD is hidden',
+    showStatusOverlay: 'Show clock and battery when HUD is hidden',
     orientationLockLabel: 'Screen Orientation',
     orientationAuto: 'Auto',
     orientationPortrait: 'Portrait',

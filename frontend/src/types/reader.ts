@@ -30,6 +30,7 @@ export interface ReaderSettings {
   keepScreenOn: boolean
   volumeKeyPaging: boolean
   immersiveMode: boolean
+  showStatusOverlay: boolean
   orientationLock: OrientationLock
   glassmorphism: boolean
   sidebarOpen: boolean
@@ -208,6 +209,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   keepScreenOn: true,
   volumeKeyPaging: true,
   immersiveMode: true,
+  showStatusOverlay: false,
   orientationLock: 'auto',
   glassmorphism: true,
   sidebarOpen: true,

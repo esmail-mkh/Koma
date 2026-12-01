@@ -394,10 +394,15 @@ func TestOrientationLockAndSAFSourcesMigration(t *testing.T) {
 	if s.OrientationLock != "auto" {
 		t.Fatalf("expected default orientationLock 'auto', got %q", s.OrientationLock)
 	}
+	if s.ShowStatusOverlay {
+		t.Fatalf("expected default showStatusOverlay false, got true")
+	}
 	s.OrientationLock = "portrait"
+	s.ShowStatusOverlay = true
 	_ = store.SaveSettings(s)
-	if got := store.GetSettings().OrientationLock; got != "portrait" {
-		t.Fatalf("expected saved orientationLock 'portrait', got %q", got)
+	saved := store.GetSettings()
+	if saved.OrientationLock != "portrait" || !saved.ShowStatusOverlay {
+		t.Fatalf("expected saved orientationLock 'portrait' and showStatusOverlay true, got %+v", saved)
 	}
 	s.OrientationLock = "invalid"
 	_ = store.SaveSettings(s)

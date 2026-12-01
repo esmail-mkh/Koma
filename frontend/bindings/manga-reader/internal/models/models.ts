@@ -186,6 +186,7 @@ export interface ReaderSettings {
     "keepScreenOn": boolean;
     "volumeKeyPaging": boolean;
     "immersiveMode": boolean;
+    "showStatusOverlay": boolean;
 
     /**
      * "auto" | "portrait" | "landscape"

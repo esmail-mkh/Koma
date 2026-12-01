@@ -200,6 +200,7 @@ export const fa: TranslationStrings = {
     keepScreenOn: 'روشن ماندن صفحه هنگام مطالعه',
     volumeKeyPaging: 'ورق‌زدن و اسکرول با دکمه‌های صدا',
     immersiveMode: 'تمام‌صفحهٔ واقعی هنگام مخفی شدن ابزارها',
+    showStatusOverlay: 'نمایش ساعت و باتری هنگام مخفی شدن ابزارها',
     orientationLockLabel: 'قفل چرخش صفحه',
     orientationAuto: 'خودکار',
     orientationPortrait: 'عمودی',
