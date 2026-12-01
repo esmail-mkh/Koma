@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
+### Added
+- **Glassmorphism UI & Edge-to-Edge Android Framing**: Added progressive Glassmorphism surface tokens (`.glass-panel`, `.glass-bar`, `.glass-card`, `.mr-ambient-aura`) across Light, Dark, and AMOLED themes with Chrome 74+ fallbacks and a toggleable `glassmorphism` setting, plus translucent edge-to-edge system bars and automatic Android `WindowInsets` (`--koma-safe-top`/`bottom`) injection.
+- **AMOLED Theme, Quick Presets & Reader Controls**: Added pure-black `AMOLED` theme, 1-tap Reading Presets (`Webtoon`, `Manga RTL`, `Comic LTR`), third `Double-Tap Zoom`, horizontal touch swipe paging (`Single`/`Double`), and Android hardware volume-key paging.
+- **Chapter Covers, Continue Spotlight & Cache Manager**: Generated `220x330` JPEG chapter cover thumbnails (`/manga-media/cover/{id}.jpg`), added featured **Continue Reading** Spotlight card, chapter/history search filters, sibling chapter read/progress badges, per-entry history deletion, cancelable opening/imports (`open-progress`), and RAM/Temp/Cover cache inspection & clearing (`GetStorageStats`, `ClearCache`).
+- **Native Android SAF Library Browser & Back Navigation**: Added multi-root Android SAF folder browser (`AndroidLibraryModal` + `KomaLibraryManager.java`) with breadcrumbs, search, and cancelable progress bars, plus `OnBackPressedCallback` Back navigation, `KeepScreenOn`, and true Immersive mode.
+
+### Changed
+- **Mobile Navigation Chrome & Floating HUD**: Redesigned the mobile `TitleBar` into a sleek floating glass capsule during reading with centered chapter/page readout, larger `40px` touch targets, an Overflow (`⋯`) menu with theme/language switchers, and a 2-row mobile `FloatingHud` with improved `ThumbnailDrawer` spacing.
+- **CI Release Flow & APK Version Alignment**: Bumped all platform manifests and app version metadata to `1.1.0`, wired `ANDROID_VERSION_NAME` into Gradle, and made manual `workflow_dispatch` runs skip draft release creation (while keeping platform builds enabled) if an already-published tag is resolved from defaults.
+
+### 🇮🇷 فارسی
+
+#### ✨ امکانات جدید
+- **طراحی شیشه‌ای (Glassmorphism) و نمایشگر سراسری Edge-to-Edge در اندروید**: اضافه شدن سیستم طراحی شیشه‌ای در سه تم روشن، تاریک و `AMOLED` همراه با سازگاری کامل برای WebView اندروید ۱۰ (`Chrome 74+`)، کلید فعال/غیرفعال‌سازی در تنظیمات، نوارهای سیستم نیمه‌شفاف و تزریق خودکار حاشیه‌های ایمن `WindowInsets` در اندروید.
+- **تم AMOLED، پیش‌تنظیم‌های سریع و ژست‌های لمسی پیشرفته**: افزوده شدن پوستهٔ تمام‌مشکی `AMOLED`، پیش‌تنظیم‌های سریع (`وبتون`، `مانگا RTL`، `کمیک LTR`)، بزرگ‌نمایی با دو بار ضربه (Double-Tap Zoom)، ورق‌زدن افقی لمسی و ورق‌زدن با دکمه‌های فیزیکی صدا در اندروید.
+- **تامبنیل جلد، کارت ادامهٔ مطالعه و مدیریت حافظه**: ساخت خودکار تصویر جلد چپترها (`220x330` JPEG)، کارت برجستهٔ «ادامهٔ آخرین مطالعه»، جستجو در چپترها و تاریخچه، نمایش وضعیت خوانده‌شده/پیشرفت چپترهای هم‌جوار، حذف تکی از تاریخچه، بارگذاری قابل‌لغو و مشاهده/پاکسازی کش رم، کش موقت و جلدها.
+- **مرورگر کتابخانهٔ اختصاصی اندروید و ناوبری Back**: جایگزینی دیالوگ قدیمی اندروید با مرورگر درون‌برنامه‌ای چندپوشه‌ای SAF، مدیریت دکمهٔ و ژست Back بومی (`OnBackPressedCallback`)، روشن ماندن صفحه حین مطالعه و تمام‌صفحهٔ واقعی (Immersive).
+
+#### 🔄 تغییرات
+- **بازطراحی هدر و نوار ابزار موبایل**: تبدیل نوار بالای موبایل هنگام مطالعه به کپسول شیشه‌ای شناور همراه با نمایشگر عنوان و صفحه در مرکز، دکمه‌های لمسی بزرگ‌تر، منوی جمع‌وجور `⋯` و نوار کنترل دو ردیفهٔ پایین صفحه با فاصلهٔ استاندارد بالای کشوی بندانگشتی‌ها.
+- **ارتقای نسخه به ۱.۱.۰ و بهبود جریان انتشار CI**: هم‌سان‌سازی نسخهٔ `1.1.0` در تمامی پلتفرم‌ها و اپلیکیشن اندروید، همراه با جلوگیری بدون خطا از بازنویسی انتشارهای منتشرشده در اجراهای دستی GitHub Actions.
+
 ## [1.0.0] - 2026-12-01
 
 ### Added
@@ -45,5 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **اصلاح محدودهٔ کلیک دکمه‌های نوار عنوان**: جلوگیری از کوچک‌شدن ناحیهٔ کلیک در حالت `:active` و تداخل حاشیهٔ تغییر اندازهٔ پنجرهٔ بدون قاب Wails، تا دکمه‌های Minimize، Maximize/Restore و Close در تمام لبه‌ها و گوشه‌ها به‌درستی عمل کنند.
 - **سازگاری کامل با WebView اندروید ۱۰**: تنظیم خروجی CSS و JS فرانت‌اند برای Chrome 74 به بالا (`Tailwind CSS v3`، مقدار جایگزین `vh` برای `dvh`، کلاس‌های فیزیکی `[dir="ltr"]`/`[dir="rtl"]` و ترنسپایل ES2019) تا استایل‌ها و دکمه‌ها روی نسخه‌های قدیمی‌تر WebView اندروید ۱۰ بدون نقص نمایش داده شوند.
 
-[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/esmail-mkh/Koma/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/esmail-mkh/Koma/releases/tag/v1.0.0

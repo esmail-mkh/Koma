@@ -32,7 +32,7 @@ export interface PendingIntentFilesPayload {
 
 export const DEFAULT_APP_INFO: AppInfo = {
   name: 'Koma',
-  version: '1.0.0',
+  version: '1.1.0',
   dataDir: 'Documents\\EMKH_Apps\\Koma',
   githubUrl: 'https://github.com/esmail-mkh',
   telegramUrl: 'https://t.me/EsMailMKH',

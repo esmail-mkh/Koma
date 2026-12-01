@@ -31,6 +31,7 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
+      should_release: ${{ steps.meta.outputs.should_release }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -105,27 +106,43 @@ jobs:
 
           echo "Resolved release tag: ${TAG} (version: ${VERSION})"
 
-          if [ "${CREATE_DRAFT_RELEASE}" = "true" ] && [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${RELEASE_TAG_WAS_EMPTY}" = "true" ]; then
-            set +e
-            API_OUTPUT="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft' 2>&1)"
-            API_STATUS=$?
-            set -e
-            if [ "${API_STATUS}" -eq 0 ]; then
-              if [ "${API_OUTPUT}" = "false" ]; then
-                echo "::error::A published (non-draft) GitHub Release already exists for '${TAG}' (defaulted from build/config.yml). Refusing to overwrite it with a draft release; bump info.version in build/config.yml, pass a new release_tag, or set create_draft_release=false."
+          SHOULD_RELEASE="false"
+          if [ "${CREATE_DRAFT_RELEASE}" = "true" ]; then
+            SHOULD_RELEASE="true"
+            if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+              set +e
+              API_OUTPUT="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft' 2>&1)"
+              API_STATUS=$?
+              set -e
+              if [ "${API_STATUS}" -eq 0 ]; then
+                if [ "${API_OUTPUT}" = "false" ]; then
+                  if [ "${RELEASE_TAG_WAS_EMPTY}" = "true" ]; then
+                    SHOULD_RELEASE="false"
+                    echo "::warning::A published (non-draft) GitHub Release already exists for '${TAG}' (defaulted from build/config.yml). Continuing with all 4 platform builds and skipping Draft Release creation; bump info.version in build/config.yml or pass a new release_tag to publish a new release."
+                    {
+                      echo "### Release Notice"
+                      echo ""
+                      echo "Skipped creating or updating a Draft GitHub Release because \`${TAG}\` is already a **published** release. All 4 platform builds and downloadable artifacts still run normally."
+                    } >> "$GITHUB_STEP_SUMMARY"
+                  else
+                    echo "::error::A published (non-draft) GitHub Release already exists for '${TAG}'. Refusing to overwrite it with a draft release."
+                    exit 1
+                  fi
+                else
+                  echo "Existing release for '${TAG}' is already a draft (draft=${API_OUTPUT}); safe to update."
+                fi
+              elif printf '%s' "${API_OUTPUT}" | grep -qiE "HTTP 404|Not Found"; then
+                echo "No published release found for '${TAG}' (404); safe to create draft release."
+              else
+                echo "::error::Failed to query release status for '${TAG}': ${API_OUTPUT}"
                 exit 1
               fi
-              echo "Existing release for '${TAG}' is already a draft (draft=${API_OUTPUT}); safe to update."
-            elif printf '%s' "${API_OUTPUT}" | grep -qiE "HTTP 404|Not Found"; then
-              echo "No published release found for '${TAG}' (404); safe to create draft release."
-            else
-              echo "::error::Failed to query release status for '${TAG}': ${API_OUTPUT}"
-              exit 1
             fi
           fi
 
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
   build-windows:
     name: Build Windows (amd64)
@@ -455,6 +472,7 @@ jobs:
 
       - name: Build universal Android APK (arm64-v8a + x86_64)
         env:
+          ANDROID_VERSION_NAME: ${{ needs.prepare.outputs.version }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -490,7 +508,7 @@ jobs:
   release:
     name: Create Draft GitHub Release
     needs: [prepare, build-windows, build-linux, build-macos, build-android]
-    if: inputs.create_draft_release
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -16,12 +16,15 @@ android {
         buildConfig = true
     }
 
+    def versionNameText = System.getenv("ANDROID_VERSION_NAME")
+    def apkVersionName = (versionNameText != null && !versionNameText.trim().isEmpty()) ? versionNameText.trim() : "1.1.0"
+
     defaultConfig {
         applicationId = "com.esmailmkh.koma"
         minSdk = 21
         targetSdk = 36
         versionCode = apkVersionCode
-        versionName = "1.0.0"
+        versionName = apkVersionName
 
         // Configure supported ABIs
         ndk {
