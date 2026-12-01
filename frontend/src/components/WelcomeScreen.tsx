@@ -87,7 +87,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       <button
         type="button"
         onClick={onOpenFolder}
-        className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+        className="glass-card group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--glass-border)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.985] sm:p-5"
       >
         <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
           <FolderOpen className="h-5 w-5" />
@@ -103,8 +103,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   )
 
   return (
-    <div className="scrollbar-thin flex flex-1 flex-col items-center overflow-y-auto bg-[var(--bg-canvas)] px-4 pt-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
-      <div className="my-auto w-full max-w-3xl space-y-6 sm:space-y-8">
+    <div className="relative flex flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      <div
+        aria-hidden="true"
+        className="mr-ambient-aura pointer-events-none absolute inset-0"
+      />
+      <div className="scrollbar-thin relative z-10 flex flex-1 flex-col items-center overflow-y-auto px-4 pt-6 pb-[calc(2.5rem+var(--koma-safe-bottom))] sm:px-6 sm:py-10">
+        <div className="my-auto w-full max-w-3xl space-y-6 sm:space-y-8">
         {/* Clean Focal Welcome Header */}
         <div className="mr-fade-up flex flex-col items-center text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-lg sm:mb-5 sm:h-16 sm:w-16">
@@ -119,7 +124,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           </p>
 
           {isStandaloneBrowser && (
-            <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-400">
+            <p className="mr-badge-amber mt-3 rounded-lg border px-3 py-1.5 text-xs font-medium">
               {t.welcome.browserPreviewNotice}
             </p>
           )}
@@ -131,7 +136,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={() => onOpenHistoryEntry(latest)}
-              className="group ui-transition relative flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border border-[var(--accent-primary-40)] bg-[var(--bg-surface)] p-3.5 text-start shadow-md hover:-translate-y-0.5 hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.99] sm:gap-4 sm:p-4"
+              className="glass-card group ui-transition relative flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border border-[var(--accent-primary-40)] p-3.5 text-start shadow-md hover:-translate-y-0.5 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.99] sm:gap-4 sm:p-4"
             >
               <CoverThumb
                 coverUrl={latest.coverUrl}
@@ -200,7 +205,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={onOpenImages}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+              className="glass-card group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--glass-border)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.985] sm:p-5"
             >
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                 <ImageIcon className="h-5 w-5" />
@@ -218,7 +223,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={onOpenArchives}
-              className="group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:bg-[var(--bg-subtle)] hover:shadow-lg active:scale-[0.985] sm:p-5"
+              className="glass-card group ui-transition flex h-full w-full flex-col items-start rounded-2xl border border-[var(--glass-border)] p-4 text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.985] sm:p-5"
             >
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110">
                 <FileArchive className="h-5 w-5" />
@@ -252,7 +257,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         {/* Recent Reads with Cover Thumbnails */}
         {recent.length > 0 && (
           <div
-            className="mr-fade-up rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+            className="glass-card mr-fade-up rounded-2xl border border-[var(--glass-border)] p-4"
             style={{ animationDelay: '240ms' }}
           >
             <div className="mb-3 flex items-center justify-between px-1">
@@ -278,7 +283,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     type="button"
                     onClick={() => onOpenHistoryEntry(item)}
                     title={item.path}
-                    className="ui-transition flex items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
+                    className="ui-transition flex items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-start hover:border-[var(--glass-border)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
                   >
                     <CoverThumb coverUrl={item.coverUrl} title={item.title} />
 
@@ -337,6 +342,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <span>{t.welcome.shortcutsHint}</span>
             </button>
           )}
+        </div>
         </div>
       </div>
     </div>

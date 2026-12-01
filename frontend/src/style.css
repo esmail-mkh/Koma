@@ -8,18 +8,30 @@
   --font-fa: "Vazirmatn", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, Menlo, monospace;
   --koma-vh: 100vh;
+  --koma-safe-top: env(safe-area-inset-top, 0px);
+  --koma-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --koma-safe-left: env(safe-area-inset-left, 0px);
+  --koma-safe-right: env(safe-area-inset-right, 0px);
 
   --bg-canvas: #ECEAE3;
   --bg-surface: #F6F5F0;
   --bg-surface-95: rgba(246, 245, 240, 0.95);
-  --bg-elevated: rgba(255, 255, 255, 0.88);
+  --bg-elevated: rgba(255, 255, 255, 0.94);
   --bg-elevated-solid: #FFFFFF;
+  --bg-glass: rgba(252, 251, 248, 0.95);
+  --bg-glass-bar: rgba(248, 247, 242, 0.95);
+  --bg-glass-card: rgba(255, 255, 255, 0.88);
   --bg-subtle: rgba(22, 24, 29, 0.045);
   --bg-hover: rgba(22, 24, 29, 0.08);
   --bg-active: rgba(79, 70, 229, 0.11);
 
   --border-hairline: rgba(22, 24, 29, 0.10);
   --border-strong: rgba(22, 24, 29, 0.18);
+  --glass-border: rgba(22, 24, 29, 0.13);
+
+  --badge-amber-bg: rgba(217, 119, 6, 0.11);
+  --badge-amber-border: rgba(217, 119, 6, 0.32);
+  --badge-amber-text: #B45309;
 
   --text-primary: #16181D;
   --text-secondary: #4B5262;
@@ -33,7 +45,8 @@
   --accent-warm: #E11D48;
   --accent-amber: #D97706;
 
-  --shadow-glass: 0 12px 32px -8px rgba(15, 23, 42, 0.12), 0 1px 0 rgba(255, 255, 255, 0.65) inset;
+  --shadow-glass: 0 12px 32px -8px rgba(15, 23, 42, 0.13), 0 1px 0 rgba(255, 255, 255, 0.72) inset;
+  --shadow-glass-card: 0 10px 28px -10px rgba(15, 23, 42, 0.10), 0 1px 0 rgba(255, 255, 255, 0.80) inset;
   --shadow-modal: 0 24px 64px -12px rgba(15, 23, 42, 0.22);
   --scrollbar-thumb: rgba(22, 24, 29, 0.18);
   --scrollbar-thumb-hover: rgba(22, 24, 29, 0.34);
@@ -51,14 +64,22 @@ html.dark {
   --bg-canvas: #07090F;
   --bg-surface: #0B0E17;
   --bg-surface-95: rgba(11, 14, 23, 0.95);
-  --bg-elevated: rgba(18, 23, 38, 0.86);
+  --bg-elevated: rgba(18, 23, 38, 0.94);
   --bg-elevated-solid: #121726;
+  --bg-glass: rgba(16, 21, 36, 0.94);
+  --bg-glass-bar: rgba(11, 15, 26, 0.95);
+  --bg-glass-card: rgba(20, 26, 44, 0.86);
   --bg-subtle: rgba(148, 163, 184, 0.07);
   --bg-hover: rgba(148, 163, 184, 0.13);
   --bg-active: rgba(99, 102, 241, 0.18);
 
   --border-hairline: rgba(148, 163, 184, 0.13);
   --border-strong: rgba(148, 163, 184, 0.24);
+  --glass-border: rgba(148, 163, 184, 0.22);
+
+  --badge-amber-bg: rgba(245, 158, 11, 0.12);
+  --badge-amber-border: rgba(245, 158, 11, 0.30);
+  --badge-amber-text: #FBBF24;
 
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
@@ -72,7 +93,8 @@ html.dark {
   --accent-warm: #F43F5E;
   --accent-amber: #F59E0B;
 
-  --shadow-glass: 0 16px 40px -10px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  --shadow-glass: 0 16px 40px -10px rgba(0, 0, 0, 0.60), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+  --shadow-glass-card: 0 12px 30px -12px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
   --shadow-modal: 0 28px 72px -14px rgba(0, 0, 0, 0.75);
   --scrollbar-thumb: rgba(148, 163, 184, 0.22);
   --scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
@@ -84,14 +106,22 @@ html.amoled {
   --bg-canvas: #000000;
   --bg-surface: #030305;
   --bg-surface-95: rgba(0, 0, 0, 0.94);
-  --bg-elevated: rgba(8, 10, 16, 0.92);
+  --bg-elevated: rgba(8, 10, 16, 0.96);
   --bg-elevated-solid: #090B11;
+  --bg-glass: rgba(10, 12, 18, 0.95);
+  --bg-glass-bar: rgba(6, 7, 12, 0.95);
+  --bg-glass-card: rgba(12, 15, 24, 0.90);
   --bg-subtle: rgba(148, 163, 184, 0.08);
   --bg-hover: rgba(148, 163, 184, 0.15);
   --bg-active: rgba(99, 102, 241, 0.20);
 
   --border-hairline: rgba(148, 163, 184, 0.14);
   --border-strong: rgba(148, 163, 184, 0.25);
+  --glass-border: rgba(255, 255, 255, 0.14);
+
+  --badge-amber-bg: rgba(245, 158, 11, 0.12);
+  --badge-amber-border: rgba(245, 158, 11, 0.32);
+  --badge-amber-text: #FCD34D;
 
   --text-primary: #F8FAFC;
   --text-secondary: #CBD5E1;
@@ -105,12 +135,42 @@ html.amoled {
   --accent-warm: #F43F5E;
   --accent-amber: #F59E0B;
 
-  --shadow-glass: 0 16px 40px -10px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-glass: 0 18px 44px -10px rgba(0, 0, 0, 0.88), 0 1px 0 rgba(255, 255, 255, 0.09) inset;
+  --shadow-glass-card: 0 12px 32px -12px rgba(0, 0, 0, 0.78), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
   --shadow-modal: 0 28px 72px -14px rgba(0, 0, 0, 0.92);
   --scrollbar-thumb: rgba(148, 163, 184, 0.22);
   --scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
 
   color-scheme: dark;
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  html:not(.no-glass) {
+    --bg-glass: rgba(253, 252, 249, 0.66);
+    --bg-glass-bar: rgba(249, 248, 244, 0.70);
+    --bg-glass-card: rgba(255, 255, 255, 0.54);
+    --glass-border: rgba(22, 24, 29, 0.12);
+    --shadow-glass: 0 16px 40px -10px rgba(15, 23, 42, 0.16), 0 1px 0 rgba(255, 255, 255, 0.88) inset;
+    --shadow-glass-card: 0 10px 28px -10px rgba(15, 23, 42, 0.12), 0 1px 0 rgba(255, 255, 255, 0.86) inset;
+  }
+
+  html.dark:not(.no-glass) {
+    --bg-glass: rgba(14, 19, 34, 0.58);
+    --bg-glass-bar: rgba(10, 14, 25, 0.64);
+    --bg-glass-card: rgba(22, 29, 49, 0.46);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --shadow-glass: 0 20px 48px -12px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(255, 255, 255, 0.13) inset;
+    --shadow-glass-card: 0 12px 32px -12px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.11) inset;
+  }
+
+  html.amoled:not(.no-glass) {
+    --bg-glass: rgba(8, 10, 16, 0.56);
+    --bg-glass-bar: rgba(4, 5, 10, 0.62);
+    --bg-glass-card: rgba(13, 16, 26, 0.48);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --shadow-glass: 0 20px 50px -10px rgba(0, 0, 0, 0.90), 0 1px 0 rgba(255, 255, 255, 0.14) inset;
+    --shadow-glass-card: 0 12px 32px -12px rgba(0, 0, 0, 0.84), 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+  }
 }
 
 html,
@@ -156,12 +216,64 @@ a {
   --wails-drop-target: drop;
 }
 
-/* Glass Surface Helper */
+/* Glassmorphism Surfaces (Graceful Chrome 74 fallback + blur progressive enhancement) */
 .glass-panel {
-  background-color: var(--bg-elevated);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background-color: var(--bg-glass);
   box-shadow: var(--shadow-glass);
+}
+
+.glass-bar {
+  background-color: var(--bg-glass-bar);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-card {
+  background-color: var(--bg-glass-card);
+  box-shadow: var(--shadow-glass-card);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  html:not(.no-glass) .glass-panel {
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+  }
+
+  html:not(.no-glass) .glass-bar {
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
+  }
+
+  html:not(.no-glass) .glass-card {
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+  }
+}
+
+/* Soft Multi-Radial Ambient Aura Behind Frosted Glass Cards */
+.mr-ambient-aura {
+  background-image:
+    radial-gradient(closest-side at 18% 12%, rgba(79, 70, 229, 0.14), rgba(79, 70, 229, 0) 100%),
+    radial-gradient(closest-side at 86% 24%, rgba(225, 29, 72, 0.10), rgba(225, 29, 72, 0) 100%),
+    radial-gradient(closest-side at 50% 82%, rgba(14, 165, 233, 0.09), rgba(14, 165, 233, 0) 100%);
+}
+
+html.dark .mr-ambient-aura {
+  background-image:
+    radial-gradient(closest-side at 18% 12%, rgba(99, 102, 241, 0.22), rgba(99, 102, 241, 0) 100%),
+    radial-gradient(closest-side at 86% 24%, rgba(244, 63, 94, 0.15), rgba(244, 63, 94, 0) 100%),
+    radial-gradient(closest-side at 50% 82%, rgba(14, 165, 233, 0.13), rgba(14, 165, 233, 0) 100%);
+}
+
+html.amoled .mr-ambient-aura {
+  background-image:
+    radial-gradient(closest-side at 18% 14%, rgba(99, 102, 241, 0.18), rgba(99, 102, 241, 0) 100%),
+    radial-gradient(closest-side at 84% 26%, rgba(244, 63, 94, 0.12), rgba(244, 63, 94, 0) 100%);
+}
+
+.mr-badge-amber {
+  background-color: var(--badge-amber-bg);
+  border-color: var(--badge-amber-border);
+  color: var(--badge-amber-text);
 }
 
 /* Custom Slim Scrollbars */

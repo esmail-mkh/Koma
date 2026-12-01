@@ -192,6 +192,7 @@ export const fa: TranslationStrings = {
     themeDark: 'تاریک',
     themeAmoled: 'AMOLED',
     themeLight: 'روشن',
+    glassmorphismLabel: 'رابط کاربری شیشه‌ای (Glassmorphism)',
     languageLabel: 'زبان رابط کاربری',
     storageSection: 'حافظه و کش موقت',
     ramCacheLabel: 'کش صفحات در رم',

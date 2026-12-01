@@ -188,6 +188,7 @@ export interface TranslationStrings {
     themeDark: string
     themeAmoled: string
     themeLight: string
+    glassmorphismLabel: string
     languageLabel: string
     storageSection: string
     ramCacheLabel: string

@@ -74,7 +74,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-modal-title"
-        className={`glass-panel relative z-10 max-h-[calc(var(--koma-vh)*0.9)] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`glass-panel relative z-10 max-h-[calc(var(--koma-vh)*0.9)] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--glass-border)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'scale-100 translate-y-0 opacity-100'
             : 'scale-[0.95] translate-y-3 opacity-0'
@@ -118,7 +118,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         {/* Social & Storage Body */}
         <div className="space-y-3 p-5">
           {/* GitHub Card */}
-          <div className="group ui-transition relative flex items-center gap-2 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-md">
+          <div className="glass-card group ui-transition relative flex items-center gap-2 overflow-hidden rounded-xl border border-[var(--glass-border)] p-2.5 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-md">
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.06] to-transparent transition-transform duration-500 ease-out group-hover:translate-x-full rtl:translate-x-full rtl:group-hover:-translate-x-full"
@@ -164,7 +164,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
           </div>
 
           {/* Telegram Card */}
-          <div className="group ui-transition relative flex items-center gap-2 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-md">
+          <div className="glass-card group ui-transition relative flex items-center gap-2 overflow-hidden rounded-xl border border-[var(--glass-border)] p-2.5 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-md">
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.06] to-transparent transition-transform duration-500 ease-out group-hover:translate-x-full rtl:translate-x-full rtl:group-hover:-translate-x-full"
@@ -210,7 +210,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
           </div>
 
           {/* Local Storage Directory */}
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+          <div className="glass-card rounded-xl border border-[var(--glass-border)] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
                 {t.about.storageLabel}

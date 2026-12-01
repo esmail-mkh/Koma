@@ -87,6 +87,7 @@ public class WailsBridge {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebView webView;
     private volatile boolean initialized = false;
+    private volatile boolean immersiveHiddenState = false;
     private SharedPreferences cachedSecurePrefs;
     private boolean securePrefsResolved = false;
 
@@ -498,6 +499,10 @@ public class WailsBridge {
         return initialized;
     }
 
+    public boolean isImmersiveHidden() {
+        return immersiveHiddenState;
+    }
+
     /**
      * Finish the host Activity cleanly (used when user confirms exit via double Back).
      */
@@ -524,8 +529,10 @@ public class WailsBridge {
 
     /**
      * Synchronize Android status/navigation bars with app theme and immersive reader state.
+     * Uses edge-to-edge translucent bar scrims so frosted glass surfaces and manga pages flow smoothly.
      */
     public void setSystemUi(final String theme, final boolean immersiveHidden) {
+        immersiveHiddenState = immersiveHidden;
         mainHandler.post(() -> {
             try {
                 if (activity.isFinishing() || activity.isDestroyed()) {
@@ -533,11 +540,34 @@ public class WailsBridge {
                 }
                 final boolean isLight = "light".equals(theme);
                 final boolean isAmoled = "amoled".equals(theme);
-                final int barColor = isLight ? 0xFFF6F5F0 : (isAmoled ? 0xFF000000 : 0xFF0B0E17);
+                final int statusColor = isLight ? 0x58F6F5F0 : (isAmoled ? 0x52000000 : 0x4807090F);
+                final int navColor;
+                if (isLight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    navColor = 0x62F6F5F0;
+                } else if (isLight) {
+                    navColor = 0xAA16181D;
+                } else {
+                    navColor = isAmoled ? 0x5C000000 : 0x5207090F;
+                }
+                final int canvasColor = isLight ? 0xFFECEAE3 : (isAmoled ? 0xFF000000 : 0xFF07090F);
 
                 final android.view.Window window = activity.getWindow();
-                window.setStatusBarColor(barColor);
-                window.setNavigationBarColor(barColor);
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                        | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = window.getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    window.setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.setNavigationBarContrastEnforced(false);
+                }
+                window.setStatusBarColor(statusColor);
+                window.setNavigationBarColor(navColor);
+                if (webView != null) {
+                    webView.setBackgroundColor(canvasColor);
+                }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     WindowInsetsController controller = window.getInsetsController();
@@ -554,7 +584,9 @@ public class WailsBridge {
                         }
                     }
                 } else {
-                    int vis = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+                    int vis = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
                     if (isLight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
                     }
@@ -564,9 +596,7 @@ public class WailsBridge {
                     if (immersiveHidden) {
                         vis |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                                 | View.SYSTEM_UI_FLAG_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
                     }
                     window.getDecorView().setSystemUiVisibility(vis);
                 }

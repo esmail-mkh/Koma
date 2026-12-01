@@ -70,7 +70,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-modal-title"
-        className={`glass-panel relative z-10 flex max-h-[84vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`glass-panel relative z-10 flex max-h-[84vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--glass-border)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'scale-100 translate-y-0 opacity-100'
             : 'scale-[0.95] translate-y-3 opacity-0'

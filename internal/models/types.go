@@ -93,6 +93,7 @@ type ReaderSettings struct {
 	KeepScreenOn         bool         `json:"keepScreenOn"`
 	VolumeKeyPaging      bool         `json:"volumeKeyPaging"`
 	ImmersiveMode        bool         `json:"immersiveMode"`
+	Glassmorphism        bool         `json:"glassmorphism"`
 	SidebarOpen          bool         `json:"sidebarOpen"`
 	Filters              ImageFilters `json:"filters"`
 	WindowWidth          int          `json:"windowWidth"`
@@ -150,6 +151,7 @@ func DefaultReaderSettings() ReaderSettings {
 		KeepScreenOn:         true,
 		VolumeKeyPaging:      true,
 		ImmersiveMode:        true,
+		Glassmorphism:        true,
 		SidebarOpen:          true,
 		Filters: ImageFilters{
 			Brightness: 100,

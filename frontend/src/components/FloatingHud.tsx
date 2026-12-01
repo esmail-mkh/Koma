@@ -158,7 +158,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
       {jumpMounted && (
         <form
           onSubmit={submitJump}
-          className={`glass-panel absolute bottom-11 z-40 flex origin-bottom items-center gap-1.5 rounded-xl border border-[var(--border-strong)] p-2 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`glass-panel absolute bottom-11 z-40 flex origin-bottom items-center gap-1.5 rounded-xl border border-[var(--glass-border)] p-2 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isMobileViewport
               ? isRTL
                 ? 'left-0'
@@ -226,7 +226,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
       {speedMounted && (
         <div
-          className={`glass-panel absolute bottom-12 z-40 w-60 max-w-[calc(100vw-2rem)] origin-bottom rounded-xl border border-[var(--border-strong)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ltr:right-0 rtl:left-0 sm:left-1/2 sm:ltr:right-auto sm:rtl:left-auto sm:-translate-x-1/2 ${
+          className={`glass-panel absolute bottom-12 z-40 w-60 max-w-[calc(100vw-2rem)] origin-bottom rounded-xl border border-[var(--glass-border)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ltr:right-0 rtl:left-0 sm:left-1/2 sm:ltr:right-auto sm:rtl:left-auto sm:-translate-x-1/2 ${
             speedEntered
               ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
               : 'pointer-events-none translate-y-2 scale-95 opacity-0'
@@ -282,16 +282,21 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 flex flex-col items-center px-2 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] sm:px-4 ${
+      className={`pointer-events-none fixed inset-x-0 bottom-[calc(0.75rem+var(--koma-safe-bottom))] z-30 flex flex-col items-center px-2.5 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(1rem+var(--koma-safe-bottom))] sm:px-4 ${
         hidden ? 'translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
       }`}
     >
       {isMobileViewport ? (
         <div
-          className={`glass-panel pointer-events-auto flex w-full max-w-md flex-col gap-1.5 rounded-2xl border border-[var(--border-strong)] px-3 py-2 ${
+          className={`pointer-events-auto relative isolate flex w-full max-w-md flex-col gap-1.5 rounded-2xl border border-[var(--glass-border)] px-3 py-2 ${
             hidden ? 'pointer-events-none' : ''
           }`}
         >
+          <div
+            aria-hidden="true"
+            className="glass-panel pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
+          />
+
           {/* Tier 1: Full-width Touch Scrubber + Page Jump */}
           <div className="flex items-center gap-2.5">
             <input
@@ -404,10 +409,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         </div>
       ) : (
         <div
-          className={`glass-panel pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-strong)] px-3 py-2 ${
+          className={`pointer-events-auto relative isolate flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--glass-border)] px-3 py-2 ${
             hidden ? 'pointer-events-none' : ''
           }`}
         >
+          <div
+            aria-hidden="true"
+            className="glass-panel pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
+          />
           {/* Prev Chapter & Page */}
           <div className="flex items-center gap-0.5">
             <button

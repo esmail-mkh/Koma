@@ -201,6 +201,11 @@ public class WailsJSBridge {
         return activity != null ? activity.clearTempCacheJson() : "{\"bytes\":0,\"files\":0}";
     }
 
+    @JavascriptInterface
+    public String getSafeInsets() {
+        return activity != null ? activity.getSafeInsetsJson() : "{\"top\":0,\"bottom\":0,\"left\":0,\"right\":0}";
+    }
+
     /**
      * Send a callback response to JavaScript
      */

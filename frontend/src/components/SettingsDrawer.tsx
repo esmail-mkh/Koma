@@ -206,7 +206,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         }`}
       />
       <aside
-        className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col ltr:border-l rtl:border-r border-[var(--border-strong)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`glass-panel relative z-50 flex h-full w-80 max-w-[92vw] flex-col ltr:border-l rtl:border-r border-[var(--glass-border)] pt-[var(--koma-safe-top)] pb-[var(--koma-safe-bottom)] transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isEntered
             ? 'translate-x-0 opacity-100'
             : 'ltr:translate-x-full rtl:-translate-x-full opacity-95'
@@ -667,6 +667,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 )
               })}
             </div>
+
+            <SwitchRow
+              label={t.settings.glassmorphismLabel}
+              checked={settings.glassmorphism}
+              onChange={(v) => onUpdateSettings({ glassmorphism: v })}
+            />
           </section>
 
           {/* Storage & Cache */}
@@ -676,7 +682,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <span>{t.settings.storageSection}</span>
             </h3>
 
-            <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs">
+            <div className="glass-card space-y-1.5 rounded-xl border border-[var(--glass-border)] p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--text-secondary)]">{t.settings.ramCacheLabel}</span>
                 <span dir="ltr" className="tabular-mono font-semibold text-[var(--text-primary)]">

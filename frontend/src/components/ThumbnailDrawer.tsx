@@ -40,13 +40,13 @@ export const ThumbnailDrawer: React.FC<ThumbnailDrawerProps> = ({
   return (
     <div
       aria-hidden={!isOpen}
-      className={`fixed inset-x-0 bottom-[calc(7.75rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-4xl px-3 transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:px-4 ${
+      className={`fixed inset-x-0 bottom-[calc(7.75rem+var(--koma-safe-bottom))] z-30 mx-auto max-w-4xl px-3 transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(5rem+var(--koma-safe-bottom))] sm:px-4 ${
         isEntered
           ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
           : 'pointer-events-none translate-y-4 scale-[0.97] opacity-0'
       }`}
     >
-      <div className="glass-panel rounded-2xl border border-[var(--border-strong)] p-3">
+      <div className="glass-panel rounded-2xl border border-[var(--glass-border)] p-3">
         <div className="mb-2 flex items-center justify-between px-1">
           <span className="text-xs font-semibold text-[var(--text-primary)]">
             {t.thumbnails.title}

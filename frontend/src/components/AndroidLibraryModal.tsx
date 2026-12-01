@@ -240,7 +240,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="android-library-title"
-        className={`glass-panel relative z-10 flex h-[88vh] h-[calc(var(--koma-vh)*0.88)] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[var(--border-strong)] pb-[env(safe-area-inset-bottom)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[80vh] sm:h-[calc(var(--koma-vh)*0.8)] sm:rounded-2xl ${
+        className={`glass-panel relative z-10 flex h-[88vh] h-[calc(var(--koma-vh)*0.88)] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[var(--glass-border)] pb-[var(--koma-safe-bottom)] shadow-2xl transition-[transform,translate,scale,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-[80vh] sm:h-[calc(var(--koma-vh)*0.8)] sm:rounded-2xl ${
           isEntered
             ? 'translate-y-0 scale-100 opacity-100'
             : 'translate-y-6 scale-[0.98] opacity-0'

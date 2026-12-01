@@ -224,11 +224,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         {menuMounted && (
           <div
             dir={isRTL ? 'rtl' : 'ltr'}
-            className={`glass-panel absolute z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--border-strong)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`glass-panel absolute z-50 w-64 max-w-[calc(100vw-1rem)] rounded-2xl border border-[var(--glass-border)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isMobileViewport
                 ? isRTL
-                  ? 'top-full right-2 mt-1'
-                  : 'top-full left-2 mt-1'
+                  ? 'top-full right-2 mt-2'
+                  : 'top-full left-2 mt-2'
                 : isRTL
                   ? 'top-9 right-0'
                   : 'top-9 left-0'
@@ -449,7 +449,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           {moreMounted && (
             <div
               dir={isRTL ? 'rtl' : 'ltr'}
-              className={`glass-panel absolute top-full z-50 mt-1 w-60 max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--border-strong)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`glass-panel absolute top-full z-50 mt-2 w-60 max-w-[calc(100vw-1rem)] rounded-2xl border border-[var(--glass-border)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isRTL ? 'left-0 origin-top-left' : 'right-0 origin-top-right'
               } ${
                 moreEntered
@@ -600,6 +600,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   )
 
   const overlayHeader = isFullscreen || (isMobileViewport && hasActiveChapter)
+  const floatingMobilePill = overlayHeader && isMobileViewport
   const headerVisible = isFullscreen
     ? zenVisible
     : !(isMobileViewport && hasActiveChapter && mobileHudHidden)
@@ -632,15 +633,33 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       dir="ltr"
       onDoubleClick={isMobile ? undefined : handleHeaderDoubleClick}
       className={`${
-        isMobile ? 'wails-no-drag pt-[env(safe-area-inset-top)]' : 'wails-drag'
-      } z-40 w-full shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-95)] backdrop-blur-md transition-[transform,translate,opacity] duration-200 ${
-        overlayHeader
-          ? headerVisible
-            ? 'fixed top-0 left-0 right-0 translate-y-0 opacity-100'
-            : 'pointer-events-none fixed top-0 left-0 right-0 -translate-y-full opacity-0'
-          : 'relative'
+        isMobile ? 'wails-no-drag' : 'wails-drag'
+      } isolate z-40 shrink-0 transition-[transform,translate,opacity] duration-200 ${
+        floatingMobilePill
+          ? `fixed top-[calc(0.5rem+var(--koma-safe-top))] left-2.5 right-2.5 rounded-2xl border border-[var(--glass-border)] ${
+              headerVisible
+                ? 'translate-y-0 opacity-100'
+                : 'pointer-events-none -translate-y-[calc(100%+1.75rem)] opacity-0'
+            }`
+          : overlayHeader
+            ? `fixed top-0 left-0 right-0 w-full border-b border-[var(--glass-border)] ${
+                isMobile ? 'pt-[var(--koma-safe-top)] ' : ''
+              }${
+                headerVisible
+                  ? 'translate-y-0 opacity-100'
+                  : 'pointer-events-none -translate-y-full opacity-0'
+              }`
+            : `relative w-full border-b border-[var(--glass-border)] ${
+                isMobile ? 'pt-[var(--koma-safe-top)]' : ''
+              }`
       }`}
     >
+      {/* Decoupled glass backdrop layer so nested dropdown menus blur the canvas cleanly */}
+      <div
+        aria-hidden="true"
+        className="glass-bar pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
+      />
+
       <div
         className={`flex w-full items-center justify-between gap-1 ${
           isMobileViewport ? 'h-12' : 'h-10'

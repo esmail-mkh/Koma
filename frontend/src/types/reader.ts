@@ -29,6 +29,7 @@ export interface ReaderSettings {
   keepScreenOn: boolean
   volumeKeyPaging: boolean
   immersiveMode: boolean
+  glassmorphism: boolean
   sidebarOpen: boolean
   filters: ImageFilters
   windowWidth: number
@@ -185,6 +186,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   keepScreenOn: true,
   volumeKeyPaging: true,
   immersiveMode: true,
+  glassmorphism: true,
   sidebarOpen: true,
   filters: { ...DEFAULT_FILTERS },
   windowWidth: 1360,

@@ -307,17 +307,34 @@ func TestAmoledThemeDeleteHistoryAndCoverHelpers(t *testing.T) {
 	}
 
 	s := store.GetSettings()
-	if !s.KeepScreenOn || !s.VolumeKeyPaging || !s.ImmersiveMode {
-		t.Fatalf("expected KeepScreenOn, VolumeKeyPaging, ImmersiveMode defaults true: %+v", s)
+	if !s.KeepScreenOn || !s.VolumeKeyPaging || !s.ImmersiveMode || !s.Glassmorphism {
+		t.Fatalf("expected KeepScreenOn, VolumeKeyPaging, ImmersiveMode, Glassmorphism defaults true: %+v", s)
 	}
 
 	s.Theme = "amoled"
 	s.KeepScreenOn = false
+	s.Glassmorphism = false
 	if err := store.SaveSettings(s); err != nil {
 		t.Fatalf("SaveSettings amoled failed: %v", err)
 	}
-	if store.GetSettings().Theme != "amoled" || store.GetSettings().KeepScreenOn {
-		t.Fatalf("unexpected persisted amoled/keepScreenOn settings: %+v", store.GetSettings())
+	if store.GetSettings().Theme != "amoled" || store.GetSettings().KeepScreenOn || store.GetSettings().Glassmorphism {
+		t.Fatalf("unexpected persisted amoled/keepScreenOn/glassmorphism settings: %+v", store.GetSettings())
+	}
+
+	// Verify legacy JSON without newer boolean fields preserves true defaults.
+	legacyDir := filepath.Join(t.TempDir(), "EMKH_Apps", "Koma")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll legacyDir failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, settingsFileName), []byte(`{"language":"fa","theme":"dark"}`), 0o644); err != nil {
+		t.Fatalf("WriteFile legacy settings failed: %v", err)
+	}
+	upgraded, err := NewStore(legacyDir)
+	if err != nil {
+		t.Fatalf("NewStore upgraded failed: %v", err)
+	}
+	if !upgraded.GetSettings().Glassmorphism || !upgraded.GetSettings().ImmersiveMode {
+		t.Fatalf("expected missing booleans in legacy settings to default true: %+v", upgraded.GetSettings())
 	}
 
 	p1 := filepath.Join(t.TempDir(), "ch01.cbz")

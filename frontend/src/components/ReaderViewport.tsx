@@ -1091,7 +1091,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     // Compute single/double page sizing styles
     const fitMaxHeight = isMobileViewport
-      ? 'calc(var(--koma-vh, 100vh) - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom))'
+      ? 'calc(var(--koma-vh, 100vh) - 148px - var(--koma-safe-top) - var(--koma-safe-bottom))'
       : 'calc(100vh - 116px)'
 
     const pagedImageStyle = useMemo<React.CSSProperties>(() => {
@@ -1250,7 +1250,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           }}
           className={`relative flex-1 overflow-auto bg-[var(--bg-canvas)] ${
             isMobileViewport
-              ? 'px-0 pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(7.5rem+env(safe-area-inset-bottom))]'
+              ? 'px-0 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
               : 'px-3 pt-4 pb-28'
           }`}
           style={{ touchAction: 'pan-x pan-y' }}
@@ -1258,7 +1258,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           {pinchZoomBadge !== null && (
             <div
               dir="ltr"
-              className="glass-panel tabular-mono pointer-events-none fixed top-[calc(4rem+env(safe-area-inset-top))] left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-bold text-[var(--text-primary)]"
+              className="glass-panel tabular-mono pointer-events-none fixed top-[calc(4.5rem+var(--koma-safe-top))] left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--glass-border)] px-3 py-1 text-xs font-bold text-[var(--text-primary)]"
             >
               {pinchZoomBadge}%
             </div>
@@ -1356,7 +1356,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
             })}
 
             {/* End of Chapter Landing Footer */}
-            <div className="mt-8 flex w-full max-w-lg flex-col items-center gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-7 text-center shadow-sm">
+            <div className="glass-card mt-8 flex w-full max-w-lg flex-col items-center gap-3 rounded-2xl border border-[var(--glass-border)] px-6 py-7 text-center">
               <h3 className="text-base font-bold text-[var(--text-primary)]">
                 {t.reader.endOfChapter}
               </h3>
@@ -1452,7 +1452,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           onClick={handlePagedClick}
           className={`relative flex flex-1 overflow-auto ${
             isMobileViewport
-              ? 'px-2 pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(7.5rem+env(safe-area-inset-bottom))]'
+              ? 'px-2 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
               : 'px-4 pt-4 pb-24'
           }`}
           style={{
@@ -1463,7 +1463,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           {pinchZoomBadge !== null && (
             <div
               dir="ltr"
-              className="glass-panel tabular-mono pointer-events-none fixed top-[calc(4rem+env(safe-area-inset-top))] left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-bold text-[var(--text-primary)]"
+              className="glass-panel tabular-mono pointer-events-none fixed top-[calc(4.5rem+var(--koma-safe-top))] left-1/2 z-30 -translate-x-1/2 rounded-full border border-[var(--glass-border)] px-3 py-1 text-xs font-bold text-[var(--text-primary)]"
             >
               {pinchZoomBadge}%
             </div>
@@ -1505,14 +1505,14 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
           className="pointer-events-none absolute inset-y-0 inset-x-0 flex items-center justify-between px-4"
         >
           <span
-            className={`glass-panel flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] text-[var(--text-primary)] transition-opacity duration-150 ${
+            className={`glass-panel flex h-10 w-10 items-center justify-center rounded-full border border-[var(--glass-border)] text-[var(--text-primary)] transition-opacity duration-150 ${
               hoverZone === 'left' ? 'opacity-90' : 'opacity-0'
             }`}
           >
             <ChevronLeft className="h-5 w-5" />
           </span>
           <span
-            className={`glass-panel flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] text-[var(--text-primary)] transition-opacity duration-150 ${
+            className={`glass-panel flex h-10 w-10 items-center justify-center rounded-full border border-[var(--glass-border)] text-[var(--text-primary)] transition-opacity duration-150 ${
               hoverZone === 'right' ? 'opacity-90' : 'opacity-0'
             }`}
           >

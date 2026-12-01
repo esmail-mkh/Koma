@@ -24,6 +24,7 @@ import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.View;
 import android.webkit.ConsoleMessage;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -38,6 +39,10 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
@@ -85,6 +90,10 @@ public class MainActivity extends AppCompatActivity {
     private KomaLibraryManager libraryManager;
     private volatile boolean volumeKeyPagingEnabled = false;
     private volatile AtomicBoolean activeIntentCancelFlag;
+    private volatile float safeTopCss = 0f;
+    private volatile float safeBottomCss = 0f;
+    private volatile float safeLeftCss = 0f;
+    private volatile float safeRightCss = 0f;
     private static final int PHOTO_CAPTURE_REQUEST = 7002;
     private static final int VIDEO_CAPTURE_REQUEST = 7003;
     private static final int CAMERA_PERMISSION_REQUEST = 7010;
@@ -108,6 +117,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
 
         String devURL = WailsBridge.devServerURL(this);
@@ -120,6 +130,35 @@ public class MainActivity extends AppCompatActivity {
 
         // Set up WebView
         setupWebView();
+
+        View container = findViewById(R.id.main_container);
+        if (container != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(container, (v, windowInsets) -> {
+                Insets sys = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                float density = getResources().getDisplayMetrics().density;
+                if (density <= 0f) density = 1f;
+                final float topCss = Math.round((sys.top / density) * 100f) / 100f;
+                final float bottomCss = Math.round((sys.bottom / density) * 100f) / 100f;
+                final float leftCss = Math.round((sys.left / density) * 100f) / 100f;
+                final float rightCss = Math.round((sys.right / density) * 100f) / 100f;
+                final boolean hidden = bridge != null && bridge.isImmersiveHidden();
+                if (!hidden) {
+                    safeTopCss = topCss;
+                    safeBottomCss = bottomCss;
+                    safeLeftCss = leftCss;
+                    safeRightCss = rightCss;
+                } else {
+                    if (topCss > 0f) safeTopCss = topCss;
+                    if (bottomCss > 0f) safeBottomCss = bottomCss;
+                    if (leftCss > 0f) safeLeftCss = leftCss;
+                    if (rightCss > 0f) safeRightCss = rightCss;
+                }
+                applySafeInsetsToWebView();
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(container);
+        }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -264,6 +303,7 @@ public class MainActivity extends AppCompatActivity {
                 super.onPageFinished(view, url);
                 if (DEBUG) Log.d(TAG, "Page loaded: " + url);
                 bridge.onPageFinished(url);
+                applySafeInsetsToWebView();
                 // Now that JS listeners are mounted, push a snapshot of the
                 // current battery / network / theme so the UI starts populated.
                 emitSystemSnapshot();
@@ -1360,6 +1400,35 @@ public class MainActivity extends AppCompatActivity {
         if (libraryManager != null) {
             libraryManager.cancelImport();
         }
+    }
+
+    String getSafeInsetsJson() {
+        try {
+            return new JSONObject()
+                    .put("top", safeTopCss)
+                    .put("bottom", safeBottomCss)
+                    .put("left", safeLeftCss)
+                    .put("right", safeRightCss)
+                    .toString();
+        } catch (Exception e) {
+            return "{\"top\":0,\"bottom\":0,\"left\":0,\"right\":0}";
+        }
+    }
+
+    private void applySafeInsetsToWebView() {
+        if (webView == null) return;
+        final String js = String.format(Locale.US,
+                "(function(){var r=document.documentElement.style;" +
+                "%s;%s;%s;%s;})();",
+                safeTopCss > 0f ? String.format(Locale.US, "r.setProperty('--koma-safe-top','%.2fpx')", safeTopCss) : "r.removeProperty('--koma-safe-top')",
+                safeBottomCss > 0f ? String.format(Locale.US, "r.setProperty('--koma-safe-bottom','%.2fpx')", safeBottomCss) : "r.removeProperty('--koma-safe-bottom')",
+                safeLeftCss > 0f ? String.format(Locale.US, "r.setProperty('--koma-safe-left','%.2fpx')", safeLeftCss) : "r.removeProperty('--koma-safe-left')",
+                safeRightCss > 0f ? String.format(Locale.US, "r.setProperty('--koma-safe-right','%.2fpx')", safeRightCss) : "r.removeProperty('--koma-safe-right')");
+        webView.post(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(js, null);
+            }
+        });
     }
 
     String getTempCacheStatsJson() {

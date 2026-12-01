@@ -171,6 +171,7 @@ export interface ReaderSettings {
     "keepScreenOn": boolean;
     "volumeKeyPaging": boolean;
     "immersiveMode": boolean;
+    "glassmorphism": boolean;
     "sidebarOpen": boolean;
     "filters": ImageFilters;
     "windowWidth": number;

@@ -180,7 +180,7 @@ export function App() {
     setToasts((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
-  // Sync HTML attributes for Light / Dark / AMOLED theme and LTR/RTL direction
+  // Sync HTML attributes for theme, glassmorphism, Android class, and LTR/RTL direction
   useEffect(() => {
     const root = document.documentElement
     if (settings.theme === 'light') {
@@ -191,9 +191,22 @@ export function App() {
       root.classList.remove('amoled')
       root.classList.add('dark')
     }
+    root.classList.toggle('no-glass', !settings.glassmorphism)
+    root.classList.toggle('android', isAndroid)
     root.lang = settings.language
     root.dir = settings.language === 'fa' ? 'rtl' : 'ltr'
-  }, [settings.theme, settings.language])
+  }, [settings.theme, settings.language, settings.glassmorphism, isAndroid])
+
+  // Seed Android edge-to-edge safe-area insets synchronously on mount
+  useEffect(() => {
+    if (!isAndroid) return
+    const insets = api.android.getSafeInsets()
+    const rootStyle = document.documentElement.style
+    if (insets.top > 0) rootStyle.setProperty('--koma-safe-top', `${insets.top}px`)
+    if (insets.bottom > 0) rootStyle.setProperty('--koma-safe-bottom', `${insets.bottom}px`)
+    if (insets.left > 0) rootStyle.setProperty('--koma-safe-left', `${insets.left}px`)
+    if (insets.right > 0) rootStyle.setProperty('--koma-safe-right', `${insets.right}px`)
+  }, [isAndroid])
 
   // Synchronize Android system bars, wake lock, and hardware volume paging
   useEffect(() => {
@@ -1356,39 +1369,45 @@ export function App() {
             }}
           />
         ) : isLoadingChapter ? (
-          <div className="mr-fade-in flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)] px-6 text-center text-[var(--text-secondary)]">
-            <Loader2 className="h-8 w-8 animate-spin text-[var(--accent-primary)]" />
-            <div className="w-full max-w-xs space-y-2">
-              <p className="truncate text-sm font-medium text-[var(--text-primary)]">
-                {openProgress && openProgress.total > 0 && openProgress.label
-                  ? interpolate(t.reader.openingStage, {
-                      label: openProgress.label,
-                      current: Math.min(openProgress.total, openProgress.current + 1),
-                      total: openProgress.total,
-                    })
-                  : t.reader.loadingChapter}
-              </p>
-              {openProgress && openProgress.total > 0 && (
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-150"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.max(8, Math.round(((openProgress.current + 1) / openProgress.total) * 100)),
-                      )}%`,
-                    }}
-                  />
-                </div>
-              )}
+          <div className="mr-fade-in relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-[var(--bg-canvas)] px-6 text-center text-[var(--text-secondary)]">
+            <div
+              aria-hidden="true"
+              className="mr-ambient-aura pointer-events-none absolute inset-0"
+            />
+            <div className="glass-panel relative z-10 flex w-full max-w-xs flex-col items-center gap-4 rounded-2xl border border-[var(--glass-border)] p-6">
+              <Loader2 className="h-8 w-8 animate-spin text-[var(--accent-primary)]" />
+              <div className="w-full space-y-2">
+                <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                  {openProgress && openProgress.total > 0 && openProgress.label
+                    ? interpolate(t.reader.openingStage, {
+                        label: openProgress.label,
+                        current: Math.min(openProgress.total, openProgress.current + 1),
+                        total: openProgress.total,
+                      })
+                    : t.reader.loadingChapter}
+                </p>
+                {openProgress && openProgress.total > 0 && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-150"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(8, Math.round(((openProgress.current + 1) / openProgress.total) * 100)),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelLoading}
+                className="ui-transition rounded-xl border border-[var(--glass-border)] bg-[var(--bg-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
+              >
+                {t.reader.cancelLoading}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleCancelLoading}
-              className="ui-transition rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
-            >
-              {t.reader.cancelLoading}
-            </button>
           </div>
         ) : (
           <WelcomeScreen

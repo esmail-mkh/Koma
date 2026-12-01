@@ -682,7 +682,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           id="chapter-sidebar"
           aria-hidden={!isOpen}
           inert={!isOpen}
-          className={`glass-panel fixed inset-y-0 ltr:left-0 rtl:right-0 z-40 flex h-full w-[290px] max-w-[85vw] flex-col overflow-hidden ltr:border-r rtl:border-l border-[var(--border-strong)] bg-[var(--bg-surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl select-none transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`glass-panel fixed inset-y-0 ltr:left-0 rtl:right-0 z-40 flex h-full w-[290px] max-w-[85vw] flex-col overflow-hidden ltr:border-r rtl:border-l border-[var(--glass-border)] pt-[var(--koma-safe-top)] pb-[var(--koma-safe-bottom)] shadow-2xl select-none transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isOpen
               ? 'pointer-events-auto translate-x-0 opacity-100'
               : 'pointer-events-none ltr:-translate-x-full rtl:translate-x-full opacity-0'
@@ -699,9 +699,9 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
       id="chapter-sidebar"
       aria-hidden={!isOpen}
       inert={!isOpen}
-      className={`flex h-full shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)] select-none transition-[width,opacity,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`glass-bar flex h-full shrink-0 flex-col overflow-hidden select-none transition-[width,opacity,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         isOpen
-          ? 'w-[290px] ltr:border-r rtl:border-l border-[var(--border-hairline)] opacity-100'
+          ? 'w-[290px] ltr:border-r rtl:border-l border-[var(--glass-border)] opacity-100'
           : 'pointer-events-none w-0 ltr:border-r-0 rtl:border-l-0 border-transparent opacity-0'
       }`}
     >

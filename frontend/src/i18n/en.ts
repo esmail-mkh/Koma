@@ -192,6 +192,7 @@ export const en: TranslationStrings = {
     themeDark: 'Dark',
     themeAmoled: 'AMOLED',
     themeLight: 'Light',
+    glassmorphismLabel: 'Frosted glass UI (Glassmorphism)',
     languageLabel: 'Language',
     storageSection: 'Storage & Cache',
     ramCacheLabel: 'RAM Page Cache',

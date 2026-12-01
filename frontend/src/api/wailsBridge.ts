@@ -123,6 +123,8 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
       typeof raw.volumeKeyPaging === 'boolean' ? raw.volumeKeyPaging : true,
     immersiveMode:
       typeof raw.immersiveMode === 'boolean' ? raw.immersiveMode : true,
+    glassmorphism:
+      typeof raw.glassmorphism === 'boolean' ? raw.glassmorphism : true,
     sidebarOpen: typeof raw.sidebarOpen === 'boolean' ? raw.sidebarOpen : true,
     filters: {
       brightness:
@@ -811,6 +813,24 @@ export const api = {
         }
       } catch {
         return { bytes: 0, files: 0 }
+      }
+    },
+
+    getSafeInsets(): { top: number; bottom: number; left: number; right: number } {
+      if (typeof window === 'undefined') return { top: 0, bottom: 0, left: 0, right: 0 }
+      const w = (window as unknown as { wails?: { getSafeInsets?: () => string } }).wails
+      const raw = w?.getSafeInsets?.()
+      if (!raw) return { top: 0, bottom: 0, left: 0, right: 0 }
+      try {
+        const p = JSON.parse(raw) as Partial<{ top: number; bottom: number; left: number; right: number }>
+        return {
+          top: typeof p.top === 'number' ? p.top : 0,
+          bottom: typeof p.bottom === 'number' ? p.bottom : 0,
+          left: typeof p.left === 'number' ? p.left : 0,
+          right: typeof p.right === 'number' ? p.right : 0,
+        }
+      } catch {
+        return { top: 0, bottom: 0, left: 0, right: 0 }
       }
     },
 
