@@ -9,7 +9,7 @@ on:
         required: false
         default: true
       release_tag:
-        description: 'Optional release tag name (e.g. v1.0.0); defaults to v<version> from build/config.yml'
+        description: 'Optional release tag name (e.g. v1.2.0); defaults to v<version> from build/config.yml'
         type: string
         required: false
         default: ''
@@ -35,6 +35,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify release notes generator
+        run: python3 .github/scripts/test_generate_release_notes.py
 
       - name: Resolve release tag and guard published releases
         id: meta

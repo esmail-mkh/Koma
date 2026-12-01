@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+### Added
+- **Native PDF Reading & Streaming Engine**: Added pure-Go PDF parsing and 64 KB range streaming (`/manga-media/{chapterId}/pdf`), combined with PDF.js range-transport canvas rendering, DPR-aware scaling, WebP thumbnail/viewport caching, automatic cover generation, password-protected PDF detection, and Android Open With / SAF support (`application/pdf`).
+- **Live Scrubber Preview, Quick HUD Toggles & Pull-to-Next Chapter**: Added live page thumbnail preview popups above the `FloatingHud` slider while scrubbing (for both image chapters and PDFs), quick reader mode cycle (`Webtoon` → `Single` → `Double`) and `RTL`/`LTR` buttons in `FloatingHud`, Webtoon bottom overscroll **Pull-to-Next Chapter** gesture, Android screen orientation lock (`Auto` / `Portrait` / `Landscape`), and a translucent clock + battery percentage status pill in Android immersive fullscreen mode.
+- **SAF Origin Recovery & Library Progress Indicators**: Persisted Android SAF source metadata (`safTreeUri`, `safDocId`, `safName`, `safIsDir`) so cleaned temporary imports automatically re-import from their original SAF folder while preserving page progress, bookmarks, and cover art (`AssociateSAFSource`); added read/progress badges and progress bars directly inside `AndroidLibraryModal`.
+- **Poster Cover Shelf, Undo Toast, Settings Reset & Support Card**: Upgraded Recent Reads on `WelcomeScreen` into a portrait `2:3` poster shelf grid, added a `4.5s` deferred-close Undo toast when closing chapters from `SidebarDrawer`, added a "Reset All Settings to Defaults" button in `SettingsDrawer`, and integrated a bilingual **Support & Donate** card (`https://daramet.com/esmailmkh` — Iranian Shetab cards, Visa, PayPal, and Crypto) in `AboutModal` with triggers in `WelcomeScreen` and `TitleBar`.
+
+### Changed
+- **Version 1.2.0 Release & GitHub Actions Verification**: Bumped all app and platform manifests (Windows, Linux, macOS, Android) to `1.2.0` and added release-notes unit test verification (`test_generate_release_notes.py`) in the `prepare` CI job before multi-OS builds start.
+
+### Fixed
+- **Android "Open With" Minimize/Relaunch & Auto Temp Cache Cleanup**: Isolated external `ACTION_VIEW`/`ACTION_SEND` launches in `OpenIntentActivity` (`noHistory` + `excludeFromRecents`) and guarded warm relaunches in Go/Java (`mobileMainStarted`, `WailsBridge.releaseActivity`), automatically purging inactive chapter RAM caches and unused `wails-picker`/`koma-library` temp files on chapter switch, close, return-to-library, exit, and cold startup while marking cleaned non-SAF temp history entries with one-click cleanup instead of raw file errors.
+- **RTL Sidebar HUD Alignment & Smooth Android Dual-Edge Swipes**: Scoped `FloatingHud`, `ThumbnailDrawer`, and the Zen banner inside the active reader pane so opening the Persian (`RTL`) right sidebar smoothly shifts and centers controls without overlap; separated Start/End edge swipes (opening Sidebar vs Settings respectively), added drawer close swipes, and locked unzoomed viewports (`touchAction: pan-y` + `overflow-x-hidden`) to eliminate accidental horizontal page shifting and `touchcancel` swipe stutters on Android.
+
+### 🇮🇷 فارسی
+
+#### ✨ امکانات جدید
+- **پشتیبانی کامل و بومی از خواندن فایل‌های PDF**: پیاده‌سازی موتور پردازش و استریم بازه‌ای ۶۴ کیلوبایتی PDF در Go (`/manga-media/{chapterId}/pdf`) همراه با رندر PDF.js، کش تنبل و وضوح متناسب با DPR در قالب WebP، ساخت خودکار کاور صفحه اول، تشخیص فایل‌های PDF رمزگذاری‌شده و پشتیبانی کامل در اندروید (باز کردن با برنامه و مرورگر SAF).
+- **پیش‌نمایش زنده اسلایدر، دکمه‌های سریع HUD و ژست چپتر بعدی**: نمایش کارت پیش‌نمایش صفحه حین کشیدن اسلایدر پایین (`FloatingHud`) برای تصاویر و PDF، دکمه‌های تغییر سریع حالت مطالعه (`وبتون ← تک‌صفحه ← دوصفحه`) و جهت ورق‌زدن (`RTL/LTR`) در نوار ابزار، ژست کشیدن انتهای وبتون برای رفتن به چپتر بعدی، قفل چرخش صفحه در تنظیمات اندروید (`خودکار` / `عمودی` / `افقی`) و کپسول ساعت و درصد باتری در حالت تمام‌صفحه واقعی اندروید.
+- **بازگشت هوشمند تاریخچه SAF و نمایشگر پیشرفت کتابخانه**: ذخیره مشخصات مبدا فایل‌های کتابخانه اندروید (`safTreeUri`, `safDocId`) تا حتی پس از پاک‌شدن فایل موقت، چپتر به‌طور خودکار دوباره ایمپورت شده و صفحه آخر، بوکمارک و کاور آن حفظ شود؛ همراه با نمایش نوار پیشرفت و نشان «خوانده‌شده» در مرورگر کتابخانه اندروید (`AndroidLibraryModal`).
+- **قفسه پوستری، بازگردانی بستن چپتر، بازنشانی تنظیمات و کارت حمایت مالی**: تبدیل بخش «خوانده‌های اخیر» صفحه اصلی به چیدمان پوستری (`2:3`)، افزودن اعلان «بازگردانی» (`Undo`) ۴.۵ ثانیه‌ای هنگام بستن چپتر، دکمه بازنشانی کامل تنظیمات به پیش‌فرض و کارت **حمایت مالی** دوزبانه (`https://daramet.com/esmailmkh` با پشتیبانی از درگاه ریالی شتاب، ویزا، پی‌پال و کریپتو) در پنجره درباره و نوار بالا/فوتر صفحه اصلی.
+
+#### 🔄 تغییرات
+- **ارتقای نسخه به ۱.۲.۰ و بررسی خودکار یادداشت انتشار در CI**: هم‌سان‌سازی نسخه `1.2.0` در تمامی پلتفرم‌ها و افزودن تست خودکار تولید یادداشت‌های انتشار (`test_generate_release_notes.py`) در مرحله `prepare` گردش کار GitHub Actions پیش از شروع بیلد ۴ سیستم‌عامل.
+
+#### 🐛 رفع باگ‌ها
+- **اصلاح باگ مینیمایز شدن «باز کردن با برنامه» (Open With) و پاکسازی خودکار کش موقت**: جداسازی اینتنت‌های ورودی خارجی در `OpenIntentActivity` و رفع مشکل کرش/غیب‌شدن برنامه هنگام باز کردن فایل از تلگرام یا برنامه‌های دیگر؛ به همراه پاک‌سازی خودکار کش رم و فایل‌های موقت `wails-picker` / `koma-library` پس از اتمام یا تعویض چپتر، خروج و شروع مجدد و نمایش پیام مناسب با امکان حذف تکی برای فایل‌های موقت پاک‌شده.
+- **رفع تداخل نوار شناور با سایدبار راست فارسی و سوایپ روان دوطرفه در اندروید**: محدود کردن جایگذاری `FloatingHud`، `ThumbnailDrawer` و بنر Zen به فضای فعال مطالعه تا هنگام باز شدن سایدبار راست در زبان فارسی به‌درستی جابه‌جا و وسط‌چین شوند؛ تفکیک سوایپ لبه‌های چپ و راست (باز کردن سایدبار از یک سمت و تنظیمات از سمت مقابل به همراه سوایپ بستن) و قفل اسکرول افقی غیرضروری در حالت‌های بدون زوم (`touchAction: pan-y` و `overflow-x-hidden`) برای جلوگیری از تکان خوردن افقی تصاویر و گیر کردن سوایپ روی اندروید.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added
@@ -69,6 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **اصلاح محدودهٔ کلیک دکمه‌های نوار عنوان**: جلوگیری از کوچک‌شدن ناحیهٔ کلیک در حالت `:active` و تداخل حاشیهٔ تغییر اندازهٔ پنجرهٔ بدون قاب Wails، تا دکمه‌های Minimize، Maximize/Restore و Close در تمام لبه‌ها و گوشه‌ها به‌درستی عمل کنند.
 - **سازگاری کامل با WebView اندروید ۱۰**: تنظیم خروجی CSS و JS فرانت‌اند برای Chrome 74 به بالا (`Tailwind CSS v3`، مقدار جایگزین `vh` برای `dvh`، کلاس‌های فیزیکی `[dir="ltr"]`/`[dir="rtl"]` و ترنسپایل ES2019) تا استایل‌ها و دکمه‌ها روی نسخه‌های قدیمی‌تر WebView اندروید ۱۰ بدون نقص نمایش داده شوند.
 
-[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/esmail-mkh/Koma/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/esmail-mkh/Koma/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/esmail-mkh/Koma/releases/tag/v1.0.0
