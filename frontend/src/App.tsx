@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { System } from '@wailsio/runtime'
 import { AboutModal } from './components/AboutModal'
 import { DragDropOverlay } from './components/DragDropOverlay'
@@ -105,6 +106,9 @@ export function App() {
   const windowLockedRef = useRef<boolean>(false)
   windowLockedRef.current = isMaximized || isFullscreen || platformInfo.isMobile
   const handleOpenResultRef = useRef<(res: OpenResult | null) => void>(() => {})
+  const pushToastRef = useRef<(message: string, kind?: ToastMessage['kind']) => void>(() => {})
+  const openFailedMsgRef = useRef<string>('')
+  const intentLoadingRef = useRef<boolean>(false)
   const latestProgressRef = useRef<{
     path: string
     title: string
@@ -239,6 +243,14 @@ export function App() {
     handleOpenResultRef.current = handleOpenResult
   }, [handleOpenResult])
 
+  useEffect(() => {
+    pushToastRef.current = pushToast
+  }, [pushToast])
+
+  useEffect(() => {
+    openFailedMsgRef.current = t.toasts.openFailed
+  }, [t.toasts.openFailed])
+
   // Initial Hydration + Wails File Drop Event Listener
   useEffect(() => {
     let mounted = true
@@ -275,6 +287,44 @@ export function App() {
       handleOpenResultRef.current(result)
     })
 
+    let intentChain = Promise.resolve()
+    const drainPendingIntentFiles = () => {
+      intentChain = intentChain.then(async () => {
+        if (!mounted) return
+        const pending = api.consumePendingOpenFiles()
+        if (pending.errors.length > 0) {
+          pending.errors.forEach((err) => pushToastRef.current(err, 'error'))
+        }
+        if (pending.paths.length > 0) {
+          intentLoadingRef.current = false
+          setMobileSidebarOpen(false)
+          setSettingsOpen(false)
+          setThumbnailsOpen(false)
+          setActiveModal('none')
+          setIsLoadingChapter(true)
+          try {
+            const res = await api.openPaths(pending.paths)
+            if (mounted) handleOpenResultRef.current(res)
+          } catch {
+            if (mounted) pushToastRef.current(openFailedMsgRef.current, 'error')
+          } finally {
+            if (mounted && !intentLoadingRef.current) {
+              setIsLoadingChapter(false)
+            }
+          }
+        } else if (pending.loading) {
+          intentLoadingRef.current = true
+          setIsLoadingChapter(true)
+        } else if (intentLoadingRef.current) {
+          intentLoadingRef.current = false
+          setIsLoadingChapter(false)
+        }
+      })
+    }
+
+    const unlistenIntentFiles = api.onIntentFiles(drainPendingIntentFiles)
+    drainPendingIntentFiles()
+
     let resizeTimer: number | null = null
     const handleResize = () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -293,6 +343,7 @@ export function App() {
       mounted = false
       unlistenFileDrop()
       unlistenDrop()
+      unlistenIntentFiles()
       window.removeEventListener('resize', handleResize)
       window.removeEventListener('beforeunload', handleUnload)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -1122,6 +1173,11 @@ export function App() {
               }
             }}
           />
+        ) : isLoadingChapter ? (
+          <div className="mr-fade-in flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+            <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
+            <p className="text-sm font-medium">{t.reader.loadingChapter}</p>
+          </div>
         ) : (
           <WelcomeScreen
             t={t}

@@ -2,6 +2,7 @@ package com.wails.app;
 
 import android.annotation.SuppressLint;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -39,13 +40,20 @@ import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * MainActivity hosts the WebView and manages the Wails application lifecycle.
@@ -108,6 +116,17 @@ public class MainActivity extends AppCompatActivity {
 
         // Load the application
         loadApplication();
+
+        if (savedInstanceState == null) {
+            handleIncomingIntent(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -227,6 +246,9 @@ public class MainActivity extends AppCompatActivity {
                 // Now that JS listeners are mounted, push a snapshot of the
                 // current battery / network / theme so the UI starts populated.
                 emitSystemSnapshot();
+                if (bridge != null && bridge.hasPendingOpenFiles()) {
+                    bridge.emitEvent("koma:intent-files", "{\"available\":true}");
+                }
             }
         });
 
@@ -624,31 +646,139 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * Copy a content URI into the app cache and return its filesystem path.
+     * Handle files sent to Koma from an external app via Android "Open with"
+     * (ACTION_VIEW) or Share (ACTION_SEND / ACTION_SEND_MULTIPLE).
      */
-    @Nullable
-    private String copyUriToCache(Uri uri) {
-        String name = "document";
-        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (idx >= 0 && cursor.getString(idx) != null) {
-                    name = new File(cursor.getString(idx)).getName();
-                }
-            }
-        } catch (Exception ignored) {
+    private void handleIncomingIntent(@Nullable Intent intent) {
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            return;
+        }
+        String action = intent.getAction();
+        if (!Intent.ACTION_VIEW.equals(action)
+                && !Intent.ACTION_SEND.equals(action)
+                && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            return;
         }
 
-        try {
-            File dir = new File(getCacheDir(), "wails-picker/" + System.nanoTime());
-            if (!dir.mkdirs()) {
+        List<Uri> uris = extractIntentUris(intent, action);
+        if (uris.isEmpty() || bridge == null) {
+            return;
+        }
+
+        final String intentType = intent.getType();
+        bridge.beginPendingOpenFilesImport();
+        new Thread(() -> {
+            List<String> paths = new ArrayList<>();
+            List<String> errors = new ArrayList<>();
+            for (Uri uri : uris) {
+                String path = copyUriToCache(uri, intentType);
+                if (path != null) {
+                    paths.add(path);
+                } else {
+                    errors.add(getString(R.string.intent_open_error));
+                }
+            }
+            bridge.finishPendingOpenFilesImport(paths, errors);
+        }, "koma-intent-open").start();
+    }
+
+    private static List<Uri> extractIntentUris(Intent intent, String action) {
+        Set<Uri> unique = new LinkedHashSet<>();
+        if (Intent.ACTION_VIEW.equals(action)) {
+            if (intent.getData() != null) {
+                unique.add(intent.getData());
+            }
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            Uri stream = getStreamUriExtra(intent);
+            if (stream != null) {
+                unique.add(stream);
+            }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            ArrayList<Uri> streams = getStreamUriListExtra(intent);
+            if (streams != null) {
+                for (Uri uri : streams) {
+                    if (uri != null) {
+                        unique.add(uri);
+                    }
+                }
+            }
+        }
+        if (unique.isEmpty() && intent.getClipData() != null) {
+            ClipData clip = intent.getClipData();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) {
+                    unique.add(uri);
+                }
+            }
+        }
+        return new ArrayList<>(unique);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Nullable
+    private static Uri getStreamUriExtra(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+        }
+        return intent.getParcelableExtra(Intent.EXTRA_STREAM);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Nullable
+    private static ArrayList<Uri> getStreamUriListExtra(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class);
+        }
+        return intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+    }
+
+    /**
+     * Copy a content or external file URI into the app cache and return its
+     * filesystem path.
+     */
+    @Nullable
+    private String copyUriToCache(@Nullable Uri uri) {
+        return copyUriToCache(uri, null);
+    }
+
+    @Nullable
+    private String copyUriToCache(@Nullable Uri uri, @Nullable String fallbackMimeType) {
+        if (uri == null) {
+            return null;
+        }
+        String scheme = uri.getScheme();
+        if ("file".equalsIgnoreCase(scheme)) {
+            if (!isExternalFileUriSafe(uri)) {
                 return null;
             }
+        } else if (!"content".equalsIgnoreCase(scheme)) {
+            return null;
+        }
+
+        String name = resolveUriFileName(uri, scheme);
+        File dir = new File(getCacheDir(), "wails-picker/" + UUID.randomUUID());
+        if (!dir.mkdirs()) {
+            return null;
+        }
+
+        try (InputStream in = openUriInputStream(uri, scheme)) {
+            if (in == null) {
+                deleteDirectory(dir);
+                return null;
+            }
+            byte[] header = new byte[16];
+            int headerLen = readHeaderBytes(in, header);
+            if (!hasSupportedReaderExtension(name)) {
+                String inferredExt = inferExtension(uri, fallbackMimeType, header, headerLen);
+                if (inferredExt != null) {
+                    name = name + inferredExt;
+                }
+            }
             File out = new File(dir, name);
-            try (InputStream in = getContentResolver().openInputStream(uri);
-                 OutputStream os = new FileOutputStream(out)) {
-                if (in == null) {
-                    return null;
+            try (OutputStream os = new FileOutputStream(out)) {
+                if (headerLen > 0) {
+                    os.write(header, 0, headerLen);
                 }
                 byte[] buf = new byte[64 * 1024];
                 int n;
@@ -656,10 +786,226 @@ public class MainActivity extends AppCompatActivity {
                     os.write(buf, 0, n);
                 }
             }
+            if (!out.exists() || out.length() == 0) {
+                deleteDirectory(dir);
+                return null;
+            }
             return out.getAbsolutePath();
         } catch (Exception e) {
-            Log.e(TAG, "Failed to copy picked document", e);
+            Log.e(TAG, "Failed to copy document from URI: " + uri, e);
+            deleteDirectory(dir);
             return null;
+        }
+    }
+
+    private boolean isExternalFileUriSafe(Uri uri) {
+        String rawPath = uri.getPath();
+        if (rawPath == null || rawPath.isEmpty()) {
+            return false;
+        }
+        try {
+            String canonical = new File(rawPath).getCanonicalPath();
+            File[] privateDirs = new File[] {
+                getFilesDir(),
+                getCacheDir(),
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                        ? getDataDir()
+                        : new File(getApplicationInfo().dataDir)
+            };
+            for (File dir : privateDirs) {
+                if (dir == null) continue;
+                String dirPath = dir.getCanonicalPath();
+                if (canonical.equals(dirPath) || canonical.startsWith(dirPath + File.separator)) {
+                    Log.w(TAG, "Rejected private file URI: " + uri);
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private InputStream openUriInputStream(Uri uri, @Nullable String scheme) throws IOException {
+        if ("file".equalsIgnoreCase(scheme)) {
+            String path = uri.getPath();
+            return path != null ? new BufferedInputStream(new FileInputStream(new File(path))) : null;
+        }
+        InputStream raw = getContentResolver().openInputStream(uri);
+        return raw != null ? new BufferedInputStream(raw) : null;
+    }
+
+    private String resolveUriFileName(Uri uri, @Nullable String scheme) {
+        String rawName = null;
+        if ("content".equalsIgnoreCase(scheme)) {
+            try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (idx >= 0) {
+                        rawName = cursor.getString(idx);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (rawName == null || rawName.trim().isEmpty()) {
+            rawName = uri.getLastPathSegment();
+            if (rawName != null) {
+                int colon = rawName.lastIndexOf(':');
+                if (colon >= 0 && colon + 1 < rawName.length()) {
+                    rawName = rawName.substring(colon + 1);
+                }
+            }
+        }
+        return sanitizeFileName(rawName);
+    }
+
+    private static String sanitizeFileName(@Nullable String rawName) {
+        if (rawName == null) {
+            return "chapter";
+        }
+        String normalized = rawName.replace('\\', '/');
+        int slash = normalized.lastIndexOf('/');
+        if (slash >= 0) {
+            normalized = normalized.substring(slash + 1);
+        }
+        normalized = normalized.trim();
+        if (normalized.isEmpty() || ".".equals(normalized) || "..".equals(normalized)) {
+            return "chapter";
+        }
+        return normalized;
+    }
+
+    private static int readHeaderBytes(InputStream in, byte[] header) throws IOException {
+        int total = 0;
+        while (total < header.length) {
+            int n = in.read(header, total, header.length - total);
+            if (n <= 0) {
+                break;
+            }
+            total += n;
+        }
+        return total;
+    }
+
+    @Nullable
+    private String inferExtension(Uri uri, @Nullable String fallbackMimeType, byte[] header, int headerLen) {
+        String ext = mimeTypeExtension(getContentResolver().getType(uri));
+        if (ext != null) {
+            return ext;
+        }
+        ext = mimeTypeExtension(fallbackMimeType);
+        if (ext != null) {
+            return ext;
+        }
+        return sniffArchiveOrImageExtension(header, headerLen);
+    }
+
+    private static boolean hasSupportedReaderExtension(String name) {
+        return name.toLowerCase(Locale.ROOT)
+                .matches(".+\\.(zip|cbz|rar|cbr|7z|cb7|png|jpe?g|webp|gif|bmp|avif)");
+    }
+
+    @Nullable
+    private static String mimeTypeExtension(@Nullable String mimeType) {
+        if (mimeType == null) {
+            return null;
+        }
+        String normalized = mimeType.toLowerCase(Locale.ROOT).trim();
+        int semi = normalized.indexOf(';');
+        if (semi >= 0) {
+            normalized = normalized.substring(0, semi).trim();
+        }
+        switch (normalized) {
+            case "application/zip":
+            case "application/x-zip":
+            case "application/x-zip-compressed":
+                return ".zip";
+            case "application/vnd.comicbook+zip":
+            case "application/x-cbz":
+            case "application/cbz":
+                return ".cbz";
+            case "application/vnd.rar":
+            case "application/x-rar-compressed":
+            case "application/x-rar":
+                return ".rar";
+            case "application/vnd.comicbook-rar":
+            case "application/x-cbr":
+            case "application/cbr":
+                return ".cbr";
+            case "application/x-7z-compressed":
+                return ".7z";
+            case "application/x-cb7":
+            case "application/cb7":
+                return ".cb7";
+            case "image/png":
+                return ".png";
+            case "image/jpeg":
+                return ".jpg";
+            case "image/webp":
+                return ".webp";
+            case "image/gif":
+                return ".gif";
+            case "image/bmp":
+                return ".bmp";
+            case "image/avif":
+                return ".avif";
+            default:
+                return null;
+        }
+    }
+
+    @Nullable
+    private static String sniffArchiveOrImageExtension(byte[] buf, int len) {
+        if (len >= 4 && buf[0] == 0x50 && buf[1] == 0x4B
+                && ((buf[2] == 0x03 && buf[3] == 0x04)
+                        || (buf[2] == 0x05 && buf[3] == 0x06)
+                        || (buf[2] == 0x07 && buf[3] == 0x08))) {
+            return ".zip";
+        }
+        if (len >= 6 && buf[0] == 0x52 && buf[1] == 0x61 && buf[2] == 0x72
+                && buf[3] == 0x21 && buf[4] == 0x1A && buf[5] == 0x07) {
+            return ".rar";
+        }
+        if (len >= 6 && (buf[0] & 0xFF) == 0x37 && (buf[1] & 0xFF) == 0x7A
+                && (buf[2] & 0xFF) == 0xBC && (buf[3] & 0xFF) == 0xAF
+                && (buf[4] & 0xFF) == 0x27 && (buf[5] & 0xFF) == 0x1C) {
+            return ".7z";
+        }
+        if (len >= 8 && (buf[0] & 0xFF) == 0x89 && buf[1] == 0x50 && buf[2] == 0x4E && buf[3] == 0x47) {
+            return ".png";
+        }
+        if (len >= 3 && (buf[0] & 0xFF) == 0xFF && (buf[1] & 0xFF) == 0xD8 && (buf[2] & 0xFF) == 0xFF) {
+            return ".jpg";
+        }
+        if (len >= 4 && buf[0] == 'G' && buf[1] == 'I' && buf[2] == 'F' && buf[3] == '8') {
+            return ".gif";
+        }
+        if (len >= 12 && buf[0] == 'R' && buf[1] == 'I' && buf[2] == 'F' && buf[3] == 'F'
+                && buf[8] == 'W' && buf[9] == 'E' && buf[10] == 'B' && buf[11] == 'P') {
+            return ".webp";
+        }
+        if (len >= 2 && buf[0] == 'B' && buf[1] == 'M') {
+            return ".bmp";
+        }
+        if (len >= 12 && buf[4] == 'f' && buf[5] == 't' && buf[6] == 'y' && buf[7] == 'p'
+                && buf[8] == 'a' && buf[9] == 'v' && buf[10] == 'i'
+                && (buf[11] == 'f' || buf[11] == 's')) {
+            return ".avif";
+        }
+        return null;
+    }
+
+    private static void deleteDirectory(File dir) {
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteDirectory(child);
+            }
+        }
+        if (!dir.delete()) {
+            Log.w(TAG, "Could not clean up temporary directory: " + dir);
         }
     }
 

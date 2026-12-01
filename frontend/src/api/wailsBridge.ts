@@ -17,6 +17,12 @@ import {
 const LS_SETTINGS_KEY = 'mr_browser_settings_v1'
 const LS_HISTORY_KEY = 'mr_browser_history_v1'
 
+export interface PendingIntentFilesPayload {
+  paths: string[]
+  errors: string[]
+  loading: boolean
+}
+
 export const DEFAULT_APP_INFO: AppInfo = {
   name: 'Koma',
   version: '1.0.0',
@@ -561,6 +567,42 @@ export const api = {
       return Events.On('files-dropped', (ev) => {
         const normalized = normalizeOpenResult(ev.data)
         if (normalized) cb(normalized)
+      })
+    }
+    return () => {}
+  },
+
+  consumePendingOpenFiles(): PendingIntentFilesPayload {
+    if (typeof window === 'undefined') {
+      return { paths: [], errors: [], loading: false }
+    }
+    const win = window as unknown as {
+      wails?: { consumePendingOpenFiles?: () => string }
+    }
+    const raw = win.wails?.consumePendingOpenFiles?.()
+    if (!raw) {
+      return { paths: [], errors: [], loading: false }
+    }
+    try {
+      const parsed = JSON.parse(raw) as Partial<PendingIntentFilesPayload>
+      return {
+        paths: Array.isArray(parsed.paths)
+          ? parsed.paths.filter((p): p is string => typeof p === 'string' && p.length > 0)
+          : [],
+        errors: Array.isArray(parsed.errors)
+          ? parsed.errors.filter((e): e is string => typeof e === 'string' && e.length > 0)
+          : [],
+        loading: Boolean(parsed.loading),
+      }
+    } catch {
+      return { paths: [], errors: [], loading: false }
+    }
+  },
+
+  onIntentFiles(cb: () => void): () => void {
+    if (isWailsRuntimeEnv()) {
+      return Events.On('koma:intent-files', () => {
+        cb()
       })
     }
     return () => {}

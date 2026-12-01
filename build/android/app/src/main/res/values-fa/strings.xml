@@ -7,4 +7,5 @@
     <string name="file_browser_choose_library">تغییر کتابخانه</string>
     <string name="file_browser_open_folder">باز کردن این پوشه</string>
     <string name="file_browser_error">این انتخاب باز نشد. دسترسی به پوشه را بررسی کنید یا چپتر دیگری را انتخاب کنید.</string>
+    <string name="intent_open_error">باز کردن فایل انتخاب‌شده ممکن نشد.</string>
 </resources>

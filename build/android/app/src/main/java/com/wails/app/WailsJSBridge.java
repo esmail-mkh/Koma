@@ -116,6 +116,15 @@ public class WailsJSBridge {
     }
 
     /**
+     * Atomically drain any file paths queued from an incoming Android View/Send
+     * intent so cold-start launches never miss files received before React mounts.
+     */
+    @JavascriptInterface
+    public String consumePendingOpenFiles() {
+        return bridge.consumePendingOpenFilesJson();
+    }
+
+    /**
      * Send a callback response to JavaScript
      */
     private void sendCallback(String callbackId, String result, String error) {

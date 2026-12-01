@@ -8,4 +8,5 @@
     <string name="file_browser_choose_library">Change library</string>
     <string name="file_browser_open_folder">Open this folder</string>
     <string name="file_browser_error">Could not open this selection. Check folder access or choose another chapter.</string>
+    <string name="intent_open_error">Could not open the selected file.</string>
 </resources>

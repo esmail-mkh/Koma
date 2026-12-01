@@ -59,6 +59,8 @@ import androidx.security.crypto.MasterKey;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executor;
 
@@ -101,6 +103,10 @@ public class WailsBridge {
     private boolean proximityWanted = false;
     private boolean torchOn = false;
     private boolean pendingLocationRequest = false;
+    private final Object pendingIntentLock = new Object();
+    private final List<String> pendingIntentPaths = new ArrayList<>();
+    private final List<String> pendingIntentErrors = new ArrayList<>();
+    private int pendingIntentImports = 0;
 
     // Native methods - implemented in Go
     private static native void nativeInit(WailsBridge bridge);
@@ -1439,5 +1445,61 @@ public class WailsBridge {
     /** Dialog button callback that no-ops once the Go side is gone. */
     private void dialogCallback(int callbackID, int buttonIndex) {
         if (initialized) nativeDialogCallback(callbackID, buttonIndex);
+    }
+
+    /** Mark that an external intent file import has started on a background thread. */
+    public void beginPendingOpenFilesImport() {
+        synchronized (pendingIntentLock) {
+            pendingIntentImports++;
+        }
+        emitEvent("koma:intent-files", "{\"loading\":true}");
+    }
+
+    /** Record imported external intent paths/errors and notify the JS frontend. */
+    public void finishPendingOpenFilesImport(List<String> paths, List<String> errors) {
+        synchronized (pendingIntentLock) {
+            if (pendingIntentImports > 0) {
+                pendingIntentImports--;
+            }
+            if (paths != null) {
+                pendingIntentPaths.addAll(paths);
+            }
+            if (errors != null) {
+                pendingIntentErrors.addAll(errors);
+            }
+        }
+        emitEvent("koma:intent-files", "{\"available\":true}");
+    }
+
+    /** Report whether any external intent paths, errors, or imports are pending. */
+    public boolean hasPendingOpenFiles() {
+        synchronized (pendingIntentLock) {
+            return pendingIntentImports > 0
+                    || !pendingIntentPaths.isEmpty()
+                    || !pendingIntentErrors.isEmpty();
+        }
+    }
+
+    /** Atomically drain pending external intent file paths and errors as JSON. */
+    public String consumePendingOpenFilesJson() {
+        List<String> paths;
+        List<String> errors;
+        boolean loading;
+        synchronized (pendingIntentLock) {
+            paths = new ArrayList<>(pendingIntentPaths);
+            errors = new ArrayList<>(pendingIntentErrors);
+            loading = pendingIntentImports > 0;
+            pendingIntentPaths.clear();
+            pendingIntentErrors.clear();
+        }
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("paths", new JSONArray(paths));
+            obj.put("errors", new JSONArray(errors));
+            obj.put("loading", loading);
+            return obj.toString();
+        } catch (Exception e) {
+            return "{\"paths\":[],\"errors\":[],\"loading\":false}";
+        }
     }
 }
