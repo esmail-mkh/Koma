@@ -76,10 +76,10 @@ Designed from the ground up for effortless long-form reading across desktop and 
 
 | Platform | Architecture / Target | Distribution Outputs | Requirements & Notes |
 | :--- | :--- | :--- | :--- |
-| **Windows** | `amd64` | `Koma.exe`, `Koma-windows-amd64.zip` | Windows 10/11 (WebView2 runtime); native `CGO_ENABLED=0` build |
-| **Linux** | `amd64` | Binary (`tar.gz`), `.deb`, `.rpm` | **GTK4** & **WebKitGTK 6.0** (`libgtk-4-1`, `libwebkitgtk-6.0-4` / `gtk4`, `webkitgtk6.0`) |
-| **macOS** | Universal (`arm64` + `amd64`) | `Koma.app` (`Koma-macos-universal.zip`) | macOS **12.0 Monterey+** (`LSMinimumSystemVersion: 12.0.0`) |
-| **Android** | Universal (`arm64-v8a` + `x86_64`) | `Koma.apk` (`com.esmailmkh.koma`) | `minSdk 21` (Android 5.0+) · `targetSdk 36` |
+| **Windows** | `amd64` | `Koma-<tag>.exe`, `Koma-<tag>-windows-amd64.zip` | Windows 10/11 (WebView2 runtime); native `CGO_ENABLED=0` build |
+| **Linux** | `amd64` | `Koma-<tag>-linux-amd64.tar.gz`, `.deb`, `.rpm` | **GTK4** & **WebKitGTK 6.0** (`libgtk-4-1`, `libwebkitgtk-6.0-4` / `gtk4`, `webkitgtk6.0`) |
+| **macOS** | Universal (`arm64` + `amd64`) | `Koma.app` (`Koma-<tag>-macos-universal.zip`) | macOS **12.0 Monterey+** (`LSMinimumSystemVersion: 12.0.0`) |
+| **Android** | Universal (`arm64-v8a` + `x86_64`) | `Koma-<tag>.apk` (`com.esmailmkh.koma`) | `minSdk 21` (Android 5.0+) · `targetSdk 36` |
 
 > [!NOTE]
 > **Android Recommendations & Behavior**: While `Koma.apk` targets `minSdk 21` (Android 5.0+), **Android 8.0+ with an up-to-date Android System WebView** is recommended for the smoothest WebP/AVIF decoding and modern CSS rendering. Because mobile apps use Android's Storage Access Framework (SAF) file picker (`Open Images` / `Open Archives`), desktop-only folder picking, sibling folder scanning, and `Open Data Folder` are automatically disabled on mobile.
@@ -284,10 +284,11 @@ wails3 task android:package:fat
 
 | Job | Runner | Verification & Outputs |
 | :--- | :--- | :--- |
-| `build-windows` | `windows-latest` | Runs `go test` + `go vet`, builds `Koma.exe` & `Koma-windows-amd64.zip` |
-| `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-linux-amd64.tar.gz`, `.deb`, `.rpm` |
-| `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-macos-universal.zip` |
-| `build-android` | `ubuntu-24.04` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma.apk` + `GOOS=android go vet` |
+| `prepare` | `ubuntu-latest` | Resolves `tag` (`v<version>`) from `release_tag` or `build/config.yml` and guards published releases |
+| `build-windows` | `windows-latest` | Runs `go test` + `go vet`, builds `Koma-<tag>.exe` & `Koma-<tag>-windows-amd64.zip` |
+| `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-<tag>-linux-amd64.tar.gz`, `.deb`, `.rpm` |
+| `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-<tag>-macos-universal.zip` |
+| `build-android` | `ubuntu-24.04` | JDK 21 + SDK 36 + NDK `29.0.14206865`, verifies `arm64-v8a` & `x86_64` in `Koma-<tag>.apk` + `GOOS=android go vet` |
 | `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | Runs when `create_draft_release` is enabled and all 4 builds pass; generates `SHA256SUMS.txt` and release notes, then creates/updates a **draft** release (`draft: true`) |
 
 **Draft Release & Automated Notes Behavior**:
@@ -363,10 +364,10 @@ wails3 task android:package:fat
 
 | پلتفرم | معماری / هدف | خروجی‌های انتشار | پیش‌نیازها و نکات |
 | :--- | :--- | :--- | :--- |
-| **ویندوز (Windows)** | `amd64` | `Koma.exe` و `Koma-windows-amd64.zip` | ویندوز 10/11 (دارای WebView2)؛ ساخت بدون نیاز به CGO |
-| **لینوکس (Linux)** | `amd64` | باینری (`tar.gz`)، `.deb`، `.rpm` | نیازمند **GTK4** و **WebKitGTK 6.0** (`libgtk-4-1` و `libwebkitgtk-6.0-4` یا `gtk4` و `webkitgtk6.0`) |
-| **مک‌اواس (macOS)** | یونیورسال (`arm64` + `amd64`) | `Koma.app` (`Koma-macos-universal.zip`) | macOS **12.0 Monterey** یا جدیدتر (`LSMinimumSystemVersion: 12.0.0`) |
-| **اندروید (Android)** | یونیورسال (`arm64-v8a` + `x86_64`) | `Koma.apk` (`com.esmailmkh.koma`) | `minSdk 21` (اندروید 5.0+) · `targetSdk 36` |
+| **ویندوز (Windows)** | `amd64` | `Koma-<tag>.exe` و `Koma-<tag>-windows-amd64.zip` | ویندوز 10/11 (دارای WebView2)؛ ساخت بدون نیاز به CGO |
+| **لینوکس (Linux)** | `amd64` | `Koma-<tag>-linux-amd64.tar.gz`، `.deb`، `.rpm` | نیازمند **GTK4** و **WebKitGTK 6.0** (`libgtk-4-1` و `libwebkitgtk-6.0-4` یا `gtk4` و `webkitgtk6.0`) |
+| **مک‌اواس (macOS)** | یونیورسال (`arm64` + `amd64`) | `Koma.app` (`Koma-<tag>-macos-universal.zip`) | macOS **12.0 Monterey** یا جدیدتر (`LSMinimumSystemVersion: 12.0.0`) |
+| **اندروید (Android)** | یونیورسال (`arm64-v8a` + `x86_64`) | `Koma-<tag>.apk` (`com.esmailmkh.koma`) | `minSdk 21` (اندروید 5.0+) · `targetSdk 36` |
 
 > [!NOTE]
 > **نکات مهم نسخه اندروید**: اگرچه کمینه نسخه پشتیبانی‌شده `minSdk 21` (اندروید 5.0 به بالا) است، برای بهترین عملکرد در نمایش تصاویر `WebP`/`AVIF` و رندر روان رابط کاربری، **اندروید 8.0 به بالا با System WebView به‌روز** پیشنهاد می‌شود. در اندروید انتخاب فایل از طریق فایل‌پیکر سیستمی اندروید (SAF) انجام می‌شود و قابلیت‌های مخصوص دسکتاپ مانند انتخاب پوشه، شناسایی پوشه‌های هم‌جوار و باز کردن پوشه داده به‌طور خودکار غیرفعال هستند.
@@ -571,10 +572,11 @@ wails3 task android:package:fat
 
 | جاب (Job) | اجراکننده | بررسی‌ها و خروجی‌ها |
 | :--- | :--- | :--- |
-| `build-windows` | `windows-latest` | اجرای `go test` و `go vet`، ساخت `Koma.exe` و `Koma-windows-amd64.zip` |
-| `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-linux-amd64.tar.gz`، `.deb` و `.rpm` |
-| `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-macos-universal.zip` |
-| `build-android` | `ubuntu-24.04` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma.apk` و `go vet` اندروید |
+| `prepare` | `ubuntu-latest` | تعیین `tag` (`v<version>`) از `release_tag` یا `build/config.yml` و محافظت از انتشارهای نهایی‌شده |
+| `build-windows` | `windows-latest` | اجرای `go test` و `go vet`، ساخت `Koma-<tag>.exe` و `Koma-<tag>-windows-amd64.zip` |
+| `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-<tag>-linux-amd64.tar.gz`، `.deb` و `.rpm` |
+| `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-<tag>-macos-universal.zip` |
+| `build-android` | `ubuntu-24.04` | تنظیم JDK 21 + SDK 36 + NDK `29.0.14206865`، بررسی وجود هر دو ABI در `Koma-<tag>.apk` و `go vet` اندروید |
 | `release` (`Create Draft GitHub Release`) | `ubuntu-latest` | در صورت فعال بودن `create_draft_release` و پس از موفقیت هر ۴ جاب اجرا می‌شود؛ `SHA256SUMS.txt` و توضیحات انتشار را می‌سازد و **پیش‌نویس انتشار** (`draft: true`) را ثبت یا به‌روزرسانی می‌کند |
 
 **جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:

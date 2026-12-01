@@ -32,6 +32,15 @@ SAMPLE_CHANGELOG = """# Changelog
 ### Fixed
 - Webtoon `0px` seam stitching.
 
+### 🇮🇷 فارسی
+
+#### ✨ امکانات جدید
+- اجرای چندسکویی با Wails v3.1.0.
+- استریم HTTP از مسیر `/manga-media/` بدون ایجاد فایل موقت روی دیسک.
+
+#### 🐛 رفع باگ‌ها
+- اتصال بدون فاصله (`0px`) صفحات وب‌تون.
+
 ## [v1.1.0-rc.1] - 2026-12-05
 
 ### Added
@@ -146,17 +155,50 @@ class GitIntegrationTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             notes = out_file.read_text(encoding="utf-8")
 
-            self.assertIn("# Koma v1.0.0", notes)
-            self.assertIn("## Release Highlights", notes)
+            self.assertIn("# Koma v1.0.0 • کوما", notes)
+            self.assertIn("[🇬🇧 English](#-english) · [🇮🇷 فارسی](#-فارسی)", notes)
+            self.assertIn("## 🇬🇧 English", notes)
+            self.assertIn("### ✨ Release Highlights", notes)
+            self.assertIn("#### Added", notes)
+            self.assertIn("#### Fixed", notes)
             self.assertIn("Zero-temp-disk `/manga-media/` HTTP streaming.", notes)
             self.assertNotIn("Future unreleased work", notes)
+            self.assertIn("### 🔄 Changes in This Release", notes)
             self.assertIn("feat: initial release", notes)
             self.assertIn("i18n: use خواندن in Persian UI", notes)
             self.assertNotIn("**Full Changelog**", notes)
+            self.assertNotIn("مقایسهٔ کامل تغییرات (Full Changelog)", notes)
+            self.assertIn("### 📦 Downloads & Checksums", notes)
+            self.assertIn("#### Verify Checksums", notes)
 
-            for _, filename, _ in grn.RELEASE_ASSETS:
-                asset_name = filename.strip("`")
+            self.assertIn("## 🇮🇷 فارسی", notes)
+            self.assertIn("### ✨ نکات برجسته این نسخه", notes)
+            self.assertIn("#### ✨ امکانات جدید", notes)
+            self.assertIn(
+                "استریم HTTP از مسیر `/manga-media/` بدون ایجاد فایل موقت روی دیسک.",
+                notes,
+            )
+            self.assertIn("### 🔄 تغییرات این نسخه", notes)
+            self.assertIn("#### ✨ ویژگی‌های جدید", notes)
+            self.assertIn("#### 🌐 بومی‌سازی و ظاهر", notes)
+            self.assertIn(
+                f"**{grn.PERSIAN_COMMIT_TYPES['feat']}:** initial release", notes
+            )
+            self.assertIn(
+                f"**{grn.PERSIAN_COMMIT_TYPES['i18n']}:** use خواندن in Persian UI",
+                notes,
+            )
+            self.assertIn("### 📦 دانلودها و چک‌سام‌ها", notes)
+            self.assertIn("#### بررسی اصالت فایل‌ها (Verify Checksums)", notes)
+            self.assertIn("Get-FileHash .\\Koma-v1.0.0.exe -Algorithm SHA256", notes)
+            self.assertNotIn("{tag}", notes)
+
+            for _, _, template, _, fa_desc in grn.RELEASE_ASSETS:
+                asset_name = grn.format_asset_filename(template, "v1.0.0").strip("`")
                 self.assertIn(asset_name, notes)
+                self.assertIn(fa_desc, notes)
+                if asset_name != "SHA256SUMS.txt":
+                    self.assertIn("v1.0.0", asset_name)
 
     def test_auto_detects_semver_prev_tag_and_filters_range(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -195,12 +237,24 @@ class GitIntegrationTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             notes = out_file.read_text(encoding="utf-8")
 
-            self.assertNotIn("## Release Highlights", notes)
+            self.assertNotIn("### ✨ Release Highlights", notes)
+            self.assertNotIn("### ✨ نکات برجسته این نسخه", notes)
+            self.assertIn("## 🇬🇧 English", notes)
+            self.assertIn("## 🇮🇷 فارسی", notes)
+            self.assertIn("### 🔄 تغییرات این نسخه", notes)
             self.assertIn("perf: final 1.0.0 cache tuning", notes)
+            self.assertIn(
+                f"**{grn.PERSIAN_COMMIT_TYPES['perf']}:** final 1.0.0 cache tuning",
+                notes,
+            )
             self.assertNotIn("prerelease rc fix", notes)
             self.assertNotIn("old v0.9 commit", notes)
             self.assertIn(
                 "**Full Changelog**: https://github.com/esmail-mkh/Koma/compare/v1.0.0-rc.1...v1.0.0",
+                notes,
+            )
+            self.assertIn(
+                "**مقایسهٔ کامل تغییرات (Full Changelog)**: https://github.com/esmail-mkh/Koma/compare/v1.0.0-rc.1...v1.0.0",
                 notes,
             )
 
@@ -243,6 +297,100 @@ class GitIntegrationTests(unittest.TestCase):
                 "**Full Changelog**: https://github.com/esmail-mkh/Koma/compare/v0.9.0...v1.0.0",
                 notes,
             )
+            self.assertIn(
+                "**مقایسهٔ کامل تغییرات (Full Changelog)**: https://github.com/esmail-mkh/Koma/compare/v0.9.0...v1.0.0",
+                notes,
+            )
+
+
+class BilingualFormattingTests(unittest.TestCase):
+    def test_split_bilingual_changelog(self) -> None:
+        body = (
+            "### Added\n"
+            "- Reader view.\n\n"
+            "```markdown\n"
+            "### 🇮🇷 فارسی\n"
+            "example inside fence\n"
+            "```\n\n"
+            "---\n\n"
+            "### 🇮🇷 فارسی\n\n"
+            "#### ✨ امکانات جدید\n"
+            "- نمای مطالعه.\n"
+        )
+        en_body, fa_body = grn.split_bilingual_changelog(body)
+        self.assertIn("example inside fence", en_body)
+        self.assertFalse(en_body.endswith("---"))
+        self.assertIsNotNone(fa_body)
+        assert fa_body is not None
+        self.assertIn("#### ✨ امکانات جدید", fa_body)
+        self.assertNotIn("Reader view.", fa_body)
+
+        en_only, none_fa = grn.split_bilingual_changelog("### Added\n- Only English.")
+        self.assertEqual(en_only, "### Added\n- Only English.")
+        self.assertIsNone(none_fa)
+
+    def test_normalize_subsection_headings(self) -> None:
+        raw = (
+            "### Added\n"
+            "#### Nested\n"
+            "###### Deepest\n"
+            "```md\n"
+            "### Keep inside code\n"
+            "```\n"
+        )
+        normalized = grn.normalize_subsection_headings(raw, min_level=4)
+        self.assertIn("#### Added", normalized)
+        self.assertIn("##### Nested", normalized)
+        self.assertIn("###### Deepest", normalized)
+        self.assertIn("### Keep inside code", normalized)
+
+        already_deep = "#### Already Level 4\n##### Level 5"
+        self.assertEqual(
+            grn.normalize_subsection_headings(already_deep, min_level=4),
+            already_deep,
+        )
+
+    def test_format_commit_line_fa(self) -> None:
+        c1 = grn.GitCommit("abc1234", "feat(android)!: open zip archives")
+        line1 = grn.format_commit_line_fa(c1, "esmail-mkh/Koma")
+        self.assertEqual(
+            line1,
+            "- **ویژگی (`android`) (تغییر ناسازگار):** open zip archives "
+            "([`abc1234`](https://github.com/esmail-mkh/Koma/commit/abc1234))",
+        )
+
+        c2 = grn.GitCommit("def5678", "fix: restore CSS compatibility")
+        line2 = grn.format_commit_line_fa(c2, None)
+        self.assertEqual(
+            line2,
+            "- **رفع باگ:** restore CSS compatibility (`def5678`)",
+        )
+
+        c3 = grn.GitCommit("999aaaa", "Update README badges")
+        self.assertEqual(
+            grn.format_commit_line_fa(c3, None),
+            "- Update README badges (`999aaaa`)",
+        )
+
+        c4 = grn.GitCommit("bbb2222", "wip: experimental test")
+        self.assertEqual(
+            grn.format_commit_line_fa(c4, None),
+            "- wip: experimental test (`bbb2222`)",
+        )
+
+    def test_format_asset_filename(self) -> None:
+        self.assertEqual(
+            grn.format_asset_filename("`Koma-{tag}.exe`", " v1.2.3 "),
+            "`Koma-v1.2.3.exe`",
+        )
+        self.assertEqual(
+            grn.format_asset_filename("`Koma-{tag}-linux-amd64.deb`", "v1.2.3-rc.1"),
+            "`Koma-v1.2.3-rc.1-linux-amd64.deb`",
+        )
+        self.assertEqual(
+            grn.format_asset_filename("`SHA256SUMS.txt`", "v1.2.3"),
+            "`SHA256SUMS.txt`",
+        )
 
 
 if __name__ == "__main__":
