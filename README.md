@@ -26,6 +26,10 @@
 
 ### ✨ About Koma
 
+<p align="center">
+  <img src="docs/koma-banner-en.webp" alt="Koma — Manga, Webtoon & Comic Reader Banner" width="100%" />
+</p>
+
 **Koma** (`v1.0.0`, `com.esmailmkh.koma`) is a high-speed, offline Manga, Manhwa, Webtoon, and Comic Reader built with **Go 1.26**, **Wails v3.1.0**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
 
 Designed from the ground up for effortless long-form reading across desktop and Android, Koma opens folders and comic archives directly from disk and memory without unpacking temporary images to your drive—combining instant startup, smooth scroll anchoring, eye-care filters, and a bilingual English (`LTR`) / Persian (`RTL`) interface.
@@ -313,6 +317,10 @@ wails3 task android:package:fat
 ## 🇮🇷 فارسی
 
 ### ✨ معرفی کوما
+
+<p align="center">
+  <img src="docs/koma-banner-fa.webp" alt="بنر معرفی برنامه کوما (Koma)" width="100%" />
+</p>
 
 **کوما (Koma)** (نسخه `1.0.0`، شناسه `com.esmailmkh.koma`) یک مانگاخوان، وبتون‌خوان و کمیک‌خوان آفلاین و فوق‌سریع است که با **Go 1.26**، **Wails v3.1.0**، **React 19**، **TypeScript** و **Tailwind CSS v4** توسعه یافته است.
 
