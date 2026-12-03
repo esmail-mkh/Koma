@@ -30,6 +30,7 @@ import {
 interface FloatingHudProps {
   t: TranslationStrings
   language: Language
+  isMobile?: boolean
   isFullscreen: boolean
   zenVisible: boolean
   isMobileViewport: boolean
@@ -131,7 +132,7 @@ const ScrubPreviewPopup: React.FC<ScrubPreviewProps> = ({
   }, [])
 
   const src = isPdf ? pdfUrl : pages[pageIndex]?.url || ''
-  const clampedPct = Math.max(12, Math.min(88, percentX))
+  const clampedPct = Math.max(20, Math.min(80, percentX))
 
   return (
     <div
@@ -170,6 +171,7 @@ const SPEED_PRESETS = [
 export const FloatingHud: React.FC<FloatingHudProps> = ({
   t,
   language,
+  isMobile = false,
   isFullscreen,
   zenVisible,
   isMobileViewport,
@@ -206,6 +208,39 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onToggleDirection,
 }) => {
   const isRTL = language === 'fa'
+  const hudWrapRef = useRef<HTMLDivElement>(null)
+  const [hudAvailWidth, setHudAvailWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1200,
+  )
+
+  useEffect(() => {
+    const el = hudWrapRef.current
+    if (!el) return
+    const syncWidth = () => {
+      const w = el.clientWidth
+      if (w > 0) {
+        setHudAvailWidth((prev) => (prev === w ? prev : w))
+      }
+    }
+    syncWidth()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(syncWidth)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const useCompactPill = isMobileViewport || hudAvailWidth < 680
+  const isTouchCompact = isMobile && useCompactPill
+  const showCompactExtraControls = hudAvailWidth >= 360
+  const showDesktopModeLabel = hudAvailWidth >= 880
+  const compactActionBtn = isTouchCompact
+    ? 'h-8 w-8 min-[400px]:h-10 min-[400px]:w-10'
+    : useCompactPill
+      ? hudAvailWidth < 300
+        ? 'h-7 w-6'
+        : 'h-7 w-7'
+      : 'h-8 w-8'
+  const compactIconClass = useCompactPill && !isTouchCompact ? 'h-3.5 w-3.5' : 'h-4 w-4'
   const [jumpOpen, setJumpOpen] = useState(false)
   const [jumpValue, setJumpValue] = useState('')
   const [speedPopoverOpen, setSpeedPopoverOpen] = useState(false)
@@ -291,11 +326,11 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
   const renderModeIcon =
     readerMode === 'webtoon' ? (
-      <ScrollText className="h-4 w-4" />
+      <ScrollText className={compactIconClass} />
     ) : readerMode === 'single' ? (
-      <BookOpen className="h-4 w-4" />
+      <BookOpen className={compactIconClass} />
     ) : (
-      <Columns2 className="h-4 w-4" />
+      <Columns2 className={compactIconClass} />
     )
 
   const renderPageSlider = (widthClass: string) => (
@@ -364,8 +399,12 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           setJumpOpen((v) => !v)
         }}
         title={t.hud.jumpToPage}
-        className={`tabular-mono ui-transition rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:scale-95 ${
-          isMobileViewport ? 'h-8 px-2.5' : 'px-2.5 py-1'
+        className={`tabular-mono ui-transition rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:scale-95 ${
+          isTouchCompact
+            ? 'h-8 px-2.5 text-xs'
+            : useCompactPill
+              ? 'h-6 px-2 text-[11px]'
+              : 'px-2.5 py-1 text-xs'
         }`}
       >
         {displayedPage + 1} / {totalPages}
@@ -410,7 +449,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     <div
       ref={speedPanelRef}
       className={`glass-panel absolute z-40 origin-bottom rounded-xl border border-[var(--glass-border)] p-3 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isMobileViewport
+        useCompactPill
           ? 'inset-x-0 bottom-[calc(100%+0.625rem)] mx-auto w-72 max-w-full'
           : 'bottom-12 w-60 max-w-[calc(100vw-2rem)] ltr:right-0 rtl:left-0 lg:left-1/2 lg:ltr:right-auto lg:rtl:left-auto lg:-translate-x-1/2'
       } ${
@@ -462,14 +501,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   )
 
   const autoScrollCluster = readerMode === 'webtoon' && (
-    <div ref={speedTriggerRef} className="relative flex items-center gap-1">
+    <div ref={speedTriggerRef} className="relative flex items-center gap-0.5 min-[400px]:gap-1">
       <button
         type="button"
         onClick={onToggleAutoScroll}
         title={autoScrollPlaying ? t.hud.autoScrollPause : t.hud.autoScrollPlay}
         aria-label={autoScrollPlaying ? t.hud.autoScrollPause : t.hud.autoScrollPlay}
         className={`ui-transition flex items-center justify-center rounded-lg text-xs font-semibold active:scale-95 ${
-          isMobileViewport ? 'h-10 w-10' : 'h-8 px-2.5'
+          useCompactPill ? compactActionBtn : 'h-8 px-2.5'
         } ${
           autoScrollPlaying
             ? 'bg-[var(--accent-primary)] text-white shadow-sm'
@@ -477,41 +516,57 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         }`}
       >
         {autoScrollPlaying ? (
-          <Pause className="h-4 w-4" />
+          <Pause className={compactIconClass} />
         ) : (
-          <Play className="h-4 w-4" />
+          <Play className={compactIconClass} />
         )}
       </button>
 
-      <button
-        type="button"
-        onClick={() => setSpeedPopoverOpen((v) => !v)}
-        title={t.hud.autoScrollSpeed}
-        dir="ltr"
-        className={`tabular-mono ui-transition rounded-lg px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 ${
-          isMobileViewport ? 'h-10' : 'h-8'
-        }`}
-      >
-        {Math.round(autoScrollSpeed)}
-      </button>
+      {(!useCompactPill || showCompactExtraControls) && (
+        <button
+          type="button"
+          onClick={() => setSpeedPopoverOpen((v) => !v)}
+          title={t.hud.autoScrollSpeed}
+          dir="ltr"
+          className={`tabular-mono ui-transition rounded-lg px-1.5 min-[400px]:px-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 ${
+            isTouchCompact
+              ? 'inline-flex h-10 items-center'
+              : useCompactPill
+                ? 'inline-flex h-7 items-center'
+                : 'h-8'
+          }`}
+        >
+          {Math.round(autoScrollSpeed)}
+        </button>
+      )}
 
-      {!isMobileViewport && speedPopoverCard}
+      {!useCompactPill && speedPopoverCard}
     </div>
   )
 
-  const navBtnClass = `ui-transition flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:pointer-events-none disabled:opacity-30 ${
-    isMobileViewport ? 'h-10 w-10' : 'h-8 w-8'
-  }`
+  const navBtnClass = `ui-transition flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:pointer-events-none disabled:opacity-30 ${compactActionBtn}`
+
+  const desktopSliderWidth =
+    hudAvailWidth >= 920 ? 'w-44' : hudAvailWidth >= 780 ? 'w-32' : 'w-24'
 
   return (
     <div
-      className={`pointer-events-none absolute inset-x-0 bottom-[calc(0.75rem+var(--koma-safe-bottom))] z-30 flex flex-col items-center px-2.5 transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(1rem+var(--koma-safe-bottom))] sm:px-4 ${
+      ref={hudWrapRef}
+      className={`pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        useCompactPill && !isTouchCompact
+          ? 'bottom-2 px-1.5 min-[400px]:bottom-3 min-[400px]:px-3'
+          : 'bottom-[calc(0.75rem+var(--koma-safe-bottom))] px-2 min-[400px]:px-2.5 sm:bottom-[calc(1rem+var(--koma-safe-bottom))] sm:px-4'
+      } ${
         hidden ? 'translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
       }`}
     >
-      {isMobileViewport ? (
+      {useCompactPill ? (
         <div
-          className={`pointer-events-auto relative isolate flex w-full max-w-md flex-col gap-1.5 rounded-2xl border border-[var(--glass-border)] px-3 py-2 ${
+          className={`pointer-events-auto relative isolate flex w-full flex-col border border-[var(--glass-border)] ${
+            isTouchCompact
+              ? 'max-w-md gap-1.5 rounded-2xl px-2 py-1.5 min-[400px]:px-3 min-[400px]:py-2'
+              : 'max-w-sm gap-1 rounded-xl px-2 py-1.5 min-[400px]:px-2.5'
+          } ${
             hidden ? 'pointer-events-none' : ''
           }`}
         >
@@ -521,25 +576,27 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           />
           {speedPopoverCard}
 
-          {/* Tier 1: Full-width Touch Scrubber + Page Jump */}
-          <div className="flex items-center gap-2.5">
-            {renderPageSlider('flex-1')}
+          {/* Tier 1: Compact Scrubber + Page Jump */}
+          <div className="flex items-center gap-1.5 min-[400px]:gap-2">
+            {renderPageSlider('flex-1 min-w-0')}
             {jumpIndicator}
           </div>
 
-          {/* Tier 2: Roomy 40px Touch Action Controls */}
-          <div className="flex items-center justify-between gap-0.5">
-            <div className="flex items-center">
-              <button
-                type="button"
-                disabled={!canPrevChapter}
-                onClick={onPrevChapter}
-                title={t.hud.prevChapter}
-                aria-label={t.hud.prevChapter}
-                className={navBtnClass}
-              >
-                {isRTL ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
-              </button>
+          {/* Tier 2: Single-Row Action Controls */}
+          <div className="flex flex-nowrap items-center justify-between gap-0.5">
+            <div className="flex shrink-0 items-center">
+              {showCompactExtraControls && (
+                <button
+                  type="button"
+                  disabled={!canPrevChapter}
+                  onClick={onPrevChapter}
+                  title={t.hud.prevChapter}
+                  aria-label={t.hud.prevChapter}
+                  className={navBtnClass}
+                >
+                  {isRTL ? <ChevronsRight className={compactIconClass} /> : <ChevronsLeft className={compactIconClass} />}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={currentPage <= 0 && !canPrevChapter}
@@ -548,11 +605,11 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 aria-label={t.hud.prevPage}
                 className={navBtnClass}
               >
-                {isRTL ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+                {isRTL ? <ChevronRight className={compactIconClass} /> : <ChevronLeft className={compactIconClass} />}
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5">
+            <div className="flex shrink-0 items-center justify-center gap-0.5">
               {autoScrollCluster}
 
               <button
@@ -560,7 +617,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 onClick={onCycleReaderMode}
                 title={`${t.hud.quickMode}: ${modeLabel}`}
                 aria-label={`${t.hud.quickMode}: ${modeLabel}`}
-                className="ui-transition flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+                className={`ui-transition flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 ${compactActionBtn}`}
               >
                 {renderModeIcon}
               </button>
@@ -572,7 +629,9 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                   title={t.hud.quickDirection}
                   aria-label={t.hud.quickDirection}
                   dir="ltr"
-                  className="tabular-mono ui-transition flex h-10 items-center justify-center rounded-lg px-1.5 text-[10px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+                  className={`tabular-mono ui-transition flex items-center justify-center rounded-lg px-1 text-[10px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 ${
+                    isTouchCompact ? 'h-8 min-[400px]:h-10' : 'h-7'
+                  }`}
                 >
                   {readingDirection.toUpperCase()}
                 </button>
@@ -583,14 +642,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 onClick={onToggleBookmark}
                 title={isBookmarked ? t.hud.bookmarked : t.hud.bookmark}
                 aria-label={isBookmarked ? t.hud.bookmarked : t.hud.bookmark}
-                className={`ui-transition flex h-10 w-10 items-center justify-center rounded-lg active:scale-95 ${
+                className={`ui-transition flex items-center justify-center rounded-lg active:scale-95 ${compactActionBtn} ${
                   isBookmarked
                     ? 'bg-amber-500/15 text-amber-400'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Bookmark
-                  className="h-4 w-4"
+                  className={compactIconClass}
                   fill={isBookmarked ? 'currentColor' : 'none'}
                 />
               </button>
@@ -600,13 +659,13 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 onClick={onToggleThumbnails}
                 title={t.hud.thumbnails}
                 aria-label={t.hud.thumbnails}
-                className={`ui-transition flex h-10 w-10 items-center justify-center rounded-lg active:scale-95 ${
+                className={`ui-transition flex items-center justify-center rounded-lg active:scale-95 ${compactActionBtn} ${
                   thumbnailsOpen
                     ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <LayoutGrid className="h-4 w-4" />
+                <LayoutGrid className={compactIconClass} />
               </button>
 
               {(fitMode !== 'width' || Math.round(zoom) !== 100) && (
@@ -615,14 +674,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                   onClick={onZoomReset}
                   title={t.hud.resetZoom}
                   aria-label={t.hud.resetZoom}
-                  className="ui-transition flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+                  className={`ui-transition flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95 ${compactActionBtn}`}
                 >
-                  <RotateCcw className="h-4 w-4" />
+                  <RotateCcw className={compactIconClass} />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center">
+            <div className="flex shrink-0 items-center">
               <button
                 type="button"
                 disabled={currentPage >= totalPages - 1 && !canNextChapter}
@@ -631,24 +690,28 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
                 aria-label={t.hud.nextPage}
                 className={navBtnClass}
               >
-                {isRTL ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                {isRTL ? <ChevronLeft className={compactIconClass} /> : <ChevronRight className={compactIconClass} />}
               </button>
-              <button
-                type="button"
-                disabled={!canNextChapter}
-                onClick={onNextChapter}
-                title={t.hud.nextChapter}
-                aria-label={t.hud.nextChapter}
-                className={navBtnClass}
-              >
-                {isRTL ? <ChevronsLeft className="h-4 w-4" /> : <ChevronsRight className="h-4 w-4" />}
-              </button>
+              {showCompactExtraControls && (
+                <button
+                  type="button"
+                  disabled={!canNextChapter}
+                  onClick={onNextChapter}
+                  title={t.hud.nextChapter}
+                  aria-label={t.hud.nextChapter}
+                  className={navBtnClass}
+                >
+                  {isRTL ? <ChevronsLeft className={compactIconClass} /> : <ChevronsRight className={compactIconClass} />}
+                </button>
+              )}
             </div>
           </div>
         </div>
       ) : (
         <div
-          className={`pointer-events-auto relative isolate flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--glass-border)] px-3 py-2 ${
+          className={`pointer-events-auto relative isolate flex max-w-full flex-nowrap items-center justify-center rounded-2xl border border-[var(--glass-border)] ${
+            hudAvailWidth >= 780 ? 'gap-1.5 px-3 py-2' : 'gap-1 px-2 py-1.5'
+          } ${
             hidden ? 'pointer-events-none' : ''
           }`}
         >
@@ -657,7 +720,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             className="glass-panel pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
           />
           {/* Prev Chapter & Page */}
-          <div className="flex items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               disabled={!canPrevChapter}
@@ -681,13 +744,13 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           </div>
 
           {/* Scrubber + Jump Popover */}
-          <div className="flex items-center gap-2.5 px-1">
-            {renderPageSlider('w-44')}
+          <div className="flex shrink-0 items-center gap-2 px-0.5">
+            {renderPageSlider(desktopSliderWidth)}
             {jumpIndicator}
           </div>
 
           {/* Next Page & Chapter */}
-          <div className="flex items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               disabled={currentPage >= totalPages - 1 && !canNextChapter}
@@ -710,10 +773,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             </button>
           </div>
 
-          <div className="mx-0.5 h-5 w-px bg-[var(--border-hairline)]" />
+          <div className="mx-0.5 h-5 w-px shrink-0 bg-[var(--border-hairline)]" />
 
           {/* Desktop Quick Zoom Controls */}
-          <div dir="ltr" className="flex items-center gap-0.5">
+          <div dir="ltr" className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               onClick={onZoomOut}
@@ -727,7 +790,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
               type="button"
               onClick={onZoomReset}
               title={t.hud.resetZoom}
-              className="tabular-mono ui-transition min-w-[52px] rounded-lg px-1.5 py-1 text-center text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+              className="tabular-mono ui-transition min-w-[50px] rounded-lg px-1.5 py-1 text-center text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
             >
               {zoomText}
             </button>
@@ -744,22 +807,24 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
           {readerMode === 'webtoon' && (
             <>
-              <div className="mx-0.5 h-5 w-px bg-[var(--border-hairline)]" />
+              <div className="mx-0.5 h-5 w-px shrink-0 bg-[var(--border-hairline)]" />
               {autoScrollCluster}
             </>
           )}
 
-          <div className="mx-0.5 h-5 w-px bg-[var(--border-hairline)]" />
+          <div className="mx-0.5 h-5 w-px shrink-0 bg-[var(--border-hairline)]" />
 
           <button
             type="button"
             onClick={onCycleReaderMode}
             title={`${t.hud.quickMode}: ${modeLabel}`}
             aria-label={`${t.hud.quickMode}: ${modeLabel}`}
-            className="ui-transition inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
+            className={`ui-transition inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95 ${
+              showDesktopModeLabel ? 'px-2' : 'w-8'
+            }`}
           >
             {renderModeIcon}
-            <span className="hidden md:inline">{modeLabel}</span>
+            {showDesktopModeLabel && <span>{modeLabel}</span>}
           </button>
 
           {readerMode !== 'webtoon' && (
@@ -769,7 +834,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
               title={t.hud.quickDirection}
               aria-label={t.hud.quickDirection}
               dir="ltr"
-              className="tabular-mono ui-transition inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--bg-subtle)] px-2 text-[11px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+              className="tabular-mono ui-transition inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[var(--bg-subtle)] px-2 text-[11px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
             >
               <ArrowLeftRight className="h-3 w-3" />
               <span>{readingDirection.toUpperCase()}</span>
@@ -781,7 +846,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onToggleBookmark}
             title={isBookmarked ? t.hud.bookmarked : t.hud.bookmark}
             aria-label={isBookmarked ? t.hud.bookmarked : t.hud.bookmark}
-            className={`ui-transition flex h-8 w-8 items-center justify-center rounded-lg active:scale-95 ${
+            className={`ui-transition flex h-8 w-8 shrink-0 items-center justify-center rounded-lg active:scale-95 ${
               isBookmarked
                 ? 'bg-amber-500/15 text-amber-400'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -798,7 +863,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             onClick={onToggleThumbnails}
             title={t.hud.thumbnails}
             aria-label={t.hud.thumbnails}
-            className={`ui-transition flex h-8 w-8 items-center justify-center rounded-lg active:scale-95 ${
+            className={`ui-transition flex h-8 w-8 shrink-0 items-center justify-center rounded-lg active:scale-95 ${
               thumbnailsOpen
                 ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'

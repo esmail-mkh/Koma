@@ -126,7 +126,7 @@ func (s *Store) UpdateWindowGeometry(width, height int, maximized bool) error {
 	defer s.mu.Unlock()
 
 	updated := s.settings
-	if !maximized && width >= 640 && height >= 480 {
+	if !maximized && width >= 240 && height >= 320 {
 		updated.WindowWidth = width
 		updated.WindowHeight = height
 	}
@@ -613,10 +613,10 @@ func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 		in.Filters.Warmth = 100
 	}
 
-	if in.WindowWidth < 640 {
+	if in.WindowWidth < 240 {
 		in.WindowWidth = def.WindowWidth
 	}
-	if in.WindowHeight < 480 {
+	if in.WindowHeight < 320 {
 		in.WindowHeight = def.WindowHeight
 	}
 

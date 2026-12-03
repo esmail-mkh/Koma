@@ -151,7 +151,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <CoverThumb
                 coverUrl={latest.coverUrl}
                 title={latest.title}
-                className="h-20 w-14 sm:h-24 sm:w-16"
+                className="h-16 w-11 min-[360px]:h-20 min-[360px]:w-14 sm:h-24 sm:w-16"
                 iconSize="h-6 w-6"
               />
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -193,7 +193,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 )}
               </div>
 
-              <span className="ui-transition inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3.5 text-xs font-semibold text-white shadow-sm group-hover:bg-[var(--accent-primary-hover)] sm:px-4">
+              <span className="ui-transition inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-2.5 text-xs font-semibold text-white shadow-sm group-hover:bg-[var(--accent-primary-hover)] min-[360px]:h-10 min-[360px]:px-3.5 sm:px-4">
                 <Play className="h-3.5 w-3.5" fill="currentColor" />
                 <span className="hidden sm:inline">{t.welcome.continueResume}</span>
               </span>
@@ -205,7 +205,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <div
           className={`grid ${
             canPickFolder && !isAndroid
-              ? 'grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4'
+              ? 'grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4'
               : isAndroid
                 ? 'grid-cols-2 gap-2.5 sm:gap-3'
                 : 'grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3'
@@ -307,7 +307,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {recent.map((item) => {
                 const pct = calcProgressPct(item)
                 const isUnavailableTemp = Boolean(item.missing && !item.safTreeUri)

@@ -42,6 +42,7 @@ interface ReaderViewportProps {
   coverOffset: boolean
   isLoadingChapter: boolean
   isMobileViewport: boolean
+  hasOverlayHeader?: boolean
   isAndroid?: boolean
   batteryInfo?: AndroidBatteryInfo | null
   immersiveStatusVisible?: boolean
@@ -578,6 +579,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       coverOffset,
       isLoadingChapter,
       isMobileViewport,
+      hasOverlayHeader = isMobileViewport,
       isAndroid = false,
       batteryInfo = null,
       immersiveStatusVisible = false,
@@ -1022,7 +1024,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     // Compute webtoon column width cleanly
     const webtoonColumnWidth = useMemo(() => {
       const sidePad = viewportSize.w < 640 ? 0 : 32
-      const avail = Math.max(240, Math.floor(viewportSize.w - sidePad))
+      const avail = Math.max(120, Math.floor(viewportSize.w - sidePad))
       const cap =
         settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
           ? Math.min(avail, settings.maxContentWidth)
@@ -1037,7 +1039,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
     const webtoonCanPanX =
       settings.fitMode === 'original' ||
       (settings.fitMode === 'custom' &&
-        webtoonColumnWidth > Math.max(240, Math.floor(viewportSize.w - webtoonSidePad)))
+        webtoonColumnWidth > Math.max(120, Math.floor(viewportSize.w - webtoonSidePad)))
     const pagedCanPanX =
       settings.fitMode === 'original' ||
       (settings.fitMode === 'custom' && settings.zoom > 100)
@@ -1412,7 +1414,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
 
     // Compute single/double page sizing styles
     const fitMaxHeight = isMobileViewport
-      ? 'calc(var(--koma-vh, 100vh) - 148px - var(--koma-safe-top) - var(--koma-safe-bottom))'
+      ? hasOverlayHeader
+        ? 'calc(var(--koma-vh, 100vh) - 148px - var(--koma-safe-top) - var(--koma-safe-bottom))'
+        : 'calc(var(--koma-vh, 100vh) - 160px - var(--koma-safe-bottom))'
       : 'calc(100vh - 116px)'
 
     const pagedImageStyle = useMemo<React.CSSProperties>(() => {
@@ -1465,18 +1469,19 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
       if (settings.fitMode === 'height') {
         return {
           maxHeight: fitMaxHeight,
-          maxWidth: `${Math.max(200, Math.floor((viewportSize.w - 48) / 2))}px`,
+          maxWidth: `${Math.max(80, Math.floor((viewportSize.w - (isMobileViewport ? 24 : 48)) / 2))}px`,
           width: 'auto',
           height: 'auto',
           objectFit: 'contain',
         }
       }
       if (settings.fitMode === 'width') {
+        const horizPad = isMobileViewport ? 20 : 40
         const capTotal =
           settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
-            ? Math.min(viewportSize.w - 40, Math.round(settings.maxContentWidth * 1.45))
-            : viewportSize.w - 40
-        const perPageMaxW = Math.max(180, Math.floor((capTotal - 12) / 2))
+            ? Math.min(viewportSize.w - horizPad, Math.round(settings.maxContentWidth * 1.45))
+            : viewportSize.w - horizPad
+        const perPageMaxW = Math.max(80, Math.floor((capTotal - 12) / 2))
         return {
           width: '100%',
           maxWidth: `${perPageMaxW}px`,
@@ -1597,7 +1602,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
               : 'overflow-y-auto overflow-x-hidden overscroll-x-none'
           } bg-[var(--bg-canvas)] ${
             isMobileViewport
-              ? 'px-0 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
+              ? hasOverlayHeader
+                ? 'px-0 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
+                : 'px-0 pt-1 pb-[calc(7.75rem+var(--koma-safe-bottom))]'
               : 'px-3 pt-4 pb-28'
           }`}
           style={{ touchAction: webtoonCanPanX ? 'pan-x pan-y' : 'pan-y' }}
@@ -1857,7 +1864,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
               : 'overflow-y-auto overflow-x-hidden overscroll-x-none'
           } ${
             isMobileViewport
-              ? 'px-2 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
+              ? hasOverlayHeader
+                ? 'px-2 pt-[calc(3.75rem+var(--koma-safe-top))] pb-[calc(7.75rem+var(--koma-safe-bottom))]'
+                : 'px-2 pt-2 pb-[calc(7.75rem+var(--koma-safe-bottom))]'
               : 'px-4 pt-4 pb-24'
           }`}
           style={{
@@ -1887,7 +1896,7 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
               const twoSpread = isDouble && spreadPages.length === 2
               let pageStyle = twoSpread ? doubleTwoPageStyle : pagedImageStyle
 
-              let displayCssW = Math.max(240, viewportSize.w - 32)
+              let displayCssW = Math.max(120, viewportSize.w - (isMobileViewport ? 16 : 32))
               if (settings.fitMode === 'original' && isPdf && w > 0) {
                 const cssOrigW = pdfPtToCssPx(w)
                 pageStyle = {
@@ -1898,23 +1907,25 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
                 }
                 displayCssW = cssOrigW
               } else if (settings.fitMode === 'width') {
+                const horizPad = isMobileViewport ? 16 : 32
                 if (twoSpread) {
+                  const spreadPad = isMobileViewport ? 20 : 40
                   const capTotal =
                     settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
-                      ? Math.min(viewportSize.w - 40, Math.round(settings.maxContentWidth * 1.45))
-                      : viewportSize.w - 40
-                  displayCssW = Math.max(180, Math.floor((capTotal - 12) / 2))
+                      ? Math.min(viewportSize.w - spreadPad, Math.round(settings.maxContentWidth * 1.45))
+                      : viewportSize.w - spreadPad
+                  displayCssW = Math.max(80, Math.floor((capTotal - 12) / 2))
                 } else {
                   displayCssW =
                     settings.maxContentWidth > 0 && settings.maxContentWidth < 1800
-                      ? Math.min(viewportSize.w - 32, settings.maxContentWidth)
-                      : Math.max(240, viewportSize.w - 32)
+                      ? Math.min(viewportSize.w - horizPad, settings.maxContentWidth)
+                      : Math.max(120, viewportSize.w - horizPad)
                 }
               } else if (settings.fitMode === 'height') {
-                const fitH = Math.max(240, viewportSize.h - (isMobileViewport ? 148 : 116))
+                const fitH = Math.max(200, viewportSize.h - (isMobileViewport ? 148 : 116))
                 const maxSingleW = twoSpread
-                  ? Math.max(200, Math.floor((viewportSize.w - 48) / 2))
-                  : Math.max(240, viewportSize.w - 32)
+                  ? Math.max(80, Math.floor((viewportSize.w - (isMobileViewport ? 24 : 48)) / 2))
+                  : Math.max(120, viewportSize.w - (isMobileViewport ? 16 : 32))
                 displayCssW =
                   w > 0 && h > 0 ? Math.min(maxSingleW, Math.round(fitH * (w / h))) : maxSingleW
               } else if (settings.fitMode === 'custom') {

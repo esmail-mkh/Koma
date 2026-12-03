@@ -1664,6 +1664,11 @@ export function App() {
     if (platformInfo.isMobile) return
     const nextFs = await api.windowToggleFullscreen()
     setIsFullscreen(nextFs)
+    if (!nextFs) {
+      window.setTimeout(() => {
+        void api.windowIsMaximised().then(setIsMaximized).catch(() => {})
+      }, 80)
+    }
   }, [platformInfo.isMobile])
 
   const toggleSidebarDrawer = useCallback(() => {
@@ -1873,8 +1878,15 @@ export function App() {
         }}
       />
 
-      {/* Main Workspace */}
-      <div {...sidebarSwipe} className="relative flex min-h-0 flex-1 overflow-hidden">
+      {/* Main Workspace (inset 6px on desktop normal state so edge resize isn't blocked by RTL/LTR scrollbars) */}
+      <div
+        {...sidebarSwipe}
+        className={`relative flex min-h-0 flex-1 overflow-hidden ${
+          !platformInfo.isMobile && !isMaximized && !isFullscreen
+            ? 'bg-[var(--bg-surface)] px-[6px] pb-[6px]'
+            : ''
+        }`}
+      >
         <SidebarDrawer
           t={t}
           language={settings.language}
@@ -1923,6 +1935,7 @@ export function App() {
             coverOffset={coverOffset}
             isLoadingChapter={isLoadingChapter || isProbingPdf}
             isMobileViewport={isMobileViewport}
+            hasOverlayHeader={isFullscreen || (platformInfo.isMobile && isMobileViewport)}
             isAndroid={isAndroid}
             batteryInfo={batteryInfo}
             immersiveStatusVisible={Boolean(
@@ -2035,6 +2048,7 @@ export function App() {
               <FloatingHud
                 t={t}
                 language={settings.language}
+                isMobile={platformInfo.isMobile}
                 isFullscreen={isFullscreen}
                 zenVisible={zenVisible}
                 isMobileViewport={isMobileViewport}

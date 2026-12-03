@@ -61,7 +61,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   return (
     <div
       aria-hidden={!isOpen}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+      className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 min-[400px]:p-4 ${
         isEntered ? 'pointer-events-auto' : 'pointer-events-none'
       }`}
     >

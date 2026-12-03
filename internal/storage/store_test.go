@@ -92,6 +92,27 @@ func TestSettingsDefaultsAndAtomicPersistence(t *testing.T) {
 	if got.WindowWidth != 1440 || got.WindowHeight != 900 || !got.WindowMaximized {
 		t.Fatalf("expected restored 1440x900 + maximized=true, got %dx%d maximized=%v", got.WindowWidth, got.WindowHeight, got.WindowMaximized)
 	}
+
+	// Narrow vertical strip geometry (down to 240x320) should be persisted and restored.
+	if err := reloaded.UpdateWindowGeometry(280, 860, false); err != nil {
+		t.Fatalf("UpdateWindowGeometry narrow failed: %v", err)
+	}
+	reloadedNarrow, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("reload narrow NewStore failed: %v", err)
+	}
+	gotNarrow := reloadedNarrow.GetSettings()
+	if gotNarrow.WindowWidth != 280 || gotNarrow.WindowHeight != 860 || gotNarrow.WindowMaximized {
+		t.Fatalf("expected restored 280x860 + maximized=false, got %dx%d maximized=%v", gotNarrow.WindowWidth, gotNarrow.WindowHeight, gotNarrow.WindowMaximized)
+	}
+
+	// Invalid sub-minimum geometry (< 240x320) should be ignored.
+	if err := reloadedNarrow.UpdateWindowGeometry(120, 200, false); err != nil {
+		t.Fatalf("UpdateWindowGeometry sub-min failed: %v", err)
+	}
+	if gotAfterInvalid := reloadedNarrow.GetSettings(); gotAfterInvalid.WindowWidth != 280 || gotAfterInvalid.WindowHeight != 860 {
+		t.Fatalf("expected sub-min update to preserve 280x860, got %dx%d", gotAfterInvalid.WindowWidth, gotAfterInvalid.WindowHeight)
+	}
 }
 
 func TestHistoryPersistenceBookmarksAndCap(t *testing.T) {

@@ -151,6 +151,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         ? t.titleBar.switchToLight
         : t.titleBar.switchToDark
 
+  const isTouchCompact = isMobile && isMobileViewport
+
   const brandAndOpenCluster = (
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
@@ -165,7 +167,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         aria-controls="chapter-sidebar"
         aria-expanded={sidebarOpen}
         className={`group ui-transition flex shrink-0 items-center justify-center rounded-lg border ${
-          isMobileViewport ? 'h-10 w-10' : 'h-7 w-7 rounded-md'
+          isTouchCompact ? 'h-10 w-10' : 'h-7 w-7 rounded-md'
         } ${
           sidebarOpen
             ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--accent-primary)]'
@@ -174,7 +176,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       >
         <span className="flex items-center justify-center transition-transform duration-150 group-active:scale-90">
           {isMobileViewport ? (
-            <Menu className="h-5 w-5" />
+            <Menu className={isTouchCompact ? 'h-5 w-5' : 'h-4 w-4'} />
           ) : isRTL ? (
             <PanelRight className="h-4 w-4" />
           ) : (
@@ -184,11 +186,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       </button>
 
       {!(isMobileViewport && hasActiveChapter) && (
-        <div className="flex shrink-0 items-center gap-1.5 px-1 select-none sm:gap-2 sm:px-1.5">
+        <div className="hidden min-[360px]:flex shrink-0 items-center gap-1.5 px-1 select-none sm:gap-2 sm:px-1.5">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-sm">
             <BookOpen className="h-3.5 w-3.5" />
           </div>
-          <span className="whitespace-nowrap text-[13px] font-bold tracking-tight text-[var(--text-primary)]">
+          <span className="hidden min-[440px]:inline whitespace-nowrap text-[13px] font-bold tracking-tight text-[var(--text-primary)]">
             {t.appName}
           </span>
         </div>
@@ -209,16 +211,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           title={t.titleBar.openMenu}
           aria-label={t.titleBar.openMenu}
           className={`group ui-transition flex shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs font-medium whitespace-nowrap text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] ${
-            isMobileViewport ? 'h-9 rounded-lg px-2.5' : 'h-7 rounded-md px-2.5'
+            isTouchCompact ? 'h-9 rounded-lg px-2.5' : 'h-7 rounded-md px-2 max-[359px]:px-1.5 min-[440px]:px-2.5'
           }`}
         >
           <span className="flex items-center gap-1 transition-transform duration-150 group-active:scale-[0.97] sm:gap-1.5">
             <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
             {!(isMobileViewport && hasActiveChapter) && (
-              <span>{t.titleBar.openMenu}</span>
+              <span className="hidden min-[440px]:inline">{t.titleBar.openMenu}</span>
             )}
             <ChevronDown
-              className={`h-3 w-3 shrink-0 text-[var(--text-muted)] ui-transition ${
+              className={`hidden min-[340px]:block h-3 w-3 shrink-0 text-[var(--text-muted)] ui-transition ${
                 openMenuVisible ? 'rotate-180' : ''
               }`}
             />
@@ -391,11 +393,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         title={t.titleBar.settings}
         aria-label={t.titleBar.settings}
         className={`group ui-transition flex shrink-0 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
-          isMobileViewport ? 'h-10 w-10 rounded-lg' : 'h-7 w-7 rounded-md'
+          isTouchCompact ? 'h-10 w-10 rounded-lg' : 'h-7 w-7 rounded-md'
         }`}
       >
         <SlidersHorizontal
-          className={`${isMobileViewport ? 'h-5 w-5' : 'h-3.5 w-3.5'} transition-transform duration-150 group-active:scale-90`}
+          className={`${isTouchCompact ? 'h-5 w-5' : 'h-3.5 w-3.5'} transition-transform duration-150 group-active:scale-90`}
         />
       </button>
 
@@ -462,7 +464,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </span>
         </button>
       ) : (
-        <div ref={moreRef} className="relative shrink-0">
+        <div ref={moreRef} className={isMobileViewport ? 'shrink-0' : 'relative shrink-0'}>
           <button
             type="button"
             onClick={() => {
@@ -471,16 +473,26 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             }}
             title={t.titleBar.moreActions}
             aria-label={t.titleBar.moreActions}
-            className="group ui-transition flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className={`group ui-transition flex shrink-0 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
+              isTouchCompact ? 'h-10 w-10 rounded-lg' : 'h-7 w-7 rounded-md'
+            }`}
           >
-            <EllipsisVertical className="h-5 w-5 transition-transform duration-150 group-active:scale-90" />
+            <EllipsisVertical
+              className={`${isTouchCompact ? 'h-5 w-5' : 'h-4 w-4'} transition-transform duration-150 group-active:scale-90`}
+            />
           </button>
 
           {moreMounted && (
             <div
               dir={isRTL ? 'rtl' : 'ltr'}
               className={`glass-panel absolute top-full z-50 mt-2 w-60 max-w-[calc(100vw-1rem)] rounded-2xl border border-[var(--glass-border)] p-1.5 transition-[transform,translate,scale,opacity] duration-[170ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                isRTL ? 'left-0 origin-top-left' : 'right-0 origin-top-right'
+                isMobileViewport
+                  ? isRTL
+                    ? 'left-2 origin-top-left'
+                    : 'right-2 origin-top-right'
+                  : isRTL
+                    ? 'left-0 origin-top-left'
+                    : 'right-0 origin-top-right'
               } ${
                 moreEntered
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
@@ -603,14 +615,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     <div
       dir="ltr"
       data-no-drag="true"
-      className="wails-no-drag flex h-full items-stretch border-l border-[var(--border-hairline)]"
+      className="wails-no-drag flex h-full shrink-0 items-stretch border-l border-[var(--border-hairline)]"
     >
       <button
         type="button"
         onClick={onMinimize}
         title={t.titleBar.minimize}
         aria-label={t.titleBar.minimize}
-        className="group ui-transition flex h-full w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        className="group ui-transition flex h-full w-7 min-[321px]:w-8 min-[400px]:w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
         <Minus className="h-3.5 w-3.5 transition-transform duration-150 group-active:scale-90" />
       </button>
@@ -619,7 +631,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onToggleMaximize}
         title={isMaximized ? t.titleBar.restore : t.titleBar.maximize}
         aria-label={isMaximized ? t.titleBar.restore : t.titleBar.maximize}
-        className="group ui-transition flex h-full w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        className="group ui-transition flex h-full w-7 min-[321px]:w-8 min-[400px]:w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
         <span className="flex items-center justify-center transition-transform duration-150 group-active:scale-90">
           {isMaximized ? (
@@ -634,24 +646,24 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         onClick={onClose}
         title={t.titleBar.close}
         aria-label={t.titleBar.close}
-        className="group ui-transition flex h-full w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-rose-600 hover:text-white"
+        className="group ui-transition flex h-full w-7 min-[321px]:w-8 min-[400px]:w-11 items-center justify-center text-[var(--text-secondary)] hover:bg-rose-600 hover:text-white"
       >
         <X className="h-4 w-4 transition-transform duration-150 group-active:scale-90" />
       </button>
     </div>
   )
 
-  const overlayHeader = isFullscreen || (isMobileViewport && hasActiveChapter)
-  const floatingMobilePill = overlayHeader && isMobileViewport
+  const overlayHeader = isFullscreen || (isTouchCompact && hasActiveChapter)
+  const floatingMobilePill = overlayHeader && isTouchCompact
   const headerVisible = isFullscreen
     ? zenVisible
-    : !(isMobileViewport && hasActiveChapter && mobileHudHidden)
+    : !(isTouchCompact && hasActiveChapter && mobileHudHidden)
 
   const centerTitleBlock = activeChapterTitle ? (
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
       className={`flex min-w-0 items-center justify-center gap-1.5 text-xs ${
-        isMobileViewport ? 'flex-1 px-1.5' : 'max-w-[38vw] flex-1 px-3'
+        isMobileViewport ? 'flex-1 px-1 min-[360px]:px-1.5' : 'max-w-[38vw] flex-1 px-3'
       }`}
     >
       <span className="truncate font-medium text-[var(--text-primary)]">
@@ -659,7 +671,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       </span>
       {pageLabel && (
         <span
-          className="tabular-mono shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]"
+          className="tabular-mono hidden min-[360px]:inline-block shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]"
           dir="ltr"
         >
           {pageLabel}
@@ -704,28 +716,28 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
       <div
         className={`flex w-full items-center justify-between gap-1 ${
-          isMobileViewport ? 'h-12' : 'h-10'
+          isTouchCompact ? 'h-12' : 'h-10'
         }`}
       >
         {isRTL ? (
           <>
-            <div className="flex shrink-0 items-center pl-1.5 sm:pl-2">
+            <div className="flex shrink-0 items-center pl-1 min-[360px]:pl-1.5 sm:pl-2">
               {utilitiesCluster}
             </div>
             {centerTitleBlock}
-            <div className="flex shrink-0 items-center pr-1.5 sm:pr-2">
+            <div className="flex shrink-0 items-center pr-1 min-[360px]:pr-1.5 sm:pr-2">
               {brandAndOpenCluster}
             </div>
           </>
         ) : (
           <>
-            <div className="flex shrink-0 items-center pl-1.5 sm:pl-2">
+            <div className="flex shrink-0 items-center pl-1 min-[360px]:pl-1.5 sm:pl-2">
               {brandAndOpenCluster}
             </div>
             {centerTitleBlock}
             <div
               className={`flex shrink-0 items-center ${
-                isMobile ? 'pr-1.5 sm:pr-2' : 'pr-1.5'
+                isMobile ? 'pr-1 min-[360px]:pr-1.5 sm:pr-2' : 'pr-1 min-[360px]:pr-1.5'
               }`}
             >
               {utilitiesCluster}

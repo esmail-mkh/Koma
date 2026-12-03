@@ -24,6 +24,11 @@ func init() {
 
 var mobileMainStarted atomic.Bool
 
+const (
+	minWindowWidth  = 240
+	minWindowHeight = 320
+)
+
 func main() {
 	isMobile := runtime.GOOS == "android" || runtime.GOOS == "ios"
 	if isMobile && mobileMainStarted.Swap(true) {
@@ -38,7 +43,7 @@ func main() {
 
 	winWidth := 1360
 	winHeight := 860
-	if settings.WindowWidth >= 640 && settings.WindowHeight >= 480 {
+	if settings.WindowWidth >= minWindowWidth && settings.WindowHeight >= minWindowHeight {
 		winWidth = settings.WindowWidth
 		winHeight = settings.WindowHeight
 	}
@@ -83,8 +88,8 @@ func main() {
 		Title:            appName,
 		Width:            winWidth,
 		Height:           winHeight,
-		MinWidth:         960,
-		MinHeight:        640,
+		MinWidth:         minWindowWidth,
+		MinHeight:        minWindowHeight,
 		StartState:       startState,
 		Frameless:        !isMobile,
 		EnableFileDrop:   !isMobile,
