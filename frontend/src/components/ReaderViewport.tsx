@@ -203,11 +203,9 @@ const PageImage: React.FC<BasePageRenderProps> = React.memo(
     const prevUrlRef = useRef<string>(page.url)
 
     useEffect(() => {
-      const urlChanged = prevUrlRef.current !== page.url
+      if (prevUrlRef.current === page.url) return
       prevUrlRef.current = page.url
-      if (urlChanged) {
-        setRetryCount(0)
-      }
+      setRetryCount(0)
       setStatus('loading')
       onStatusChange?.(page.index, 'loading')
     }, [page.url, page.index, onStatusChange])
