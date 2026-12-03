@@ -7,32 +7,27 @@ import type {
 } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { PageInfo } from '../types/reader'
 
-const PDF_CHUNK_SIZE = 65536
+const PDF_CHUNK_SIZE = 512 * 1024
 const MAX_OPEN_DOCUMENTS = 3
 const MAX_RENDERED_PAGES = 28
-const MAX_RENDERED_BYTES = 48 * 1024 * 1024
+const MAX_RENDERED_BYTES = 96 * 1024 * 1024
 const MAX_THUMBNAILS = 160
-const MAX_PAGE_RENDER_DIM = 2800
-const MAX_PAGE_RENDER_PIXELS = 7_000_000
+const MAX_PAGE_RENDER_WIDTH = 2800
+const MAX_TALL_WEBTOON_RENDER_WIDTH = 1440
+const MAX_TILES_PER_PAGE = 32
 const INITIAL_PROBE_WINDOW = 14
 const BACKGROUND_PROBE_BATCH = 12
 
-let cachedWebPEncodeSupport: boolean | null = null
+const IS_MOBILE_UA =
+  typeof navigator !== 'undefined' &&
+  /android|iphone|ipad|ipod/i.test(navigator.userAgent || '')
+const MAX_TILE_HEIGHT = IS_MOBILE_UA ? 4096 : 12288
+const MAX_TILE_PIXELS = IS_MOBILE_UA ? 8_000_000 : 24_000_000
+const MAX_CONCURRENT_RENDERS = IS_MOBILE_UA ? 2 : 3
 
-function getCanvasImageFormat(): { mime: 'image/webp' | 'image/jpeg'; quality: number } {
-  if (cachedWebPEncodeSupport === null) {
-    try {
-      const c = document.createElement('canvas')
-      c.width = 2
-      c.height = 2
-      cachedWebPEncodeSupport = c.toDataURL('image/webp').startsWith('data:image/webp')
-    } catch {
-      cachedWebPEncodeSupport = false
-    }
-  }
-  return cachedWebPEncodeSupport
-    ? { mime: 'image/webp', quality: 0.9 }
-    : { mime: 'image/jpeg', quality: 0.9 }
+// JPEG encoding via libjpeg-turbo is ~8-10x faster than software WebP on multi-megapixel canvases.
+function getCanvasImageFormat(): { mime: 'image/jpeg'; quality: number } {
+  return { mime: 'image/jpeg', quality: 0.9 }
 }
 
 function canvasToBlob(
@@ -121,6 +116,7 @@ interface RenderedEntry {
   pageIndex: number
   purpose: 'page' | 'thumb'
   url: string
+  urls: string[]
   bytes: number
   width: number
   height: number
@@ -390,7 +386,10 @@ class PdfEngine {
     return { numPages, pages }
   }
 
-  private runWithRenderSlot<T>(fn: () => Promise<T>): Promise<T> {
+  private runWithRenderSlot<T>(
+    fn: () => Promise<T>,
+    priority: 'high' | 'low' = 'high',
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const start = () => {
         this.activeRenderCount += 1
@@ -402,8 +401,10 @@ class PdfEngine {
             if (next) next()
           })
       }
-      if (this.activeRenderCount < 2) {
+      if (this.activeRenderCount < MAX_CONCURRENT_RENDERS) {
         start()
+      } else if (priority === 'high') {
+        this.renderQueue.unshift(start)
       } else {
         this.renderQueue.push(start)
       }
@@ -414,8 +415,14 @@ class PdfEngine {
     if (purpose === 'thumb') {
       return 160
     }
-    const clamped = Math.max(320, Math.min(MAX_PAGE_RENDER_DIM, Math.round(targetWidthPx)))
+    const clamped = Math.max(320, Math.min(MAX_PAGE_RENDER_WIDTH, Math.round(targetWidthPx)))
     return Math.ceil(clamped / 120) * 120
+  }
+
+  private revokeEntryUrls(entry: RenderedEntry): void {
+    for (const u of entry.urls) {
+      URL.revokeObjectURL(u)
+    }
   }
 
   private makeCacheKey(
@@ -442,7 +449,7 @@ class PdfEngine {
         if (excess <= 0) break
         if (entry.leases > 0) continue
         this.rendered.delete(entry.key)
-        URL.revokeObjectURL(entry.url)
+        this.revokeEntryUrls(entry)
         excess -= 1
       }
     }
@@ -457,7 +464,7 @@ class PdfEngine {
         if (entry.leases > 0) continue
         this.rendered.delete(entry.key)
         this.renderedPageBytes = Math.max(0, this.renderedPageBytes - entry.bytes)
-        URL.revokeObjectURL(entry.url)
+        this.revokeEntryUrls(entry)
         count -= 1
       }
     }
@@ -469,6 +476,7 @@ class PdfEngine {
     pageIndex: number,
     targetWidthPx: number,
     purpose: 'page' | 'thumb' = 'page',
+    priority: 'high' | 'low' = 'high',
   ): Promise<RenderedEntry> {
     const bucketWidth = this.quantizeWidth(targetWidthPx, purpose)
     const key = this.makeCacheKey(chapterId, pageIndex, bucketWidth, purpose)
@@ -502,59 +510,99 @@ class PdfEngine {
       const baseW = Math.max(1, baseVp.width)
       const baseH = Math.max(1, baseVp.height)
 
-      let scale = bucketWidth / baseW
-      const maxDim = Math.max(baseW * scale, baseH * scale)
-      if (maxDim > MAX_PAGE_RENDER_DIM) {
-        scale *= MAX_PAGE_RENDER_DIM / maxDim
-      }
-      const totalPixels = baseW * scale * (baseH * scale)
-      if (totalPixels > MAX_PAGE_RENDER_PIXELS) {
-        scale *= Math.sqrt(MAX_PAGE_RENDER_PIXELS / totalPixels)
-      }
-
-      const viewport = page.getViewport({ scale })
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(viewport.width))
-      canvas.height = Math.max(1, Math.round(viewport.height))
-      const ctx = canvas.getContext('2d', { alpha: false })
-      if (!ctx) {
-        throw new Error('2D canvas context unavailable')
+      const isTallStrip = purpose === 'page' && baseH / baseW >= 4
+      const effectiveTargetW = isTallStrip
+        ? Math.min(bucketWidth, MAX_TALL_WEBTOON_RENDER_WIDTH)
+        : bucketWidth
+      let scale = effectiveTargetW / baseW
+      if (baseW * scale > MAX_PAGE_RENDER_WIDTH) {
+        scale = MAX_PAGE_RENDER_WIDTH / baseW
       }
 
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-
-      const renderTask = page.render({
-        canvasContext: ctx,
-        viewport,
-      })
-      await renderTask.promise
-
-      if (docEntry.closed) {
-        canvas.width = 0
-        canvas.height = 0
-        throw new Error('PDF document closed')
+      if (purpose === 'thumb') {
+        const thumbMaxH = MAX_TILE_HEIGHT
+        if (baseH * scale > thumbMaxH) {
+          scale = thumbMaxH / baseH
+        }
+      } else {
+        const estW = Math.max(1, Math.round(baseW * scale))
+        const tileMaxH = Math.max(512, Math.min(MAX_TILE_HEIGHT, Math.floor(MAX_TILE_PIXELS / estW)))
+        const maxTotalH = tileMaxH * MAX_TILES_PER_PAGE
+        if (baseH * scale > maxTotalH) {
+          scale = maxTotalH / baseH
+        }
       }
+
+      const fullW = Math.max(1, Math.round(baseW * scale))
+      const fullH = Math.max(1, Math.round(baseH * scale))
+      const tileMaxH = Math.max(512, Math.min(MAX_TILE_HEIGHT, Math.floor(MAX_TILE_PIXELS / fullW)))
+      const sliceCount = purpose === 'thumb' ? 1 : Math.max(1, Math.ceil(fullH / tileMaxH))
 
       const fmt = getCanvasImageFormat()
       const quality = purpose === 'thumb' ? 0.78 : fmt.quality
-      const blob = await canvasToBlob(canvas, fmt.mime, quality)
-      canvas.width = 0
-      canvas.height = 0
-      page.cleanup()
+      const urls: string[] = []
+      let totalBytes = 0
 
-      if (docEntry.closed) {
-        throw new Error('PDF document closed')
+      try {
+        for (let sliceIdx = 0; sliceIdx < sliceCount; sliceIdx++) {
+          if (docEntry.closed) {
+            throw new Error('PDF document closed')
+          }
+          const y0 = sliceIdx * tileMaxH
+          const sliceH = sliceCount === 1 ? fullH : Math.min(tileMaxH, fullH - y0)
+          const viewport = page.getViewport({ scale, offsetY: -y0 })
+          const canvas = document.createElement('canvas')
+          canvas.width = fullW
+          canvas.height = sliceH
+          const ctx = canvas.getContext('2d', { alpha: false })
+          if (!ctx) {
+            throw new Error('2D canvas context unavailable')
+          }
+
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+          const renderTask = page.render({
+            canvasContext: ctx,
+            viewport,
+          })
+          await renderTask.promise
+
+          if (docEntry.closed) {
+            canvas.width = 0
+            canvas.height = 0
+            throw new Error('PDF document closed')
+          }
+
+          const blob = await canvasToBlob(canvas, fmt.mime, quality)
+          canvas.width = 0
+          canvas.height = 0
+
+          if (docEntry.closed) {
+            throw new Error('PDF document closed')
+          }
+
+          urls.push(URL.createObjectURL(blob))
+          totalBytes += blob.size
+        }
+      } catch (err) {
+        for (const u of urls) {
+          URL.revokeObjectURL(u)
+        }
+        page.cleanup()
+        throw err
       }
 
-      const url = URL.createObjectURL(blob)
+      page.cleanup()
+
       const entry: RenderedEntry = {
         key,
         chapterId,
         pageIndex,
         purpose,
-        url,
-        bytes: blob.size,
+        url: urls[0] ?? '',
+        urls,
+        bytes: totalBytes,
         width: Math.round(baseW),
         height: Math.round(baseH),
         leases: 0,
@@ -562,11 +610,11 @@ class PdfEngine {
       }
       this.rendered.set(key, entry)
       if (purpose === 'page') {
-        this.renderedPageBytes += blob.size
+        this.renderedPageBytes += totalBytes
       }
       this.evictRenderedIfNeeded()
       return entry
-    }).finally(() => {
+    }, priority).finally(() => {
       this.inflightRenders.delete(key)
     })
 
@@ -580,19 +628,21 @@ class PdfEngine {
     pageIndex: number,
     targetWidthPx: number,
     purpose: 'page' | 'thumb' = 'page',
-  ): Promise<{ key: string; url: string; width: number; height: number }> {
+  ): Promise<{ key: string; url: string; urls: string[]; width: number; height: number }> {
     const entry = await this.renderPageBlob(
       chapterId,
       sizeBytes,
       pageIndex,
       targetWidthPx,
       purpose,
+      'high',
     )
     entry.leases += 1
     entry.lastUsed = this.nextTick()
     return {
       key: entry.key,
       url: entry.url,
+      urls: entry.urls,
       width: entry.width,
       height: entry.height,
     }
@@ -618,7 +668,7 @@ class PdfEngine {
     for (const idx of indices) {
       if (idx < 0) continue
       if (docEntry.doc && idx >= docEntry.doc.numPages) continue
-      void this.renderPageBlob(chapterId, sizeBytes, idx, targetWidthPx, 'page').catch(
+      void this.renderPageBlob(chapterId, sizeBytes, idx, targetWidthPx, 'page', 'low').catch(
         () => {},
       )
     }
@@ -664,7 +714,7 @@ class PdfEngine {
       if (item.purpose === 'page') {
         this.renderedPageBytes = Math.max(0, this.renderedPageBytes - item.bytes)
       }
-      URL.revokeObjectURL(item.url)
+      this.revokeEntryUrls(item)
     }
   }
 
@@ -675,7 +725,7 @@ class PdfEngine {
       if (item.purpose === 'page') {
         this.renderedPageBytes = Math.max(0, this.renderedPageBytes - item.bytes)
       }
-      URL.revokeObjectURL(item.url)
+      this.revokeEntryUrls(item)
     }
   }
 
@@ -685,7 +735,7 @@ class PdfEngine {
     }
     this.browserFiles.clear()
     for (const item of this.rendered.values()) {
-      URL.revokeObjectURL(item.url)
+      this.revokeEntryUrls(item)
     }
     this.rendered.clear()
     this.renderedPageBytes = 0

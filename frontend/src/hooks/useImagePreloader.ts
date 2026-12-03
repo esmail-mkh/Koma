@@ -20,8 +20,12 @@ export function useImagePreloader(
     const pages = activeChapter.pages
 
     if (activeChapter.chapter.sourceType === 'pdf') {
+      const curPage = pages[currentPage]
+      const isTallWebtoonPdf =
+        curPage && curPage.width > 0 && curPage.height > curPage.width * 3
+      const aheadCount = isTallWebtoonPdf ? 1 : 2
       const pdfIndices: number[] = []
-      for (let i = 1; i <= 3; i++) {
+      for (let i = 1; i <= aheadCount; i++) {
         if (currentPage + i < pages.length) pdfIndices.push(currentPage + i)
       }
       if (currentPage - 1 >= 0) {

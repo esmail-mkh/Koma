@@ -74,9 +74,10 @@ interface BasePageRenderProps {
 
 interface PageSurfaceProps extends BasePageRenderProps {
   imgSrc: string
+  imgSrcs?: string[]
   status: 'loading' | 'loaded' | 'error'
   onRetry: () => void
-  onImgLoad: (img: HTMLImageElement) => void
+  onImgLoad: (img?: HTMLImageElement) => void
   onImgError: () => void
   wrapperRef?: React.Ref<HTMLDivElement>
 }
@@ -84,6 +85,7 @@ interface PageSurfaceProps extends BasePageRenderProps {
 const PageSurface: React.FC<PageSurfaceProps> = ({
   page,
   imgSrc,
+  imgSrcs,
   status,
   filterStyle,
   warmth,
@@ -100,16 +102,38 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
   wrapperRef,
 }) => {
   const imgRef = useRef<HTMLImageElement>(null)
+  const sliceImgsRef = useRef<Array<HTMLImageElement | null>>([])
+  const loadedSlicesRef = useRef<Set<number>>(new Set())
   const onImgLoadRef = useRef(onImgLoad)
   onImgLoadRef.current = onImgLoad
 
+  const srcs = imgSrcs && imgSrcs.length > 0 ? imgSrcs : imgSrc ? [imgSrc] : []
+  const srcsKey = srcs.join('|')
+  const isTiled = srcs.length > 1
+
   useEffect(() => {
-    if (!imgSrc || status !== 'loading') return
-    const img = imgRef.current
-    if (img && img.complete && img.naturalWidth > 0) {
-      onImgLoadRef.current(img)
+    loadedSlicesRef.current.clear()
+  }, [srcsKey])
+
+  useEffect(() => {
+    if (srcs.length === 0 || status !== 'loading') return
+    if (!isTiled) {
+      const img = imgRef.current
+      if (img && img.complete && img.naturalWidth > 0) {
+        onImgLoadRef.current(img)
+      }
+      return
     }
-  }, [imgSrc, status])
+    for (let i = 0; i < srcs.length; i++) {
+      const img = sliceImgsRef.current[i]
+      if (img && img.complete && img.naturalWidth > 0) {
+        loadedSlicesRef.current.add(i)
+      }
+    }
+    if (loadedSlicesRef.current.size >= srcs.length) {
+      onImgLoadRef.current()
+    }
+  }, [srcsKey, srcs.length, isTiled, status])
 
   const placeholderAspect =
     page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : '5 / 7'
@@ -138,10 +162,49 @@ const PageSurface: React.FC<PageSurfaceProps> = ({
             <span>{retryLabel}</span>
           </button>
         </div>
-      ) : imgSrc ? (
+      ) : isTiled ? (
+        <div
+          className={`flex flex-col select-none ${className}`}
+          style={{
+            ...style,
+            overflow: style?.maxHeight ? 'hidden' : undefined,
+            aspectRatio: style?.maxHeight && page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : undefined,
+            filter: filterStyle || undefined,
+          }}
+        >
+          {srcs.map((src, idx) => (
+            <img
+              key={`${src}-${idx}`}
+              ref={(el) => {
+                sliceImgsRef.current[idx] = el
+              }}
+              src={src}
+              alt={idx === 0 ? page.name || `Page ${page.index + 1}` : ''}
+              decoding="async"
+              loading={eager ? 'eager' : 'lazy'}
+              draggable={false}
+              onLoad={() => {
+                loadedSlicesRef.current.add(idx)
+                if (loadedSlicesRef.current.size >= srcs.length) {
+                  onImgLoad()
+                }
+              }}
+              onError={onImgError}
+              className="block w-full select-none"
+              style={{
+                display: 'block',
+                width: '100%',
+                height: 'auto',
+                margin: 0,
+                padding: 0,
+              }}
+            />
+          ))}
+        </div>
+      ) : srcs.length === 1 ? (
         <img
           ref={imgRef}
-          src={imgSrc}
+          src={srcs[0]}
           alt={page.name || `Page ${page.index + 1}`}
           decoding="async"
           loading={eager ? 'eager' : 'lazy'}
@@ -230,7 +293,7 @@ const PageImage: React.FC<BasePageRenderProps> = React.memo(
         onImgLoad={(img) => {
           setStatus('loaded')
           onStatusChange?.(page.index, 'loaded')
-          if (onDimensions && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          if (onDimensions && img && img.naturalWidth > 0 && img.naturalHeight > 0) {
             onDimensions(page.index, img.naturalWidth, img.naturalHeight)
           }
         }}
@@ -267,7 +330,7 @@ const PdfPageImage: React.FC<PdfPageImageProps> = React.memo(
     const wrapperRef = useRef<HTMLDivElement>(null)
     const [inRange, setInRange] = useState<boolean>(!lazyObserve || eager)
     const [debouncedWidth, setDebouncedWidth] = useState<number>(targetWidthPx)
-    const [imgSrc, setImgSrc] = useState<string>('')
+    const [imgSrcs, setImgSrcs] = useState<string[]>([])
     const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
     const [retryCount, setRetryCount] = useState(0)
 
@@ -334,7 +397,7 @@ const PdfPageImage: React.FC<PdfPageImageProps> = React.memo(
       if (!inRange) {
         releaseAllLeases()
         hasRenderedRef.current = false
-        setImgSrc('')
+        setImgSrcs([])
         setStatus('loading')
         onStatusChange?.(page.index, 'loading')
         return
@@ -355,11 +418,14 @@ const PdfPageImage: React.FC<PdfPageImageProps> = React.memo(
           }
           onDimensions?.(page.index, res.width, res.height)
           hasRenderedRef.current = true
+          const nextUrls = res.urls && res.urls.length > 0 ? res.urls : res.url ? [res.url] : []
           if (activeLeaseRef.current === res.key) {
             pdfEngine.releasePageKey(res.key)
-            if (imgSrc !== res.url) {
-              setImgSrc(res.url)
-            }
+            setImgSrcs((prev) =>
+              prev.length === nextUrls.length && prev.every((u, i) => u === nextUrls[i])
+                ? prev
+                : nextUrls,
+            )
             return
           }
           if (pendingReleaseRef.current) {
@@ -370,7 +436,7 @@ const PdfPageImage: React.FC<PdfPageImageProps> = React.memo(
             pendingReleaseRef.current = activeLeaseRef.current
           }
           activeLeaseRef.current = res.key
-          setImgSrc(res.url)
+          setImgSrcs(nextUrls)
         })
         .catch(() => {
           if (cancelled) return
@@ -391,7 +457,8 @@ const PdfPageImage: React.FC<PdfPageImageProps> = React.memo(
         {...rest}
         wrapperRef={wrapperRef}
         page={page}
-        imgSrc={imgSrc}
+        imgSrc={imgSrcs[0] ?? ''}
+        imgSrcs={imgSrcs}
         status={status}
         eager={eager || !lazyObserve}
         onRetry={() => {
@@ -1635,7 +1702,9 @@ export const ReaderViewport = forwardRef<ReaderViewportHandle, ReaderViewportPro
               const cssOrigW = isPdf ? pdfPtToCssPx(w) : w
               const cssOrigH = isPdf ? pdfPtToCssPx(h) : h
               const aspectRatio = w > 0 && h > 0 ? `${w} / ${h}` : '5 / 7'
-              const isNearCurrent = Math.abs(idx - currentPage) <= 6
+              const isNearCurrent = isPdf
+                ? Math.abs(idx - currentPage) <= 1
+                : Math.abs(idx - currentPage) <= 6
 
               const imgStyle: React.CSSProperties =
                 settings.fitMode === 'height'
