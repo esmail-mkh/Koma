@@ -55,7 +55,8 @@ Designed from the ground up for effortless long-form reading across desktop and 
 - **Predictive Prefetch & Tiled PDF Rendering**: Backend prefetches the next `6` pages and warms `3` opening pages of the next queued chapter; frontend (`frontend/src/hooks/useImagePreloader.ts`, `frontend/src/pdf/pdfEngine.ts`) preloads the next `6` and previous `2` image pages via `img.decode()` inside a bounded `72`-image handle cache, renders tall Webtoon PDF pages as full-width vertical tiles (`12288px` desktop / `4096px` mobile) with fast JPEG encoding and prioritized visible-page queues, and uses CSS `content-visibility: auto`
 - **Unicode & Persian-Aware Natural Sorting**: `NaturalLess` and `NaturalPathLess` (`internal/reader/sort.go`) compare numeric runs without integer overflow and recognize ASCII (`0–9`), Persian (`۰–۹`), and Arabic-Indic (`٠–٩`) digits across both filenames and folder paths
 
-#### 📚 Chapter Queue, History & Bookmarks
+#### 📚 Library, Chapter Queue, History & Bookmarks
+- **My Library Browser & First-Page Poster Covers**: Add manga/comic root folders once (`libraryRoots`, managed via `LibraryView`, `WelcomeScreen`, `TitleBar`, and the `SidebarDrawer` Library tab, shortcut `L`) to browse series folders, chapter folders, archives (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`), and `.pdf` files with breadcrumbs, search, status filters, sorting, and `Open All Chapters`. Automatically extracts and caches (`covers/`, `220×330` JPEG, plus on-demand PDF.js page-1 rendering) the **first page** of each comic, archive, folder, series, and PDF as its poster thumbnail across the Library, History, Open Chapters, Neighbor Chapters, and matched `AndroidLibraryModal` entries
 - **Multi-Chapter Queue & Undo Close**: Load multiple files, archives, PDFs, or folder chapters at once; filter open chapters by search; view page counts, format badges, and reading progress percentages; close individual chapters (`×`) with a `4.5s` deferred-close **Undo** toast, `Close Others`, or `Close All`
 - **Folder Neighbor Discovery & Read Badges**: Automatically discovers adjacent chapters (`DiscoverSiblings` in `internal/reader/engine.go`) in the same parent directory on desktop (toggleable in Settings) with read/progress indicators
 - **Reading History, Poster Shelf & SAF Recovery**: Persists up to `200` recent entries (`history.json`) deduplicated by normalized path with bookmarked items prioritized on capping, exact `lastPage` and `scrollRatio` resume, a featured **Continue Reading** Spotlight card and `2:3` poster cover shelf on `WelcomeScreen`, search & Bookmarks-only filters, per-entry deletion, two-step clear confirmation, and transparent Android SAF origin re-import (`AssociateSAFSource`) for cleaned temporary entries
@@ -128,7 +129,8 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 | Shortcut | Action |
 | :--- | :--- |
 | `B` | Toggle bookmark for current chapter |
-| `M` | Toggle Chapters & History sidebar |
+| `L` | Toggle My Library browser |
+| `M` | Toggle Chapters, Library & History sidebar |
 | `T` | Toggle Page Thumbnail strip drawer |
 | `G` | Toggle Reader Settings drawer |
 | `F` or `F11` | Toggle Zen Fullscreen mode *(Desktop)* |
@@ -184,11 +186,12 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │   ├── models/types.go                # Shared data models & DefaultReaderSettings
 │   ├── reader/
 │   │   ├── cache.go                   # 384 MiB byte-bounded per-chapter LRU cache
-│   │   ├── covers.go                  # 220x330 JPEG cover thumbnail generator & cache
+│   │   ├── covers.go                  # On-demand 220x330 first-page JPEG cover extractor & cache
 │   │   ├── dimensions.go              # Header-only image dimension decoder
 │   │   ├── engine.go                  # Chapter opening, sibling discovery, prefetch & sync dim probing
 │   │   ├── formats.go                 # Image/archive/PDF extension checks, junk filter & MIME detection
-│   │   ├── media.go                   # /manga-media/{chapterId}/{pageIndex} HTTP streaming handler
+│   │   ├── library.go                 # Multi-root library scanner for series, chapters, archives & PDFs
+│   │   ├── media.go                   # /manga-media HTTP streamer for pages, covers & libpdf range chunks
 │   │   ├── pdf.go                     # Pure-Go PDF parser, XRef/page-tree scanner & 64 KB range streamer
 │   │   ├── rar_stream.go              # Direct non-solid + single-pass solid RAR/CBR stream manager
 │   │   ├── sort.go                    # Unicode & Persian/Arabic digit natural sorting
@@ -207,8 +210,8 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │       ├── style.css                  # Light/Dark/AMOLED tokens, RTL/LTR rules, glassmorphism & animations
 │       ├── api/wailsBridge.ts         # Wails v3 service bridge + browser preview fallback
 │       ├── pdf/pdfEngine.ts           # PDF.js range-transport tiled canvas renderer & page cache
-│       ├── components/                # TitleBar, SidebarDrawer, ReaderViewport, FloatingHud, AndroidLibraryModal & Modals
-│       ├── hooks/                     # useImagePreloader, useAutoScroll, useKeyboardShortcuts, useSidebarSwipe & useAnimatedMount
+│       ├── components/                # TitleBar, LibraryView, CoverThumb, SidebarDrawer, ReaderViewport, FloatingHud & Modals
+│       ├── hooks/                     # useImagePreloader, usePdfLibraryCovers, useAutoScroll, useKeyboardShortcuts & Swipes
 │       └── i18n/                      # Complete English (en.ts) & Persian (fa.ts) translations
 └── build/
     ├── config.yml                     # Wails v3 app metadata & .cbz/.cbr/.cb7 file associations
@@ -361,7 +364,8 @@ wails3 task android:package:fat
 - **پیش‌بارگذاری هوشمند و رندر کاشی‌کاری‌شده PDF**: بک‌اند `6` صفحه بعدی و `3` صفحه ابتدایی چپتر بعدی را آماده می‌کند و فرانت‌اند (`frontend/src/hooks/useImagePreloader.ts` و `frontend/src/pdf/pdfEngine.ts`) تا `72` تصویر دیکدشده (`img.decode()`) را برای `6` صفحه پیش‌رو و `2` صفحه قبلی نگه می‌دارد و صفحات بلند وبتون در PDF را با کاشی‌های عمودی تمام‌عرض (`12288px` دسکتاپ / `4096px` موبایل)، کدگذاری سریع JPEG و صف اولویت‌دار صفحهٔ قابل مشاهده رندر می‌کند (همراه با بهینه‌سازی CSS `content-visibility: auto`)
 - **مرتب‌سازی عددی هوشمند با پشتیبانی از اعداد فارسی**: توابع `NaturalLess` و `NaturalPathLess` (`internal/reader/sort.go`) نام فایل‌ها و پوشه‌ها را به‌صورت طبیعی (`ch2` پیش از `ch10`) و با پشتیبانی کامل از ارقام انگلیسی (`0–9`)، فارسی (`۰–۹`) و عربی (`٠–٩`) مرتب می‌کنند
 
-#### 📚 مدیریت صف چپترها، تاریخچه و نشان‌شده‌ها
+#### 📚 کتابخانه، مدیریت صف چپترها، تاریخچه و نشان‌شده‌ها
+- **بخش کتابخانه (Library) و جلد خودکار از صفحه اول**: افزودن یک‌باره پوشه‌های کتابخانه (`libraryRoots` از طریق `LibraryView`، صفحه خوش‌آمد، نوار عنوان و تب کتابخانه در سایدبار با میانبر `L`) برای مرور سری‌ها، پوشه‌های چپتر، آرشیوها (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`) و فایل‌های `.pdf` همراه با نوار مسیر، جستجو، فیلترهای وضعیت، مرتب‌سازی و دکمه «باز کردن همه چپترها». کوما به‌صورت خودکار **صفحه اول** هر کمیک، آرشیو، پوشه، سری و PDF را استخراج و کش (`covers/` با ابعاد `220×330`) کرده و به‌عنوان تصویر جلد در کتابخانه، تاریخچه، چپترهای باز و هم‌جوار و موارد منطبق در کتابخانه SAF اندروید نمایش می‌دهد
 - **صف چندچپتری و بازگردانی بستن (Undo)**: باز کردن هم‌زمان چندین فایل، آرشیو، PDF یا پوشه، جستجو در چپترها، مشاهده تعداد صفحات، نوع منبع و درصد پیشرفت خواندن، با دکمه بستن تکی (`×`) همراه با اعلان `4.5` ثانیه‌ای «بازگردانی»، `بستن بقیه` و `بستن همه`
 - **شناسایی خودکار چپترهای هم‌جوار (`DiscoverSiblings`)**: یافتن خودکار چپترهای موجود در همان پوشه در نسخه دسکتاپ (قابل تنظیم در بخش تنظیمات) همراه با نشان وضعیت خوانده‌شده و درصد پیشرفت
 - **تاریخچه، قفسه پوستری و بازگشت هوشمند SAF**: ذخیره خودکار تا `200` چپتر اخیر در `history.json` (با اولویت حفظ موارد نشان‌شده)، بازگشت دقیق به آخرین صفحه و نسبت اسکرول (`scrollRatio`)، کارت برجسته «ادامه آخرین مطالعه» و قفسه پوستری `2:3` در صفحه اصلی، جستجو و فیلتر `نشان‌شده‌ها`، حذف تکی و تأیید دومرحله‌ای پاک‌سازی، و بازیابی خودکار مبدا SAF در اندروید (`AssociateSAFSource`) برای فایل‌های موقت پاک‌شده
@@ -434,7 +438,8 @@ wails3 task android:package:fat
 | میانبر | عملکرد |
 | :--- | :--- |
 | `B` | نشانه‌گذاری یا حذف نشان چپتر فعلی |
-| `M` | باز و بسته کردن نوار کناری چپترها و تاریخچه |
+| `L` | باز و بسته کردن بخش کتابخانه |
+| `M` | باز و بسته کردن نوار کناری چپترها، کتابخانه و تاریخچه |
 | `T` | باز و بسته کردن نوار بندانگشتی صفحات |
 | `G` | باز و بسته کردن پنل تنظیمات خواندن |
 | `F` یا `F11` | ورود/خروج از حالت تمام‌صفحه بدون حاشیه (Zen) *(دسکتاپ)* |
@@ -490,11 +495,12 @@ wails3 task android:package:fat
 │   ├── models/types.go                # مدل‌های داده و تنظیمات پیش‌فرض
 │   ├── reader/
 │   │   ├── cache.go                   # کش LRU مبتنی بر رم با سقف ۳۸۴ مگابایت
-│   │   ├── covers.go                  # تولید و کش تصاویر بندانگشتی جلد (220x330 JPEG)
+│   │   ├── covers.go                  # استخراج در لحظه و کش صفحه اول به‌عنوان جلد (220x330 JPEG)
 │   │   ├── dimensions.go              # خواندن ابعاد از هدر فایل‌های تصویر
 │   │   ├── engine.go                  # باز کردن چپترها، چپترهای هم‌جوار، پیش‌بارگذاری و بررسی ابعاد
 │   │   ├── formats.go                 # بررسی فرمت‌های تصویر/آرشیو/PDF، فیلتر فایل‌های زائد و MIME
-│   │   ├── media.go                   # هندلر استریم HTTP در مسیر /manga-media/{chapterId}/{pageIndex}
+│   │   ├── library.go                 # اسکنر چندپوشه‌ای کتابخانه برای سری‌ها، چپترها، آرشیوها و PDFها
+│   │   ├── media.go                   # هندلر استریم HTTP برای صفحات، جلدها و بازه‌های libpdf
 │   │   ├── pdf.go                     # پردازشگر، اسکنر درخت صفحات و استریمر ۶۴ کیلوبایتی PDF در Go
 │   │   ├── rar_stream.go              # مدیریت استریم آرشیوهای RAR/CBR عادی و Solid
 │   │   ├── sort.go                    # مرتب‌سازی عددی طبیعی با پشتیبانی از ارقام فارسی و عربی
@@ -513,8 +519,8 @@ wails3 task android:package:fat
 │       ├── style.css                  # توکن‌های رنگ روشن/تاریک/AMOLED، قوانین RTL/LTR و طراحی شیشه‌ای
 │       ├── api/wailsBridge.ts         # پل ارتباطی با Wails v3 و حالت پیش‌نمایش مرورگر
 │       ├── pdf/pdfEngine.ts           # موتور رندر کانواس کاشی‌کاری‌شده PDF.js و کش صفحات
-│       ├── components/                # TitleBar، SidebarDrawer، ReaderViewport، FloatingHud، AndroidLibraryModal و مودال‌ها
-│       ├── hooks/                     # هوک‌های پیش‌بارگذاری، اسکرول خودکار، میانبرها، سوایپ و انیمیشن
+│       ├── components/                # TitleBar، LibraryView، CoverThumb، SidebarDrawer، FloatingHud و مودال‌ها
+│       ├── hooks/                     # هوک‌های پیش‌بارگذاری، جلد PDF، اسکرول خودکار، میانبرها و سوایپ
 │       └── i18n/                      # ترجمه‌های کامل انگلیسی (en.ts) و فارسی (fa.ts)
 └── build/
     ├── config.yml                     # تنظیمات پروژه Wails v3 و فایل‌های مرتبط (.cbz/.cbr/.cb7)

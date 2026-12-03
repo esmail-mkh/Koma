@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.2.2] - 2026-12-03
 
 ### Added
+- **My Library Browser (`LibraryView`)**: Added a persistent multi-root comic & manga library browser (`internal/reader/library.go`, persisted `libraryRoots` in `settings.json`) supporting series folders, chapter folders, archives (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`), and `.pdf` files with root chips, breadcrumb navigation, search, status filters, sorting, `Open All Chapters`, a `WelcomeScreen` library shelf, a dedicated `SidebarDrawer` Library tab, a `TitleBar` Library button, and the `L` keyboard shortcut.
+- **Automatic First-Page Comic Cover Thumbnails**: Added on-demand first-page extraction and `220×330` JPEG cover caching (`internal/reader/covers.go`, `/manga-media/cover/{id}.jpg`, live `cover-ready` events, and `libpdf-` PDF.js page-1 thumbnail generation via `usePdfLibraryCovers`) so every comic, archive, folder, series first chapter, and PDF displays its first page as a poster cover across the Library, History, Open Chapters, Neighbor Chapters, and matched `AndroidLibraryModal` entries.
 - **Close Active Chapter on `Esc`**: Pressing `Escape` now closes the active chapter (returning to the library/welcome view when it was the last open chapter) after dismissing popovers, modals, drawers, or exiting fullscreen, with `ShortcutsModal` and `README.md` updated to reflect the shortcut.
 - **Narrow Desktop Window Resizing (`240×320`)**: Lowered minimum desktop window size and persisted geometry bounds to `240×320`, added a `6px` workspace edge gutter so RTL/LTR scrollbars do not block window resizing, kept the narrow titlebar docked cleanly, and adapted `FloatingHud` via `ResizeObserver` to switch to a compact pill on narrow windows.
 
@@ -22,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🇮🇷 فارسی
 
 #### ✨ امکانات جدید
+- **بخش کتابخانه (Library)**: افزودن مرورگر چندپوشه‌ای کتابخانه روی دسکتاپ (`internal/reader/library.go` و ذخیره پایدار `libraryRoots` در `settings.json`) با پشتیبانی از پوشه سری‌ها، پوشه‌های چپتر، آرشیوها (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`) و فایل‌های `.pdf` همراه با نوار مسیر (Breadcrumb)، جستجو، فیلترهای وضعیت، مرتب‌سازی، دکمه «باز کردن همه چپترها»، پیش‌نمایش کتابخانه در صفحه خوش‌آمد، تب اختصاصی کتابخانه در سایدبار، دکمه نوار عنوان و میانبر `L`.
+- **استخراج خودکار صفحه اول کمیک‌ها به‌عنوان تصویر جلد**: تولید و کش در لحظه صفحه اول کمیک‌ها (`220×330` JPEG در `internal/reader/covers.go`، مسیر `/manga-media/cover/{id}.jpg`، رویداد `cover-ready` و رندر صفحه اول PDF با `usePdfLibraryCovers`) برای نمایش پوستر جلد در کارت‌های کتابخانه، تاریخچه، چپترهای باز، چپترهای هم‌جوار و موارد منطبق در کتابخانه SAF اندروید.
 - **بستن چپتر فعال با کلید `Esc`**: فشردن کلید `Escape` پس از بستن پاپ‌آورها، مودال‌ها، کشوها یا خروج از حالت تمام‌صفحه، چپتر فعال را می‌بندد (و در صورت نبود چپتر دیگر به صفحه خوش‌آمد برمی‌گردد)؛ متن راهنمای میانبرها و `README.md` نیز به‌روزرسانی شدند.
 - **پشتیبانی از کوچک‌سازی پنجره دسکتاپ تا `240×320`**: کاهش حداقل ابعاد پنجره و هندسه ذخیره‌شده به `240×320`، افزودن حاشیه `6px` به فضای کار برای جلوگیری از مسدود شدن لبه‌های تغییر اندازه توسط اسکرول‌بار RTL/LTR، حفظ چیدمان منظم نوار عنوان در عرض‌های کم و تطبیق خودکار `FloatingHud` با `ResizeObserver`.
 
