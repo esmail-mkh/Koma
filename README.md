@@ -30,7 +30,7 @@
   <img src="docs/koma-banner-en.webp" alt="Koma — Manga, Webtoon & Comic Reader Banner" width="100%" />
 </p>
 
-**Koma** (`v1.2.1`, `com.esmailmkh.koma`) is a fast, offline Manga, Manhwa, Webtoon, Comic, and PDF Reader built with **Go 1.26**, **Wails v3.1.0**, **React 19**, **TypeScript**, and **Tailwind CSS v3**.
+**Koma** (`v1.2.2`, `com.esmailmkh.koma`) is a fast, offline Manga, Manhwa, Webtoon, Comic, and PDF Reader built with **Go 1.26**, **Wails v3.1.0**, **React 19**, **TypeScript**, and **Tailwind CSS v3**.
 
 Designed from the ground up for effortless long-form reading across desktop and Android, Koma opens folders, comic archives, and PDFs directly from disk and memory without unpacking temporary images to your drive—combining instant startup, smooth scroll anchoring, eye-care filters, a Glassmorphism UI across `Dark`, `AMOLED`, and `Light` themes, and a bilingual English (`LTR`) / Persian (`RTL`) interface.
 
@@ -40,19 +40,19 @@ Designed from the ground up for effortless long-form reading across desktop and 
 
 #### 📦 Formats & Opening
 - **Supported Images**: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.avif`
-- **Supported Archives & Multi-Chapter ZIPs**: `.cbz`, `.zip`, `.cbr`, `.rar`, `.cb7`, `.7z` (including multi-chapter folders inside `.zip` archives via `internal/reader/zip_chapters.go` and desktop file associations for `.cbz`, `.cbr`, and `.cb7`)
+- **Supported Archives & Multi-Chapter Splitting**: `.cbz`, `.zip`, `.cbr`, `.rar`, `.cb7`, `.7z` with magic-byte format detection (`RAR4`/`RAR5`, `7z`, `ZIP` even when extensions are misnamed), multi-chapter folder splitting across all archive formats (`internal/reader/source.go`, `internal/reader/zip_chapters.go`), and desktop file associations for `.cbz`, `.cbr`, and `.cb7`
 - **Native PDF Support**: Open and stream `.pdf` manga/comics (`internal/reader/pdf.go`, `frontend/src/pdf/pdfEngine.ts`) with password-protected PDF detection, automatic first-page cover generation, and Android Open With / SAF (`application/pdf`) integration
 - **Folders & Nested Series**: Open a single chapter image folder directly, or open a series directory containing chapter subdirectories and/or archive files (with symlink resolution and automatic filtering of OS metadata junk such as `__MACOSX`, `._*`, `.DS_Store`, `Thumbs.db`, and `desktop.ini`)
 - **Drag & Drop, Pickers & Android SAF Library**: Drop folders, archives, PDFs, or loose images anywhere in the desktop window, open via native multi-file/folder pickers (`Ctrl + O` / `Ctrl + Shift + O`), or browse pinned storage roots in Android's built-in multi-root SAF library browser (`AndroidLibraryModal`)
 
 #### ⚡ Zero-Temp-Disk Architecture
-- **Direct HTTP Media & PDF Range Streaming**: Serves pages over `/manga-media/{chapterId}/{pageIndex}` and streams PDFs in `64 KB` ranges over `/manga-media/{chapterId}/pdf` via Wails asset middleware (`main.go`, `internal/reader/media.go`, `internal/reader/pdf.go`) with `ETag` and `Cache-Control: public, max-age=3600` headers and magic-byte MIME detection (including AVIF `ftyp` brands)—no Base64 IPC overhead and **zero extracted image files written to disk**
+- **Direct HTTP Media & PDF Range Streaming**: Serves pages over `/manga-media/{chapterId}/{pageIndex}` and streams PDFs over `/manga-media/{chapterId}/pdf` and `512 KB` chunks at `/manga-media/{chapterId}/pdf-chunk/{begin}/{length}` via Wails asset middleware (`main.go`, `internal/reader/media.go`, `internal/reader/pdf.go`) with `ETag` and `Cache-Control: public, max-age=3600` headers and magic-byte MIME detection (including AVIF `ftyp` brands)—no Base64 IPC overhead and **zero extracted image files written to disk**
 - **384 MiB RAM-Only LRU Cache & Storage Manager**: Bounded in-memory page cache (`DefaultCacheBudgetBytes = 384 MiB` in `internal/reader/cache.go`) tracked per chapter so closing a chapter frees its cached bytes immediately, paired with automatic temp-file cleanup (`internal/reader/temp_cleanup.go`) and a Settings cache inspector (`GetStorageStats`, `ClearCache`) for RAM, temp imports, and `220×330` cover thumbnails (`internal/reader/covers.go`)
 - **Single-Pass Solid Archive Streaming**:
   - **RAR / CBR (`internal/reader/rar_stream.go`)**: Uses direct random access for non-solid RAR entries and a single cancelable background sequential pass for solid RAR archives with per-page readiness signaling
   - **7z / CB7 (`internal/reader/source.go`, `internal/reader/engine.go`)**: Detects solid streams and warms pages sequentially in archive stream order with per-page `singleflight` deduplication
 - **Header-Only Dimension Probing**: Probes image width/height from headers (`image.DecodeConfig` in `internal/reader/dimensions.go`) without decoding full pixels—probing `12` pages around the opening page within a `20ms` synchronous window (`4` workers) and completing remaining pages asynchronously to prevent Webtoon scrollbar jump and layout shift
-- **Predictive Prefetch & Browser Decode Cache**: Backend prefetches the next `6` pages and warms `3` opening pages of the next queued chapter; frontend (`frontend/src/hooks/useImagePreloader.ts`) preloads the next `6` and previous `2` image pages via `img.decode()` inside a bounded `72`-image handle cache (plus `3` next / `1` previous DPR-aware WebP-cached pages for PDFs), paired with CSS `content-visibility: auto`
+- **Predictive Prefetch & Tiled PDF Rendering**: Backend prefetches the next `6` pages and warms `3` opening pages of the next queued chapter; frontend (`frontend/src/hooks/useImagePreloader.ts`, `frontend/src/pdf/pdfEngine.ts`) preloads the next `6` and previous `2` image pages via `img.decode()` inside a bounded `72`-image handle cache, renders tall Webtoon PDF pages as full-width vertical tiles (`12288px` desktop / `4096px` mobile) with fast JPEG encoding and prioritized visible-page queues, and uses CSS `content-visibility: auto`
 - **Unicode & Persian-Aware Natural Sorting**: `NaturalLess` and `NaturalPathLess` (`internal/reader/sort.go`) compare numeric runs without integer overflow and recognize ASCII (`0–9`), Persian (`۰–۹`), and Arabic-Indic (`٠–٩`) digits across both filenames and folder paths
 
 #### 📚 Chapter Queue, History & Bookmarks
@@ -72,7 +72,7 @@ Designed from the ground up for effortless long-form reading across desktop and 
 - **Page Strip, Live Scrubber Preview & Zen Mode**: Horizontal thumbnail strip drawer (`T`), interactive page scrubber with **live thumbnail preview popup**, jump-to-page popover, quick mode & `RTL`/`LTR` toggles in `FloatingHud`, optional page number badges, end-of-chapter navigation card, and auto-hiding **Zen Fullscreen** (`F` / `F11`)
 
 #### 🎨 Desktop & Mobile UI
-- **Frameless Desktop Titlebar**: Custom draggable titlebar (`1360×860` default, `960×640` minimum, window geometry persisted) with protected interactive button hitboxes
+- **Frameless Desktop Titlebar & Compact Resizing**: Custom draggable titlebar (`1360×860` default, resizable down to `240×320` with persisted window geometry and a `6px` resize gutter around RTL/LTR scrollbars), adaptive `FloatingHud` (`ResizeObserver` compact pill on narrow windows), protected titlebar hitboxes, and non-interactive hidden HUD overlays (`pointer-events: none` / `inert`)
 - **Responsive Android & Narrow-Viewport UI**: Floating glass header capsule and 2-row `FloatingHud`, slide-over sidebar & settings drawers with dual-edge open/close swipes, tap-to-hide HUD, true Android Immersive fullscreen with optional clock & battery status pill (`showStatusOverlay`), **Keep Screen On**, **Volume-Key Paging**, **Screen Orientation Lock** (`Auto` / `Portrait` / `Landscape`), `OpenIntentActivity` external `ACTION_VIEW`/`ACTION_SEND` handling, and `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` padding
 - **Themes, Glassmorphism & Bilingual Localization**: `Dark` (*Deep Ink-Obsidian*), pure-black **`AMOLED`**, and `Light` (*Warm Archival Paper*) themes with toggleable Chrome 74+ compatible **Glassmorphism**, instant switching between **English (`LTR`)** and **Persian (`RTL`)** with bundled offline `Plus Jakarta Sans`, `Vazirmatn`, and `JetBrains Mono` fonts, and spring-like animations respecting `prefers-reduced-motion`
 
@@ -135,7 +135,7 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 | `Ctrl + O` *(or `Cmd + O`)* | Open images or comic archives |
 | `Ctrl + Shift + O` *(or `Cmd + Shift + O`)* | Open manga folder *(Desktop)* |
 | `?` | Show Keyboard Shortcuts modal |
-| `Esc` | Close active modal, Settings, Thumbnails, or Mobile Drawer, or exit Fullscreen |
+| `Esc` | Close active modal, Settings, Thumbnails, or Mobile Drawer, exit Fullscreen, or close active chapter |
 
 #### Mouse & Touch Gestures
 | Gesture | Action |
@@ -158,7 +158,7 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 | :--- | :--- | :--- |
 | **Runtime & Shell** | Go `1.26.0` · Wails `v3.1.0` (`@wailsio/runtime 3.1.0`) | Native Desktop & Android app lifecycle, dialogs, file drop, HTTP asset middleware |
 | **Archive Engines** | `archive/zip` · `rardecode/v2 v2.4.6` · `sevenzip v1.6.5` | Direct & solid-stream extraction for ZIP/CBZ, RAR/CBR, and 7z/CB7 |
-| **PDF Engine** | Pure-Go PDF parser/streamer (`internal/reader/pdf.go`) · `pdfjs-dist 4.10.38` | `64 KB` HTTP range streaming & DPR-aware WebP canvas rendering |
+| **PDF Engine** | Pure-Go PDF parser/streamer (`internal/reader/pdf.go`) · `pdfjs-dist 4.10.38` | `512 KB` chunked HTTP streaming & DPR-aware tiled canvas rendering |
 | **Image Probing** | `image` (`gif`, `jpeg`, `png`) · `golang.org/x/image v0.48.0` (`bmp`, `webp`) | Zero-pixel-decode header dimension probing |
 | **Frontend UI** | React `19.1.0` · TypeScript `5.6+` · Tailwind CSS `3.4.19` · Vite `7.0+` · `lucide-react` | Chrome 74+ compatible responsive viewport, glass drawers, HUD & bilingual UI |
 | **Bundled Fonts** | `@fontsource/plus-jakarta-sans` · `@fontsource/vazirmatn` · `@fontsource/jetbrains-mono` | 100% offline typography for English, Persian, and tabular counters |
@@ -192,9 +192,9 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │   │   ├── pdf.go                     # Pure-Go PDF parser, XRef/page-tree scanner & 64 KB range streamer
 │   │   ├── rar_stream.go              # Direct non-solid + single-pass solid RAR/CBR stream manager
 │   │   ├── sort.go                    # Unicode & Persian/Arabic digit natural sorting
-│   │   ├── source.go                  # Disk, ZIP, 7z, and RAR chapter source adapters
+│   │   ├── source.go                  # Disk, ZIP, 7z, and RAR chapter source adapters + magic-byte sniffing
 │   │   ├── temp_cleanup.go            # Automatic cleanup of inactive wails-picker / SAF temp files
-│   │   └── zip_chapters.go            # Multi-chapter folder discovery inside ZIP archives
+│   │   └── zip_chapters.go            # Multi-chapter folder splitting across ZIP, RAR & 7z archives
 │   └── storage/
 │       ├── store.go                   # Atomic settings.json & history.json persistence + migration
 │       ├── documents_windows.go       # Windows FOLDERID_Documents resolver
@@ -206,7 +206,7 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │       ├── App.tsx                    # Workspace state, shortcuts, Zen mode & Wails resize/drop guards
 │       ├── style.css                  # Light/Dark/AMOLED tokens, RTL/LTR rules, glassmorphism & animations
 │       ├── api/wailsBridge.ts         # Wails v3 service bridge + browser preview fallback
-│       ├── pdf/pdfEngine.ts           # PDF.js range-transport canvas renderer & WebP page cache
+│       ├── pdf/pdfEngine.ts           # PDF.js range-transport tiled canvas renderer & page cache
 │       ├── components/                # TitleBar, SidebarDrawer, ReaderViewport, FloatingHud, AndroidLibraryModal & Modals
 │       ├── hooks/                     # useImagePreloader, useAutoScroll, useKeyboardShortcuts, useSidebarSwipe & useAnimatedMount
 │       └── i18n/                      # Complete English (en.ts) & Persian (fa.ts) translations
@@ -311,7 +311,7 @@ wails3 task android:package:fat
 **Draft Release & Automated Notes Behavior**:
 - **Manual `workflow_dispatch` Options**:
   - `create_draft_release` (`boolean`, default `true`): creates or updates a Draft GitHub Release once all 4 platform builds succeed.
-  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.2.1`); defaults to `v<version>` parsed from [`build/config.yml`](build/config.yml). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
+  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.2.2`); defaults to `v<version>` parsed from [`build/config.yml`](build/config.yml). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
 - **Automated Release Notes**: [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) combines exact version highlights from [`CHANGELOG.md`](CHANGELOG.md) (without falling back to `[Unreleased]`), Conventional-Commit grouped `git log` entries since the previous `v*` tag, a `Full Changelog` compare link, and a Downloads & Checksums asset guide, while keeping the release in `draft: true` for review before publishing.
 
 **Android release signing**: GitHub Actions signs with `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` from repository secrets when configured, and falls back to a cached debug keystore when none of those secrets are set (if only some secrets are set, CI stops with an error). Use the same signing key for all permanent updates. Each new workflow run gets a higher Android `versionCode`; for a local release build, set `ANDROID_VERSION_CODE` higher than the version you want to update.
@@ -336,7 +336,7 @@ wails3 task android:package:fat
   <img src="docs/koma-banner-fa.webp" alt="بنر معرفی برنامه کوما (Koma)" width="100%" />
 </p>
 
-**کوما (Koma)** (نسخه `1.2.1`، شناسه `com.esmailmkh.koma`) یک مانگاخوان، وبتون‌خوان، کمیک‌خوان و PDFخوان آفلاین و پرسرعت است که با **Go 1.26**، **Wails v3.1.0**، **React 19**، **TypeScript** و **Tailwind CSS v3** توسعه یافته است.
+**کوما (Koma)** (نسخه `1.2.2`، شناسه `com.esmailmkh.koma`) یک مانگاخوان، وبتون‌خوان، کمیک‌خوان و PDFخوان آفلاین و پرسرعت است که با **Go 1.26**، **Wails v3.1.0**، **React 19**، **TypeScript** و **Tailwind CSS v3** توسعه یافته است.
 
 کوما با تمرکز بر سرعت، تمرکز و خواندن طولانی‌مدت روی دسکتاپ و اندروید طراحی شده است. تصاویر، آرشیوها و فایل‌های PDF بدون استخراج فایل موقت روی حافظه ذخیره‌سازی، مستقیماً از رم و دیسک استریم می‌شوند و امکاناتی مانند چیدمان پیوسته `0px` وبتون، اسکرول خودکار نرم، فیلترهای محافظ چشم، طراحی شیشه‌ای (Glassmorphism) در پوسته‌های تاریک، `AMOLED` و روشن، و رابط کاربری دوزبانه فارسی (راست‌به‌چپ با فونت آفلاین `Vazirmatn`) و انگلیسی را در اختیار شما می‌گذارد.
 
@@ -346,19 +346,19 @@ wails3 task android:package:fat
 
 #### 📦 فرمت‌های پشتیبانی‌شده و باز کردن فایل‌ها
 - **تصاویر**: `.png`، `.jpg`، `.jpeg`، `.webp`، `.gif`، `.bmp`، `.avif`
-- **آرشیوها و ZIP چندچپتری**: `.cbz`، `.zip`، `.cbr`، `.rar`، `.cb7`، `.7z` (همراه با پشتیبانی از پوشه‌های چندچپتری داخل فایل‌های `.zip` از طریق `internal/reader/zip_chapters.go` و ثبت فایل‌های مرتبط سیستمی برای `.cbz`، `.cbr` و `.cb7`)
+- **آرشیوها و تفکیک چندچپتری**: `.cbz`، `.zip`، `.cbr`، `.rar`، `.cb7`، `.7z` با تشخیص فرمت از روی Magic Bytes (`RAR4`/`RAR5`، `7z` و `ZIP` حتی در صورت نام‌گذاری اشتباه پسوند)، تفکیک خودکار پوشه‌های چندچپتری در همه فرمت‌های آرشیو (`internal/reader/source.go` و `internal/reader/zip_chapters.go`) و ثبت فایل‌های مرتبط سیستمی برای `.cbz`، `.cbr` و `.cb7`
 - **پشتیبانی بومی از PDF**: باز کردن و استریم فایل‌های `.pdf` (`internal/reader/pdf.go` و `frontend/src/pdf/pdfEngine.ts`) همراه با تشخیص فایل‌های رمزگذاری‌شده، ساخت خودکار تصویر جلد صفحه اول و باز کردن مستقیم با برنامه / مرورگر SAF در اندروید (`application/pdf`)
 - **پوشه‌ها و مجموعه‌چپترهای تودرتو**: باز کردن مستقیم پوشه تصاویر یک چپتر یا باز کردن پوشه اصلی یک مجموعه که شامل زیرپوشه‌ها و/یا فایل‌های آرشیو چپترها است (با پشتیبانی از Symlink و حذف خودکار فایل‌های اضافه سیستم‌عامل مانند `__MACOSX`، `._*`، `.DS_Store`، `Thumbs.db` و `desktop.ini`)
 - **کشیدن و رها کردن (Drag & Drop) و کتابخانه اندروید**: رها کردن پوشه، آرشیو، PDF یا تصاویر در هر نقطه از پنجره دسکتاپ، انتخاب از طریق پنجره استاندارد سیستم (`Ctrl + O` و `Ctrl + Shift + O`) یا مرور پوشه‌های پین‌شده در مرورگر اختصاصی کتابخانه SAF اندروید (`AndroidLibraryModal`)
 
 #### ⚡ معماری سریع بدون فایل موقت (Zero-Temp-Disk)
-- **استریم مستقیم HTTP و PDF بازه‌ای ۶۴ کیلوبایتی**: صفحات تصویر از مسیر `/manga-media/{chapterId}/{pageIndex}` و فایل‌های PDF در بازه‌های ۶۴ کیلوبایتی از `/manga-media/{chapterId}/pdf` (`main.go`، `internal/reader/media.go` و `internal/reader/pdf.go`) با هدرهای `ETag` و `Cache-Control: public, max-age=3600` و تشخیص نوع تصویر از روی بایت‌های اولیه (شامل `AVIF`) سرو می‌شوند؛ بدون سربار Base64 در IPC و **بدون نوشتن هیچ تصویر موقتی روی دیسک**
+- **استریم مستقیم HTTP و PDF بازه‌ای**: صفحات تصویر از مسیر `/manga-media/{chapterId}/{pageIndex}` و فایل‌های PDF از `/manga-media/{chapterId}/pdf` و بازه‌های `512 KB` در مسیر `/manga-media/{chapterId}/pdf-chunk/{begin}/{length}` (`main.go`، `internal/reader/media.go` و `internal/reader/pdf.go`) با هدرهای `ETag` و `Cache-Control: public, max-age=3600` و تشخیص نوع تصویر از روی بایت‌های اولیه (شامل `AVIF`) سرو می‌شوند؛ بدون سربار Base64 در IPC و **بدون نوشتن هیچ تصویر موقتی روی دیسک**
 - **کش هوشمند ۳۸۴ مگابایتی در رم و مدیریت حافظه**: کش محدود ۳۸۴ مگابایتی (`DefaultCacheBudgetBytes` در `internal/reader/cache.go`) به تفکیک هر چپتر مدیریت می‌شود و با بستن چپتر بلافاصله آزاد می‌گردد؛ همراه با پاک‌سازی خودکار فایل‌های موقت ایمپورت (`internal/reader/temp_cleanup.go`) و بخش مشاهده و پاک‌سازی کش رم، فایل موقت و جلدهای `220×330` در تنظیمات (`GetStorageStats`، `ClearCache`، `internal/reader/covers.go`)
 - **استریم تک‌مرحله‌ای آرشیوهای Solid**:
   - **RAR / CBR (`internal/reader/rar_stream.go`)**: دسترسی تصادفی سریع برای آرشیوهای عادی و یک گذر پس‌زمینه قابل لغو برای آرشیوهای Solid RAR با همگام‌سازی سطح صفحه
   - **7z / CB7 (`internal/reader/source.go` و `internal/reader/engine.go`)**: تشخیص آرشیوهای Solid و استخراج ترتیبی بر اساس جریان آرشیو همراه با جلوگیری از پردازش تکراری درخواست‌های هم‌زمان (`singleflight`)
 - **تشخیص ابعاد تصویر فقط از هدر**: خواندن طول و عرض تصاویر با `image.DecodeConfig` (`internal/reader/dimensions.go`) بدون دیکد کامل پیکسل‌ها — بررسی سریع `12` صفحه نخست در بازه زمانی `20ms` (با `4` پردازشگر هم‌زمان) و ادامه بررسی سایر صفحات در پس‌زمینه برای جلوگیری از پرش اسکرول در حالت وبتون
-- **پیش‌بارگذاری هوشمند و کش دیکدشده مرورگر**: بک‌اند `6` صفحه بعدی و `3` صفحه ابتدایی چپتر بعدی را آماده می‌کند و فرانت‌اند (`frontend/src/hooks/useImagePreloader.ts`) تا `72` تصویر دیکدشده (`img.decode()`) را برای `6` صفحه پیش‌رو و `2` صفحه قبلی (و برای PDF تا `3` صفحه پیش‌رو و `1` صفحه قبلی با کش WebP متناسب با DPR) در حافظه نگه می‌دارد (همراه با بهینه‌سازی CSS `content-visibility: auto`)
+- **پیش‌بارگذاری هوشمند و رندر کاشی‌کاری‌شده PDF**: بک‌اند `6` صفحه بعدی و `3` صفحه ابتدایی چپتر بعدی را آماده می‌کند و فرانت‌اند (`frontend/src/hooks/useImagePreloader.ts` و `frontend/src/pdf/pdfEngine.ts`) تا `72` تصویر دیکدشده (`img.decode()`) را برای `6` صفحه پیش‌رو و `2` صفحه قبلی نگه می‌دارد و صفحات بلند وبتون در PDF را با کاشی‌های عمودی تمام‌عرض (`12288px` دسکتاپ / `4096px` موبایل)، کدگذاری سریع JPEG و صف اولویت‌دار صفحهٔ قابل مشاهده رندر می‌کند (همراه با بهینه‌سازی CSS `content-visibility: auto`)
 - **مرتب‌سازی عددی هوشمند با پشتیبانی از اعداد فارسی**: توابع `NaturalLess` و `NaturalPathLess` (`internal/reader/sort.go`) نام فایل‌ها و پوشه‌ها را به‌صورت طبیعی (`ch2` پیش از `ch10`) و با پشتیبانی کامل از ارقام انگلیسی (`0–9`)، فارسی (`۰–۹`) و عربی (`٠–٩`) مرتب می‌کنند
 
 #### 📚 مدیریت صف چپترها، تاریخچه و نشان‌شده‌ها
@@ -378,7 +378,7 @@ wails3 task android:package:fat
 - **نوار بندانگشتی، پیش‌نمایش اسلایدر و حالت تمام‌صفحه (Zen)**: نوار افقی پیش‌نمایش صفحات (`T`)، اسلایدر پایین همراه با **کارت پیش‌نمایش زنده صفحه** حین کشیدن، دکمه‌های سریع تغییر حالت مطالعه و جهت `RTL/LTR`، پنجره پرش به صفحه، نمایش اختیاری شماره صفحه روی تصاویر، کارت پایان چپتر و حالت تمام‌صفحه با پنهان شدن خودکار کنترل‌ها (`F` / `F11`)
 
 #### 🎨 رابط کاربری دسکتاپ و موبایل
-- **نوار عنوان اختصاصی و بدون حاشیه روی دسکتاپ**: پنجره پیش‌فرض `1360×860` (حداقل `960×640`) با ذخیره اندازه و وضعیت پنجره و محافظت از ناحیه کلیک دکمه‌های پنجره
+- **نوار عنوان اختصاصی و تغییر اندازهٔ پنجره تا `240×320`**: پنجره پیش‌فرض `1360×860` با قابلیت کوچک‌سازی تا `240×320`، ذخیره اندازه و وضعیت پنجره، حاشیه `6px` برای تغییر اندازه بدون تداخل با اسکرول‌بار RTL/LTR، تطبیق خودکار نوار ابزار پایین (`ResizeObserver`)، محافظت از ناحیه کلیک دکمه‌های پنجره و غیرفعال‌سازی کامل کنترل‌های HUD هنگام پنهان‌بودن (`pointer-events: none` / `inert`)
 - **طراحی واکنش‌گرا و امکانات اختصاصی اندروید**: هدر کپسولی شیشه‌ای و نوار ابزار دو ردیفه، منوهای کشویی (`Drawer`) با سوایپ دوطرفه لبه صفحه برای باز و بسته کردن سایدبار و تنظیمات، مخفی‌سازی ابزارها با لمس وسط صفحه، تمام‌صفحه واقعی (`Immersive`) همراه با کپسول اختیاری ساعت و درصد باتری (`showStatusOverlay`)، روشن ماندن صفحه حین مطالعه (`KeepScreenOn`)، ورق‌زدن با دکمه‌های صدا، قفل چرخش صفحه (`خودکار` / `عمودی` / `افقی`)، باز کردن مستقیم فایل از تلگرام و برنامه‌های دیگر (`OpenIntentActivity`) و رعایت حاشیه ناچ (`safe-area-inset`)
 - **پوسته‌ها، طراحی شیشه‌ای و تایپوگرافی آفلاین**: پوسته‌های **تاریک**، تمام‌مشکی **AMOLED** و **روشن** همراه با رابط کاربری شیشه‌ای (`Glassmorphism` قابل فعال/غیرفعال‌سازی، سازگار با Chrome 74+)، زبان **فارسی (RTL)** و **انگلیسی (LTR)** با فونت‌های توکار و آفلاین `Vazirmatn`، `Plus Jakarta Sans` و `JetBrains Mono` و انیمیشن‌های نرم مطابق `prefers-reduced-motion`
 
@@ -441,7 +441,7 @@ wails3 task android:package:fat
 | `Ctrl + O` *(یا `Cmd + O`)* | باز کردن تصاویر یا آرشیوهای کمیک |
 | `Ctrl + Shift + O` *(یا `Cmd + Shift + O`)* | باز کردن پوشه مانگا *(دسکتاپ)* |
 | `?` | نمایش پنجره راهنمای میانبرها |
-| `Esc` | بستن پنجره فعال، تنظیمات، نوار بندانگشتی یا منوی موبایل، یا خروج از تمام‌صفحه |
+| `Esc` | بستن پنجره فعال، تنظیمات، نوار بندانگشتی یا منوی موبایل، خروج از تمام‌صفحه یا بستن چپتر فعال |
 
 #### تعاملات ماوس و لمس
 | حرکت | عملکرد |
@@ -464,7 +464,7 @@ wails3 task android:package:fat
 | :--- | :--- | :--- |
 | **هسته و پوسته بومی** | Go `1.26.0` · Wails `v3.1.0` (`@wailsio/runtime 3.1.0`) | چرخه عمر برنامه روی دسکتاپ و اندروید، دیالوگ فایل، Drag & Drop و میدل‌ویر استریم مدیا |
 | **موتور آرشیوها** | `archive/zip` · `rardecode/v2 v2.4.6` · `sevenzip v1.6.5` | خواندن مستقیم و استریم تک‌گذره آرشیوهای ZIP/CBZ، RAR/CBR و 7z/CB7 |
-| **موتور PDF** | پردازشگر و استریمر بومی Go (`internal/reader/pdf.go`) · `pdfjs-dist 4.10.38` | استریم بازه‌ای ۶۴ کیلوبایتی PDF و رندر با وضوح متناسب در قالب WebP |
+| **موتور PDF** | پردازشگر و استریمر بومی Go (`internal/reader/pdf.go`) · `pdfjs-dist 4.10.38` | استریم بازه‌ای `512 KB` PDF و رندر کاشی‌کاری‌شده با وضوح متناسب در مرورگر |
 | **تشخیص ابعاد تصویر** | `image` (`gif`, `jpeg`, `png`) · `golang.org/x/image v0.48.0` (`bmp`, `webp`) | خواندن ابعاد تصویر فقط از هدر بدون نیاز به دیکد کامل تصویر |
 | **رابط کاربری** | React `19.1.0` · TypeScript `5.6+` · Tailwind CSS `3.4.19` · Vite `7.0+` · `lucide-react` | رندر صفحات سازگار با Chrome 74+، منوهای شیشه‌ای، نوار ابزار شناور و رابط کاربری دوزبانه |
 | **فونت‌های توکار آفلاین** | `@fontsource/plus-jakarta-sans` · `@fontsource/vazirmatn` · `@fontsource/jetbrains-mono` | تایپوگرافی کاملاً آفلاین برای فارسی، انگلیسی و اعداد مونو |
@@ -498,9 +498,9 @@ wails3 task android:package:fat
 │   │   ├── pdf.go                     # پردازشگر، اسکنر درخت صفحات و استریمر ۶۴ کیلوبایتی PDF در Go
 │   │   ├── rar_stream.go              # مدیریت استریم آرشیوهای RAR/CBR عادی و Solid
 │   │   ├── sort.go                    # مرتب‌سازی عددی طبیعی با پشتیبانی از ارقام فارسی و عربی
-│   │   ├── source.go                  # آداپتورهای دیسک، ZIP، 7z و RAR
+│   │   ├── source.go                  # آداپتورهای دیسک، ZIP، 7z و RAR + تشخیص بایت جادویی
 │   │   ├── temp_cleanup.go            # پاک‌سازی خودکار فایل‌های موقت غیرفعال wails-picker و SAF
-│   │   └── zip_chapters.go            # تشخیص چپترهای چندگانه و پوشه‌های تودرتو درون فایل‌های ZIP
+│   │   └── zip_chapters.go            # تفکیک چپترهای چندگانه و پوشه‌های تودرتو درون فایل‌های ZIP، RAR و 7z
 │   └── storage/
 │       ├── store.go                   # ذخیره‌سازی اتمیک settings.json و history.json و انتقال از نسخه قدیمی
 │       ├── documents_windows.go       # مسیریابی FOLDERID_Documents در ویندوز
@@ -512,7 +512,7 @@ wails3 task android:package:fat
 │       ├── App.tsx                    # مدیریت وضعیت برنامه، میانبرها، حالت Zen و کنترل رویدادهای پنجره
 │       ├── style.css                  # توکن‌های رنگ روشن/تاریک/AMOLED، قوانین RTL/LTR و طراحی شیشه‌ای
 │       ├── api/wailsBridge.ts         # پل ارتباطی با Wails v3 و حالت پیش‌نمایش مرورگر
-│       ├── pdf/pdfEngine.ts           # موتور رندر کانواس PDF.js و کش صفحات در قالب WebP
+│       ├── pdf/pdfEngine.ts           # موتور رندر کانواس کاشی‌کاری‌شده PDF.js و کش صفحات
 │       ├── components/                # TitleBar، SidebarDrawer، ReaderViewport، FloatingHud، AndroidLibraryModal و مودال‌ها
 │       ├── hooks/                     # هوک‌های پیش‌بارگذاری، اسکرول خودکار، میانبرها، سوایپ و انیمیشن
 │       └── i18n/                      # ترجمه‌های کامل انگلیسی (en.ts) و فارسی (fa.ts)
@@ -617,7 +617,7 @@ wails3 task android:package:fat
 **جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:
 - **گزینه‌های اجرای دستی (`workflow_dispatch`)**:
   - `create_draft_release` (بولی، پیش‌فرض `true`): پس از موفقیت هر ۴ ساخت، یک پیش‌نویس انتشار (Draft Release) در گیت‌هاب ایجاد یا به‌روزرسانی می‌کند.
-  - `release_tag` (رشته، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.2.1`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`build/config.yml`](build/config.yml) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
+  - `release_tag` (رشته، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.2.2`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`build/config.yml`](build/config.yml) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
 - **تولید خودکار توضیحات نسخه**: اسکریپت [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) بخش دقیق نسخه از [`CHANGELOG.md`](CHANGELOG.md) (بدون بازگشت به `[Unreleased]`)، کامیت‌های دسته‌بندی‌شده از تگ قبلی تا `HEAD`، لینک مقایسه تغییرات و راهنمای فایل‌های دانلود و چک‌سام‌ها را آماده کرده و در پیش‌نویس (`draft: true`) قرار می‌دهد تا پیش از انتشار نهایی بررسی شود.
 
 **امضای نسخهٔ انتشار اندروید**: گیت‌هاب اکشنز در صورت تنظیم سکرت‌های `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` و `ANDROID_KEY_PASSWORD` در مخزن از کلید اصلی شما استفاده می‌کند و اگر هیچ‌کدام تنظیم نشده باشند، به‌صورت خودکار از کلید دیباگ (همراه با کش گیت‌هاب اکشنز) استفاده می‌کند (در صورت ناقص بودن سکرت‌ها، بیلد با خطا متوقف می‌شود). برای پایداری دائمی امضا در همهٔ به‌روزرسانی‌ها از یک keystore ثابت استفاده کنید. هر اجرای جدید گردش کار `versionCode` بالاتری می‌گیرد؛ برای ساخت نسخهٔ انتشار به‌صورت محلی، `ANDROID_VERSION_CODE` را بالاتر از شمارهٔ نسخه‌ای که می‌خواهید به‌روزرسانی کنید تنظیم کنید.
