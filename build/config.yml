@@ -11,7 +11,7 @@ info:
   description: "Fast offline Manga & Comic Reader"
   copyright: "Copyright © 2026 Esmaeil MKH"
   comments: "Fast offline Manga & Comic Reader"
-  version: "1.2.1"
+  version: "1.2.2"
 
 # Dev mode configuration
 dev_mode:

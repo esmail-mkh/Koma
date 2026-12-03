@@ -6,7 +6,7 @@ android {
     namespace = 'com.wails.app'
     compileSdk = 36
 
-    def versionCodeText = System.getenv("ANDROID_VERSION_CODE") ?: "3"
+    def versionCodeText = System.getenv("ANDROID_VERSION_CODE") ?: "4"
     def apkVersionCode = versionCodeText.isInteger() ? versionCodeText.toInteger() : 0
     if (apkVersionCode < 1 || apkVersionCode > 2100000000) {
         throw new GradleException("ANDROID_VERSION_CODE must be an integer between 1 and 2100000000")
@@ -17,7 +17,7 @@ android {
     }
 
     def versionNameText = System.getenv("ANDROID_VERSION_NAME")
-    def apkVersionName = (versionNameText != null && !versionNameText.trim().isEmpty()) ? versionNameText.trim() : "1.2.1"
+    def apkVersionName = (versionNameText != null && !versionNameText.trim().isEmpty()) ? versionNameText.trim() : "1.2.2"
 
     defaultConfig {
         applicationId = "com.esmailmkh.koma"

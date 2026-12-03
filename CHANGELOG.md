@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-03
+
+### Added
+- **Close Active Chapter on `Esc`**: Pressing `Escape` now closes the active chapter (returning to the library/welcome view when it was the last open chapter) after dismissing popovers, modals, drawers, or exiting fullscreen, with `ShortcutsModal` and `README.md` updated to reflect the shortcut.
+- **Narrow Desktop Window Resizing (`240×320`)**: Lowered minimum desktop window size and persisted geometry bounds to `240×320`, added a `6px` workspace edge gutter so RTL/LTR scrollbars do not block window resizing, kept the narrow titlebar docked cleanly, and adapted `FloatingHud` via `ResizeObserver` to switch to a compact pill on narrow windows.
+
+### Fixed
+- **Hidden Floating HUD Click-Through Prevention**: Fixed conflicting `pointer-events-auto` class precedence in `FloatingHud` so hidden bottom controls (`pointer-events-none`, `inert`, `visibility: hidden`, and `aria-hidden`) never intercept mouse hovers or clicks, cleared scrub-drag and focus state when hiding, and closed open `TitleBar` / `FloatingHud` popovers cleanly on `Esc` or hide.
+- **Tall Webtoon PDF Full-Width Tiled Rendering & Speedups**: Rendered tall Webtoon PDF pages as vertical full-width tiles (`12288px` desktop / `4096px` mobile) instead of downscaling width under a `2800px` cap, switched PDF streaming to `512 KB` chunks (`/manga-media/{chapterId}/pdf-chunk/{begin}/{length}`), used fast JPEG canvas encoding with prioritized visible-page queues, and narrowed initial prefetch windows for tall pages.
+- **Archive Magic-Byte Detection & Multi-Chapter Splitting**: Sniffed `RAR4`/`RAR5`, `7z`, and `ZIP` magic bytes before falling back to file extensions (handling misnamed archives such as RAR-as-CBZ or ZIP-as-CBR), generalized multi-folder chapter splitting across `.zip`/`.cbz`, `.rar`/`.cbr`, and `.7z`/`.cb7`, and shared ref-counted archive handle cleanup.
+- **Cached `PageImage` Load State Reset**: Prevented the `PageImage` mount effect from resetting already-loaded cached pages back to the loading state.
+
+### 🇮🇷 فارسی
+
+#### ✨ امکانات جدید
+- **بستن چپتر فعال با کلید `Esc`**: فشردن کلید `Escape` پس از بستن پاپ‌آورها، مودال‌ها، کشوها یا خروج از حالت تمام‌صفحه، چپتر فعال را می‌بندد (و در صورت نبود چپتر دیگر به صفحه خوش‌آمد برمی‌گردد)؛ متن راهنمای میانبرها و `README.md` نیز به‌روزرسانی شدند.
+- **پشتیبانی از کوچک‌سازی پنجره دسکتاپ تا `240×320`**: کاهش حداقل ابعاد پنجره و هندسه ذخیره‌شده به `240×320`، افزودن حاشیه `6px` به فضای کار برای جلوگیری از مسدود شدن لبه‌های تغییر اندازه توسط اسکرول‌بار RTL/LTR، حفظ چیدمان منظم نوار عنوان در عرض‌های کم و تطبیق خودکار `FloatingHud` با `ResizeObserver`.
+
+#### 🐛 رفع باگ‌ها
+- **جلوگیری از کلیک‌خوردن دکمه‌های مخفی HUD پایین صفحه**: رفع تداخل کلاس `pointer-events-auto` با `pointer-events-none` در `FloatingHud` و افزودن `inert`، `aria-hidden`، `visibility: hidden`، پاک‌کردن فوکوس و وضعیت اسکرول اسلایدر هنگام مخفی شدن تا دکمه‌های پنهان‌شده هیچ کلیک یا هاوری را دریافت نکنند؛ به همراه بستن خودکار منوها و پاپ‌آورها در `TitleBar` و `FloatingHud` با `Esc` یا پنهان‌شدن نوار.
+- **رندر تمام‌عرض صفحات بلند وبتون در PDF و افزایش سرعت بارگذاری**: کاشی‌کاری عمودی صفحات بسیار بلند PDF به‌جای کوچک‌کردن عرض در سقف `2800px` (`12288px` دسکتاپ / `4096px` موبایل)، استریم بازه‌های `512 KB` در مسیر `/manga-media/{chapterId}/pdf-chunk/{begin}/{length}`، کدگذاری سریع JPEG با صف اولویت‌دار صفحهٔ قابل مشاهده و بهینه‌سازی پنجره پیش‌بارگذاری.
+- **تشخیص فرمت آرشیوها با Magic Bytes و تفکیک چندچپتری**: تشخیص امضای بایت‌های `RAR4`/`RAR5`، `7z` و `ZIP` پیش از پسوند فایل (برای فایل‌های با پسوند اشتباه مانند RAR با پسوند CBZ یا بالعکس)، تعمیم تفکیک چندچپتری پوشه‌ها در همه فرمت‌های `.zip`/`.cbz`، `.rar`/`.cbr` و `.7z`/`.cb7` و آزادسازی ایمن هندل‌های مشترک آرشیو.
+- **رفع ریست‌شدن وضعیت صفحات کش‌شده در `PageImage`**: جلوگیری از بازگشت تصاویر از پیش بارگذاری‌شده به حالت لودینگ هنگام اجرای مجدد افکت مانت.
+
 ## [1.2.1] - 2026-12-01
 
 ### Added
@@ -123,7 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **اصلاح محدودهٔ کلیک دکمه‌های نوار عنوان**: جلوگیری از کوچک‌شدن ناحیهٔ کلیک در حالت `:active` و تداخل حاشیهٔ تغییر اندازهٔ پنجرهٔ بدون قاب Wails، تا دکمه‌های Minimize، Maximize/Restore و Close در تمام لبه‌ها و گوشه‌ها به‌درستی عمل کنند.
 - **سازگاری کامل با WebView اندروید ۱۰**: تنظیم خروجی CSS و JS فرانت‌اند برای Chrome 74 به بالا (`Tailwind CSS v3`، مقدار جایگزین `vh` برای `dvh`، کلاس‌های فیزیکی `[dir="ltr"]`/`[dir="rtl"]` و ترنسپایل ES2019) تا استایل‌ها و دکمه‌ها روی نسخه‌های قدیمی‌تر WebView اندروید ۱۰ بدون نقص نمایش داده شوند.
 
-[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/esmail-mkh/Koma/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/esmail-mkh/Koma/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/esmail-mkh/Koma/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/esmail-mkh/Koma/compare/v1.0.0...v1.1.0
