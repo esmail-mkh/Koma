@@ -262,7 +262,7 @@ export const fa: TranslationStrings = {
       openFiles: 'باز کردن تصاویر، PDF یا آرشیو',
       openFolder: 'باز کردن پوشه',
       showShortcuts: 'نمایش راهنمای میانبرها',
-      escapeClose: 'بستن پنجره فعال یا خروج از تمام‌صفحه',
+      escapeClose: 'بستن پنجره فعال، خروج از تمام‌صفحه یا بستن چپتر',
     },
   },
   toasts: {

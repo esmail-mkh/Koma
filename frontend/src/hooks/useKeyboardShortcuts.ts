@@ -48,6 +48,16 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
       const current = optsRef.current
       if (e.key === 'Escape') {
         e.preventDefault()
+        if (
+          isEditableTarget(e.target) &&
+          current.activeModal === 'none' &&
+          !current.settingsOpen &&
+          !current.thumbnailsOpen &&
+          !current.isFullscreen
+        ) {
+          ;(e.target as HTMLElement).blur()
+          return
+        }
         current.onEscape()
         return
       }

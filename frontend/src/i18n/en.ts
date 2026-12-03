@@ -262,7 +262,7 @@ export const en: TranslationStrings = {
       openFiles: 'Open images, PDFs, or archives',
       openFolder: 'Open folder',
       showShortcuts: 'Show keyboard shortcuts',
-      escapeClose: 'Close active panel or exit fullscreen',
+      escapeClose: 'Close active panel, exit fullscreen, or close chapter',
     },
   },
   toasts: {

@@ -979,6 +979,7 @@ export function App() {
       setChapters(remaining)
       if (wasActive) {
         if (remaining.length === 0) {
+          setThumbnailsOpen(false)
           setActiveChapter(null)
           setCurrentPage(0)
         } else {
@@ -1050,6 +1051,7 @@ export function App() {
     flushProgress()
     setAutoScrollPlaying(false)
     await api.closeAllChapters().catch(() => {})
+    setThumbnailsOpen(false)
     setChapters([])
     setActiveChapter(null)
     setCurrentPage(0)
@@ -1723,6 +1725,8 @@ export function App() {
         setMobileSidebarOpen(false)
       } else if (isFullscreen) {
         void toggleFullscreen()
+      } else if (activeChapter) {
+        void closeChapter(activeChapter.chapter.id)
       }
     },
   })
