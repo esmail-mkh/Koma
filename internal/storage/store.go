@@ -103,7 +103,13 @@ func (s *Store) SetMaxHistoryForTest(limit int) {
 func (s *Store) GetSettings() models.ReaderSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.settings
+	out := s.settings
+	if s.settings.LibraryRoots != nil {
+		out.LibraryRoots = append([]string{}, s.settings.LibraryRoots...)
+	} else {
+		out.LibraryRoots = []string{}
+	}
+	return out
 }
 
 // SaveSettings normalizes and atomically persists reader settings.
@@ -138,6 +144,66 @@ func (s *Store) UpdateWindowGeometry(width, height int, maximized bool) error {
 	}
 	s.settings = updated
 	return nil
+}
+
+// AddLibraryRoot persists rootPath in settings.LibraryRoots if not already present.
+func (s *Store) AddLibraryRoot(rootPath string) ([]string, error) {
+	clean := cleanPathValue(rootPath)
+	key := normalizePathKey(clean)
+	if key == "" {
+		return s.GetSettings().LibraryRoots, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := s.settings
+	roots := append([]string{}, updated.LibraryRoots...)
+	exists := false
+	for _, r := range roots {
+		if normalizePathKey(r) == key {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		roots = append(roots, clean)
+	}
+	updated.LibraryRoots = roots
+	updated = sanitizeSettings(updated)
+
+	if err := writeJSONAtomic(s.settingsPath(), updated); err != nil {
+		return nil, err
+	}
+	s.settings = updated
+	return append([]string{}, s.settings.LibraryRoots...), nil
+}
+
+// RemoveLibraryRoot removes rootPath from settings.LibraryRoots atomically.
+func (s *Store) RemoveLibraryRoot(rootPath string) ([]string, error) {
+	key := normalizePathKey(rootPath)
+	if key == "" {
+		return s.GetSettings().LibraryRoots, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := s.settings
+	filtered := make([]string, 0, len(updated.LibraryRoots))
+	for _, r := range updated.LibraryRoots {
+		if normalizePathKey(r) != key {
+			filtered = append(filtered, r)
+		}
+	}
+	updated.LibraryRoots = filtered
+	updated = sanitizeSettings(updated)
+
+	if err := writeJSONAtomic(s.settingsPath(), updated); err != nil {
+		return nil, err
+	}
+	s.settings = updated
+	return append([]string{}, s.settings.LibraryRoots...), nil
 }
 
 // GetHistory returns a defensive copy of reading history sorted newest-first.
@@ -619,6 +685,22 @@ func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 	if in.WindowHeight < 320 {
 		in.WindowHeight = def.WindowHeight
 	}
+
+	seenRoots := make(map[string]struct{}, len(in.LibraryRoots))
+	cleanRoots := make([]string, 0, len(in.LibraryRoots))
+	for _, rawRoot := range in.LibraryRoots {
+		cleaned := cleanPathValue(rawRoot)
+		key := normalizePathKey(cleaned)
+		if key == "" {
+			continue
+		}
+		if _, dup := seenRoots[key]; dup {
+			continue
+		}
+		seenRoots[key] = struct{}{}
+		cleanRoots = append(cleanRoots, cleaned)
+	}
+	in.LibraryRoots = cleanRoots
 
 	return in
 }

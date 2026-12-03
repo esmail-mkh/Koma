@@ -14,6 +14,7 @@ import {
   Info,
   Image as ImageIcon,
   Languages,
+  LibraryBig,
   Maximize2,
   Menu,
   Minimize2,
@@ -40,6 +41,7 @@ interface TitleBarProps {
   isMobileViewport: boolean
   canPickFolder: boolean
   hasActiveChapter: boolean
+  libraryOpen: boolean
   mobileHudHidden: boolean
   isMaximized: boolean
   isFullscreen: boolean
@@ -48,6 +50,7 @@ interface TitleBarProps {
   activeChapterTitle?: string
   pageLabel?: string
   onToggleSidebar: () => void
+  onToggleLibrary: () => void
   onOpenImages: () => void
   onOpenArchives: () => void
   onOpenPdf: () => void
@@ -84,6 +87,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   isMobileViewport,
   canPickFolder,
   hasActiveChapter,
+  libraryOpen,
   mobileHudHidden,
   isMaximized,
   isFullscreen,
@@ -92,6 +96,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   activeChapterTitle,
   pageLabel,
   onToggleSidebar,
+  onToggleLibrary,
   onOpenImages,
   onOpenArchives,
   onOpenPdf,
@@ -376,6 +381,34 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </div>
         )}
       </div>
+
+      {canPickFolder && (
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenuVisible(false)
+            setMoreMenuVisible(false)
+            onToggleLibrary()
+          }}
+          title={t.titleBar.library}
+          aria-label={t.titleBar.library}
+          aria-pressed={libraryOpen}
+          className={`group ui-transition flex shrink-0 items-center gap-1.5 border font-medium whitespace-nowrap ${
+            isTouchCompact
+              ? 'h-9 rounded-lg px-2'
+              : 'h-7 rounded-md px-2 max-[359px]:px-1.5'
+          } ${
+            libraryOpen
+              ? 'border-[var(--accent-primary-40)] bg-[var(--bg-active)] text-[var(--accent-primary)]'
+              : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <LibraryBig className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-active:scale-90" />
+          {!(isMobileViewport && hasActiveChapter) && (
+            <span className="hidden min-[520px]:inline text-xs">{t.library.title}</span>
+          )}
+        </button>
+      )}
     </div>
   )
 

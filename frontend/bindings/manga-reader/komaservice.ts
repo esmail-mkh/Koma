@@ -22,6 +22,20 @@ export function ActivateChapter(chapterId: string): $CancellablePromise<models$0
 }
 
 /**
+ * AddLibraryRoot validates dirPath and persists it in settings.LibraryRoots.
+ */
+export function AddLibraryRoot(dirPath: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2123006183, dirPath);
+}
+
+/**
+ * AddLibraryRootDialog opens a directory picker and appends the chosen folder to settings.LibraryRoots.
+ */
+export function AddLibraryRootDialog(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3064827779);
+}
+
+/**
  * CancelOpen requests cancellation of an in-flight OpenPaths operation.
  */
 export function CancelOpen(): $CancellablePromise<void> {
@@ -177,6 +191,13 @@ export function PrefetchPages(chapterId: string, fromPage: number, count: number
 }
 
 /**
+ * RemoveLibraryRoot removes rootPath from settings.LibraryRoots.
+ */
+export function RemoveLibraryRoot(rootPath: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2956507860, rootPath);
+}
+
+/**
  * SaveChapterCover stores a cover thumbnail decoded from base64 image data if none is cached yet.
  */
 export function SaveChapterCover(path: string, imageDataBase64: string): $CancellablePromise<void> {
@@ -188,6 +209,13 @@ export function SaveChapterCover(path: string, imageDataBase64: string): $Cancel
  */
 export function SaveSettings(settings: models$0.ReaderSettings): $CancellablePromise<void> {
     return $Call.ByID(2138578753, settings);
+}
+
+/**
+ * ScanLibrary inspects configured library folders (or a subfolder within them) with first-page cover metadata.
+ */
+export function ScanLibrary(dirPath: string): $CancellablePromise<models$0.LibraryScanResult | null> {
+    return $Call.ByID(407243087, dirPath);
 }
 
 /**

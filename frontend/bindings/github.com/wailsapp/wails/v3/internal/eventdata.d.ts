@@ -12,6 +12,7 @@ import type * as models$0 from "../../../../../manga-reader/internal/models/mode
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "cover-ready": models$0.CoverReadyEvent;
             "files-dropped": models$0.OpenResult | null;
             "open-progress": models$0.OpenProgressEvent;
         }

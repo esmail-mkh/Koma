@@ -42,6 +42,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
       rows: [
         { keys: ['B'], desc: t.shortcuts.items.toggleBookmark },
         { keys: ['M'], desc: t.shortcuts.items.toggleSidebar },
+        { keys: ['L'], desc: t.shortcuts.items.toggleLibrary },
         { keys: ['T'], desc: t.shortcuts.items.toggleThumbnails },
         { keys: ['G'], desc: t.shortcuts.items.toggleSettings },
         { keys: ['F', 'F11'], desc: t.shortcuts.items.toggleFullscreen },

@@ -25,6 +25,7 @@ import {
   HistoryEntry,
   Language,
 } from '../types/reader'
+import { CoverThumb } from './CoverThumb'
 
 export interface SafImportOrigin {
   treeUri: string
@@ -528,29 +529,38 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                         startImport(entry.docId, entry.name, false)
                       }
                     }}
-                    className="ui-transition relative flex min-h-[46px] w-full items-center gap-3 overflow-hidden rounded-xl border border-transparent px-3 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.99]"
+                    className="ui-transition relative flex min-h-[54px] w-full items-center gap-3 overflow-hidden rounded-xl border border-transparent px-3 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.99]"
                   >
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                        entry.isDir
-                          ? 'bg-indigo-500/12 text-indigo-400'
-                          : isPdf
-                            ? 'bg-emerald-500/12 text-emerald-400'
-                            : isArchive
-                              ? 'bg-amber-500/12 text-amber-400'
-                              : 'bg-sky-500/12 text-sky-400'
-                      }`}
-                    >
-                      {entry.isDir ? (
-                        <Folder className="h-4 w-4" />
-                      ) : isPdf ? (
-                        <FileText className="h-4 w-4" />
-                      ) : isArchive ? (
-                        <FileArchive className="h-4 w-4" />
-                      ) : (
-                        <ImageIcon className="h-4 w-4" />
-                      )}
-                    </div>
+                    {histMatch?.coverUrl ? (
+                      <CoverThumb
+                        coverUrl={histMatch.coverUrl}
+                        title={entry.name}
+                        className="h-12 w-9"
+                        iconSize="h-4 w-4"
+                      />
+                    ) : (
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                          entry.isDir
+                            ? 'bg-indigo-500/12 text-indigo-400'
+                            : isPdf
+                              ? 'bg-emerald-500/12 text-emerald-400'
+                              : isArchive
+                                ? 'bg-amber-500/12 text-amber-400'
+                                : 'bg-sky-500/12 text-sky-400'
+                        }`}
+                      >
+                        {entry.isDir ? (
+                          <Folder className="h-4 w-4" />
+                        ) : isPdf ? (
+                          <FileText className="h-4 w-4" />
+                        ) : isArchive ? (
+                          <FileArchive className="h-4 w-4" />
+                        ) : (
+                          <ImageIcon className="h-4 w-4" />
+                        )}
+                      </div>
+                    )}
 
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-medium text-[var(--text-primary)]">

@@ -34,6 +34,7 @@ export interface ReaderSettings {
   orientationLock: OrientationLock
   glassmorphism: boolean
   sidebarOpen: boolean
+  libraryRoots: string[]
   filters: ImageFilters
   windowWidth: number
   windowHeight: number
@@ -51,6 +52,7 @@ export interface ChapterSummary {
   sizeBytes: number
   lastPage: number
   lastScrollRatio: number
+  coverUrl?: string
 }
 
 export interface PageDimension {
@@ -77,6 +79,40 @@ export interface SiblingChapter {
   lastPage?: number
   totalPages?: number
   completed?: boolean
+  coverUrl?: string
+}
+
+export interface LibraryEntry {
+  id: string
+  title: string
+  path: string
+  rootPath: string
+  kind: 'series' | 'folder' | 'archive' | 'pdf' | string
+  extension?: string
+  itemCount?: number
+  coverUrl?: string
+  coverTarget?: string
+  needsPdfCover?: boolean
+  pdfId?: string
+  sizeBytes?: number
+  modifiedAt?: string
+  lastPage?: number
+  totalPages?: number
+  bookmarked?: boolean
+  completed?: boolean
+}
+
+export interface LibraryScanResult {
+  roots: string[]
+  current: string
+  entries: LibraryEntry[]
+  errors: string[]
+}
+
+export interface CoverReadyEvent {
+  path: string
+  coverId: string
+  coverUrl: string
 }
 
 export interface ChapterContent {
@@ -213,6 +249,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   orientationLock: 'auto',
   glassmorphism: true,
   sidebarOpen: true,
+  libraryRoots: [],
   filters: { ...DEFAULT_FILTERS },
   windowWidth: 1360,
   windowHeight: 860,

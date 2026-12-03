@@ -42,6 +42,16 @@ export interface ChapterSummary {
     "sizeBytes": number;
     "lastPage": number;
     "lastScrollRatio": number;
+    "coverUrl"?: string;
+}
+
+/**
+ * CoverReadyEvent notifies the frontend when a comic's first-page cover thumbnail is persisted.
+ */
+export interface CoverReadyEvent {
+    "path": string;
+    "coverId": string;
+    "coverUrl": string;
 }
 
 /**
@@ -90,6 +100,43 @@ export interface ImageFilters {
     "warmth": number;
     "grayscale": boolean;
     "invert": boolean;
+}
+
+/**
+ * LibraryEntry represents a comic, chapter, PDF, or series folder inside a library directory.
+ */
+export interface LibraryEntry {
+    "id": string;
+    "title": string;
+    "path": string;
+    "rootPath": string;
+
+    /**
+     * "series" | "folder" | "archive" | "pdf"
+     */
+    "kind": string;
+    "extension"?: string;
+    "itemCount"?: number;
+    "coverUrl"?: string;
+    "coverTarget"?: string;
+    "needsPdfCover"?: boolean;
+    "pdfId"?: string;
+    "sizeBytes"?: number;
+    "modifiedAt"?: string;
+    "lastPage"?: number;
+    "totalPages"?: number;
+    "bookmarked"?: boolean;
+    "completed"?: boolean;
+}
+
+/**
+ * LibraryScanResult returns the configured library roots and scanned entries for a directory.
+ */
+export interface LibraryScanResult {
+    "roots": string[] | null;
+    "current": string;
+    "entries": LibraryEntry[] | null;
+    "errors": string[] | null;
 }
 
 /**
@@ -194,6 +241,7 @@ export interface ReaderSettings {
     "orientationLock": string;
     "glassmorphism": boolean;
     "sidebarOpen": boolean;
+    "libraryRoots": string[] | null;
     "filters": ImageFilters;
     "windowWidth": number;
     "windowHeight": number;
@@ -213,6 +261,7 @@ export interface SiblingChapter {
     "lastPage"?: number;
     "totalPages"?: number;
     "completed"?: boolean;
+    "coverUrl"?: string;
 }
 
 /**

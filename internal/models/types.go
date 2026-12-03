@@ -12,6 +12,7 @@ type ChapterSummary struct {
 	SizeBytes       int64   `json:"sizeBytes"`
 	LastPage        int     `json:"lastPage"`
 	LastScrollRatio float64 `json:"lastScrollRatio"`
+	CoverURL        string  `json:"coverUrl,omitempty"`
 }
 
 // PageInfo describes a single page served through the local media handler.
@@ -41,6 +42,36 @@ type SiblingChapter struct {
 	LastPage   int    `json:"lastPage,omitempty"`
 	TotalPages int    `json:"totalPages,omitempty"`
 	Completed  bool   `json:"completed,omitempty"`
+	CoverURL   string `json:"coverUrl,omitempty"`
+}
+
+// LibraryEntry represents a comic, chapter, PDF, or series folder inside a library directory.
+type LibraryEntry struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Path          string `json:"path"`
+	RootPath      string `json:"rootPath"`
+	Kind          string `json:"kind"` // "series" | "folder" | "archive" | "pdf"
+	Extension     string `json:"extension,omitempty"`
+	ItemCount     int    `json:"itemCount,omitempty"`
+	CoverURL      string `json:"coverUrl,omitempty"`
+	CoverTarget   string `json:"coverTarget,omitempty"`
+	NeedsPdfCover bool   `json:"needsPdfCover,omitempty"`
+	PdfID         string `json:"pdfId,omitempty"`
+	SizeBytes     int64  `json:"sizeBytes,omitempty"`
+	ModifiedAt    string `json:"modifiedAt,omitempty"`
+	LastPage      int    `json:"lastPage,omitempty"`
+	TotalPages    int    `json:"totalPages,omitempty"`
+	Bookmarked    bool   `json:"bookmarked,omitempty"`
+	Completed     bool   `json:"completed,omitempty"`
+}
+
+// LibraryScanResult returns the configured library roots and scanned entries for a directory.
+type LibraryScanResult struct {
+	Roots   []string       `json:"roots"`
+	Current string         `json:"current"`
+	Entries []LibraryEntry `json:"entries"`
+	Errors  []string       `json:"errors"`
 }
 
 // OpenProgressEvent reports backend loading progress when opening folders or archives.
@@ -49,6 +80,13 @@ type OpenProgressEvent struct {
 	Current int    `json:"current"`
 	Total   int    `json:"total"`
 	Label   string `json:"label"`
+}
+
+// CoverReadyEvent notifies the frontend when a comic's first-page cover thumbnail is persisted.
+type CoverReadyEvent struct {
+	Path     string `json:"path"`
+	CoverID  string `json:"coverId"`
+	CoverURL string `json:"coverUrl"`
 }
 
 // StorageStats reports in-memory cache and disk thumbnail cache sizes.
@@ -103,6 +141,7 @@ type ReaderSettings struct {
 	OrientationLock      string       `json:"orientationLock"` // "auto" | "portrait" | "landscape"
 	Glassmorphism        bool         `json:"glassmorphism"`
 	SidebarOpen          bool         `json:"sidebarOpen"`
+	LibraryRoots         []string     `json:"libraryRoots"`
 	Filters              ImageFilters `json:"filters"`
 	WindowWidth          int          `json:"windowWidth"`
 	WindowHeight         int          `json:"windowHeight"`
@@ -170,6 +209,7 @@ func DefaultReaderSettings() ReaderSettings {
 		OrientationLock:      "auto",
 		Glassmorphism:        true,
 		SidebarOpen:          true,
+		LibraryRoots:         []string{},
 		Filters: ImageFilters{
 			Brightness: 100,
 			Contrast:   100,

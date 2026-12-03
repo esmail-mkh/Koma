@@ -21,6 +21,7 @@ interface UseKeyboardShortcutsOptions {
   onSetReaderMode: (mode: ReaderMode) => void
   onToggleBookmark: () => void
   onToggleSidebar: () => void
+  onToggleLibrary: () => void
   onToggleThumbnails: () => void
   onToggleSettings: () => void
   onToggleFullscreen: () => void
@@ -122,6 +123,11 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
       if (lower === 'm') {
         e.preventDefault()
         current.onToggleSidebar()
+        return
+      }
+      if (lower === 'l') {
+        e.preventDefault()
+        current.onToggleLibrary()
         return
       }
       if (lower === 'g') {

@@ -83,6 +83,15 @@ func NewKomaServiceWithStore(store *storage.Store) *KomaService {
 			app.Event.Emit("open-progress", ev)
 		}
 	})
+	engine.SetCoverReadyCallback(func(chapterPath, coverID string) {
+		if app := application.Get(); app != nil {
+			app.Event.Emit("cover-ready", models.CoverReadyEvent{
+				Path:     chapterPath,
+				CoverID:  coverID,
+				CoverURL: reader.CoverURLForID(coverID),
+			})
+		}
+	})
 	return &KomaService{
 		store:  store,
 		engine: engine,
@@ -221,6 +230,9 @@ func (s *KomaService) GetHistory() []models.HistoryEntry {
 		if _, err := os.Stat(entries[i].Path); errors.Is(err, os.ErrNotExist) {
 			entries[i].Missing = true
 		}
+	}
+	if s.engine != nil {
+		entries = s.engine.EnrichHistoryCovers(entries)
 	}
 	return entries
 }
@@ -488,6 +500,69 @@ func (s *KomaService) SaveChapterCover(path string, imageDataBase64 string) erro
 		return err
 	}
 	return s.engine.SaveChapterCoverFromBytes(path, raw)
+}
+
+// AddLibraryRootDialog opens a directory picker and appends the chosen folder to settings.LibraryRoots.
+func (s *KomaService) AddLibraryRootDialog() ([]string, error) {
+	if isMobileRuntime() {
+		return nil, errors.New("desktop library picker is unavailable on mobile")
+	}
+	if s.store == nil {
+		return nil, errors.New("storage unavailable")
+	}
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Add Folder to Library").
+		CanChooseDirectories(true).
+		CanChooseFiles(false)
+	if win := app.Window.Current(); win != nil {
+		dlg.AttachToWindow(win)
+	}
+	selected, err := dlg.PromptForSingleSelection()
+	if err != nil || strings.TrimSpace(selected) == "" {
+		return s.store.GetSettings().LibraryRoots, nil
+	}
+	return s.AddLibraryRoot(selected)
+}
+
+// AddLibraryRoot validates dirPath and persists it in settings.LibraryRoots.
+func (s *KomaService) AddLibraryRoot(dirPath string) ([]string, error) {
+	if s.store == nil {
+		return nil, errors.New("storage unavailable")
+	}
+	clean := filepath.Clean(strings.TrimSpace(dirPath))
+	if clean == "" {
+		return s.store.GetSettings().LibraryRoots, nil
+	}
+	info, err := os.Stat(clean)
+	if err != nil || !info.IsDir() {
+		return nil, errors.New("selected path is not an accessible directory")
+	}
+	return s.store.AddLibraryRoot(clean)
+}
+
+// RemoveLibraryRoot removes rootPath from settings.LibraryRoots.
+func (s *KomaService) RemoveLibraryRoot(rootPath string) ([]string, error) {
+	if s.store == nil {
+		return nil, errors.New("storage unavailable")
+	}
+	return s.store.RemoveLibraryRoot(rootPath)
+}
+
+// ScanLibrary inspects configured library folders (or a subfolder within them) with first-page cover metadata.
+func (s *KomaService) ScanLibrary(dirPath string) (*models.LibraryScanResult, error) {
+	if s.store == nil || s.engine == nil {
+		return &models.LibraryScanResult{
+			Roots:   []string{},
+			Entries: []models.LibraryEntry{},
+			Errors:  []string{},
+		}, nil
+	}
+	roots := s.store.GetSettings().LibraryRoots
+	return s.engine.ScanLibrary(roots, dirPath)
 }
 
 func currentWindow() application.Window {

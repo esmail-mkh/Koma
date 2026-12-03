@@ -9,9 +9,11 @@ import {
   AppInfo,
   ChapterContent,
   ChapterSummary,
+  CoverReadyEvent,
   DEFAULT_FILTERS,
   DEFAULT_SETTINGS,
   HistoryEntry,
+  LibraryScanResult,
   OpenProgressEvent,
   OpenResult,
   PageDimension,
@@ -135,6 +137,9 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
     glassmorphism:
       typeof raw.glassmorphism === 'boolean' ? raw.glassmorphism : true,
     sidebarOpen: typeof raw.sidebarOpen === 'boolean' ? raw.sidebarOpen : true,
+    libraryRoots: Array.isArray(raw.libraryRoots)
+      ? raw.libraryRoots.filter((r): r is string => typeof r === 'string' && r.length > 0)
+      : [],
     filters: {
       brightness:
         typeof raw.filters?.brightness === 'number' ? raw.filters.brightness : 100,
@@ -637,6 +642,59 @@ export const api = {
     }
   },
 
+  async addLibraryRootDialog(): Promise<string[]> {
+    if (isWailsEnv()) {
+      const roots = await KomaService.AddLibraryRootDialog()
+      return Array.isArray(roots) ? roots : []
+    }
+    return []
+  },
+
+  async addLibraryRoot(dirPath: string): Promise<string[]> {
+    if (isWailsEnv()) {
+      const roots = await KomaService.AddLibraryRoot(dirPath)
+      return Array.isArray(roots) ? roots : []
+    }
+    return []
+  },
+
+  async removeLibraryRoot(rootPath: string): Promise<string[]> {
+    if (isWailsEnv()) {
+      const roots = await KomaService.RemoveLibraryRoot(rootPath)
+      return Array.isArray(roots) ? roots : []
+    }
+    return []
+  },
+
+  async scanLibrary(dirPath = ''): Promise<LibraryScanResult> {
+    if (isWailsEnv()) {
+      const res = await KomaService.ScanLibrary(dirPath)
+      return {
+        roots: Array.isArray(res?.roots) ? res.roots : [],
+        current: res?.current ?? '',
+        entries: Array.isArray(res?.entries) ? res.entries : [],
+        errors: Array.isArray(res?.errors) ? res.errors : [],
+      }
+    }
+    if (browserChapterList.length === 0) {
+      return { roots: [], current: '', entries: [], errors: [] }
+    }
+    return {
+      roots: ['/demo'],
+      current: dirPath,
+      entries: browserChapterList.map((ch) => ({
+        id: ch.id,
+        title: ch.title,
+        path: ch.path,
+        rootPath: '/demo',
+        kind: 'folder',
+        totalPages: ch.pageCount,
+        coverUrl: browserChapterCache.get(ch.id)?.pages[0]?.url,
+      })),
+      errors: [],
+    }
+  },
+
   async setHistorySourceMeta(
     path: string,
     treeUri: string,
@@ -775,6 +833,17 @@ export const api = {
       return Events.On('open-progress', (ev) => {
         if (ev?.data) {
           cb(ev.data as OpenProgressEvent)
+        }
+      })
+    }
+    return () => {}
+  },
+
+  onCoverReady(cb: (ev: CoverReadyEvent) => void): () => void {
+    if (isWailsRuntimeEnv()) {
+      return Events.On('cover-ready', (ev) => {
+        if (ev?.data) {
+          cb(ev.data as CoverReadyEvent)
         }
       })
     }

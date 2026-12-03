@@ -8,12 +8,17 @@ import {
   FileArchive,
   FileText,
   Folder,
+  FolderPlus,
   Image as ImageIcon,
   Layers,
+  LibraryBig,
+  Loader2,
+  Maximize2,
   Search,
   Trash2,
   X,
 } from 'lucide-react'
+import { usePdfLibraryCovers } from '../hooks/usePdfLibraryCovers'
 import { useDrawerCloseSwipe } from '../hooks/useSidebarSwipe'
 import { formatRelativeTime, interpolate, TranslationStrings } from '../i18n'
 import {
@@ -21,18 +26,26 @@ import {
   ChapterSummary,
   HistoryEntry,
   Language,
+  LibraryEntry,
 } from '../types/reader'
+import { CoverThumb } from './CoverThumb'
 
 interface SidebarDrawerProps {
   t: TranslationStrings
   language: Language
   isOpen: boolean
   isMobileViewport: boolean
-  activeTab: 'chapters' | 'history'
-  onTabChange: (tab: 'chapters' | 'history') => void
+  isAndroid?: boolean
+  canPickFolder?: boolean
+  activeTab: 'chapters' | 'history' | 'library'
+  onTabChange: (tab: 'chapters' | 'history' | 'library') => void
   chapters: ChapterSummary[]
   activeChapter: ChapterContent | null
   history: HistoryEntry[]
+  libraryRoots: string[]
+  libraryCurrentDir: string
+  libraryEntries: LibraryEntry[]
+  libraryLoading: boolean
   autoDiscoverSiblings: boolean
   onSelectChapter: (chapterId: string) => void
   onCloseChapter: (chapterId: string) => void
@@ -47,31 +60,12 @@ interface SidebarDrawerProps {
   onToggleHistoryBookmark: (entry: HistoryEntry) => void
   onDeleteHistoryEntry: (entry: HistoryEntry) => void
   onClearHistory: () => void
+  onAddLibraryRoot: () => void
+  onOpenLibraryFull: () => void
+  onNavigateLibraryDir: (dirPath: string) => void
+  onOpenLibraryPath: (path: string) => void
+  onPdfCoverSaved: (coverTarget: string, coverUrl: string) => void
   onCloseDrawer: () => void
-}
-
-const HistoryCoverThumb: React.FC<{ coverUrl?: string; title: string; fallbackIcon: React.ReactNode }> = ({
-  coverUrl,
-  title,
-  fallbackIcon,
-}) => {
-  const [failed, setFailed] = useState(false)
-  if (coverUrl && !failed) {
-    return (
-      <img
-        src={coverUrl}
-        alt={title}
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className="h-12 w-9 shrink-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] object-cover"
-      />
-    )
-  }
-  return (
-    <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-      {fallbackIcon}
-    </div>
-  )
 }
 
 function getSourceIcon(sourceType: string) {
@@ -94,11 +88,17 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   language,
   isOpen,
   isMobileViewport,
+  isAndroid = false,
+  canPickFolder = true,
   activeTab,
   onTabChange,
   chapters,
   activeChapter,
   history,
+  libraryRoots,
+  libraryCurrentDir,
+  libraryEntries,
+  libraryLoading,
   autoDiscoverSiblings,
   onSelectChapter,
   onCloseChapter,
@@ -113,6 +113,11 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onToggleHistoryBookmark,
   onDeleteHistoryEntry,
   onClearHistory,
+  onAddLibraryRoot,
+  onOpenLibraryFull,
+  onNavigateLibraryDir,
+  onOpenLibraryPath,
+  onPdfCoverSaved,
   onCloseDrawer,
 }) => {
   const isRTL = language === 'fa'
@@ -125,6 +130,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   const [confirmClear, setConfirmClear] = useState(false)
   const [chapterQuery, setChapterQuery] = useState('')
   const [historyQuery, setHistoryQuery] = useState('')
+  const [libraryQuery, setLibraryQuery] = useState('')
+
+  const pdfCovers = usePdfLibraryCovers(
+    libraryEntries,
+    isOpen && activeTab === 'library' && !isAndroid,
+    onPdfCoverSaved,
+  )
 
   const activeId = activeChapter?.chapter.id
   const siblings = activeChapter?.siblings ?? []
@@ -151,6 +163,29 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
     )
   }, [history, bookmarksOnly, historyQuery])
 
+  const filteredLibrary = useMemo(() => {
+    const q = libraryQuery.trim().toLowerCase()
+    if (!q) return libraryEntries
+    return libraryEntries.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) || item.path.toLowerCase().includes(q),
+    )
+  }, [libraryEntries, libraryQuery])
+
+  const parentDirForUp = useMemo(() => {
+    if (!libraryCurrentDir) return ''
+    const norm = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
+    const curNorm = norm(libraryCurrentDir)
+    const isRoot = libraryRoots.some((r) => norm(r) === curNorm)
+    if (isRoot) return ''
+    const idx = Math.max(
+      libraryCurrentDir.lastIndexOf('\\'),
+      libraryCurrentDir.lastIndexOf('/'),
+    )
+    if (idx <= 0) return ''
+    return libraryCurrentDir.slice(0, idx)
+  }, [libraryCurrentDir, libraryRoots])
+
   const drawerContent = (
     <div
       className={`flex h-full shrink-0 flex-col transition-[transform,translate,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -161,21 +196,21 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             : 'w-[290px] ltr:-translate-x-5 rtl:translate-x-5 opacity-0'
       }`}
     >
-      {/* Top 2-Tab Bar */}
+      {/* Top 3-Tab Bar */}
       <div className="flex items-center gap-1 border-b border-[var(--border-hairline)] p-2">
         <button
           type="button"
           onClick={() => onTabChange('chapters')}
-          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.98] ${
+          className={`ui-transition flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold active:scale-[0.98] ${
             activeTab === 'chapters'
               ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           }`}
         >
-          <Layers className="h-3.5 w-3.5" />
-          <span>{t.sidebar.chaptersTab}</span>
+          <Layers className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{t.sidebar.chaptersTab}</span>
           {chapters.length > 0 && (
-            <span className="tabular-mono rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px]">
+            <span className="tabular-mono rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[9px]">
               {chapters.length}
             </span>
           )}
@@ -184,15 +219,30 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         <button
           type="button"
           onClick={() => onTabChange('history')}
-          className={`ui-transition flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold active:scale-[0.98] ${
+          className={`ui-transition flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold active:scale-[0.98] ${
             activeTab === 'history'
               ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           }`}
         >
-          <Clock className="h-3.5 w-3.5" />
-          <span>{t.sidebar.historyTab}</span>
+          <Clock className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{t.sidebar.historyTab}</span>
         </button>
+
+        {canPickFolder && (
+          <button
+            type="button"
+            onClick={() => onTabChange('library')}
+            className={`ui-transition flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold active:scale-[0.98] ${
+              activeTab === 'library'
+                ? 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
+                : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <LibraryBig className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.sidebar.libraryTab}</span>
+          </button>
+        )}
 
         {isMobileViewport && (
           <button
@@ -308,10 +358,17 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       <span className="absolute inset-y-1.5 ltr:left-0.5 rtl:right-0.5 w-[3px] rounded-full bg-[var(--accent-primary)]" />
                     )}
 
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
-                      }`}
+                    <CoverThumb
+                      coverUrl={ch.coverUrl}
+                      title={ch.title}
+                      className="h-11 w-8 rounded-md"
+                      fallback={
+                        <Icon
+                          className={`h-4 w-4 ${
+                            isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                          }`}
+                        />
+                      }
                     />
 
                     <div className="min-w-0 flex-1">
@@ -440,7 +497,12 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                      <CoverThumb
+                        coverUrl={sib.coverUrl}
+                        title={sib.title}
+                        className="h-10 w-7 rounded-md"
+                        fallback={<Icon className="h-3.5 w-3.5 opacity-80" />}
+                      />
                       <span className="flex-1 truncate text-xs">{sib.title}</span>
                       {sib.completed && !sib.isCurrent && (
                         <span
@@ -468,7 +530,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             </div>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'history' ? (
         /* History & Bookmarks Tab */
         <div key="history" className="mr-fade-in flex flex-1 flex-col overflow-hidden">
           {history.length > 0 && (
@@ -608,10 +670,11 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       isUnavailableTemp ? 'opacity-65' : ''
                     }`}
                   >
-                    <HistoryCoverThumb
+                    <CoverThumb
                       coverUrl={entry.coverUrl}
                       title={entry.title}
-                      fallbackIcon={<Icon className="h-4 w-4 text-[var(--text-muted)]" />}
+                      className="h-12 w-9 rounded-md"
+                      fallback={<Icon className="h-4 w-4 text-[var(--text-muted)]" />}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-medium text-[var(--text-primary)]">
@@ -687,6 +750,188 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               })
             )}
           </div>
+        </div>
+      ) : (
+        /* Library Tab */
+        <div key="library" className="mr-fade-in flex flex-1 flex-col overflow-hidden">
+          {isAndroid ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-active)] text-[var(--accent-primary)]">
+                <LibraryBig className="h-6 w-6" />
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                {t.fileManager.description}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenLibraryFull}
+                className="ui-transition inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[var(--accent-primary-hover)] active:scale-95"
+              >
+                <LibraryBig className="h-4 w-4" />
+                <span>{t.library.androidOpenBtn}</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] px-2.5 py-2">
+                <button
+                  type="button"
+                  onClick={onAddLibraryRoot}
+                  className="ui-transition inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
+                >
+                  <FolderPlus className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                  <span className="truncate">{t.library.addFolder}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenLibraryFull}
+                  title={t.library.viewAll}
+                  aria-label={t.library.viewAll}
+                  className="ui-transition flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {libraryRoots.length > 0 && (
+                <div className="space-y-1.5 border-b border-[var(--border-hairline)] px-2.5 py-2">
+                  {libraryCurrentDir && (
+                    <div className="flex items-center justify-between gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateLibraryDir(parentDirForUp)}
+                        className="ui-transition inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-active)]"
+                      >
+                        {isRTL ? (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t.library.backUp}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenLibraryPath(libraryCurrentDir)}
+                        className="ui-transition rounded-md bg-[var(--bg-active)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)] hover:opacity-90"
+                      >
+                        {t.library.openSeries}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 ltr:left-2.5 rtl:right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={libraryQuery}
+                      onChange={(e) => setLibraryQuery(e.target.value)}
+                      placeholder={t.library.searchPlaceholder}
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1.5 ltr:pr-7 ltr:pl-8 rtl:pr-8 rtl:pl-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                    />
+                    {libraryQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setLibraryQuery('')}
+                        className="absolute top-1/2 ltr:right-1.5 rtl:left-1.5 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div
+                className="scrollbar-thin flex-1 space-y-1 overflow-y-auto overflow-x-hidden overscroll-x-none p-2"
+                style={{ touchAction: 'pan-y' }}
+              >
+                {libraryRoots.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[var(--border-hairline)] px-3 py-6 text-center text-xs leading-relaxed text-[var(--text-muted)]">
+                    {t.library.emptyDesc}
+                  </p>
+                ) : libraryLoading && libraryEntries.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-8 text-xs text-[var(--text-muted)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-primary)]" />
+                    <span>{t.fileManager.loadingFolder}</span>
+                  </div>
+                ) : filteredLibrary.length === 0 ? (
+                  <p className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
+                    {libraryQuery.trim() ? t.library.noMatches : t.library.emptyDir}
+                  </p>
+                ) : (
+                  filteredLibrary.map((item) => {
+                    const isSeries = item.kind === 'series'
+                    const effectiveCover =
+                      item.coverUrl || (item.pdfId ? pdfCovers[item.pdfId] : undefined)
+                    const Icon =
+                      item.kind === 'pdf'
+                        ? FileText
+                        : item.kind === 'archive'
+                          ? FileArchive
+                          : Folder
+
+                    return (
+                      <button
+                        key={item.path}
+                        type="button"
+                        title={item.path}
+                        onClick={() => {
+                          if (isSeries) {
+                            onNavigateLibraryDir(item.path)
+                          } else {
+                            onOpenLibraryPath(item.path)
+                          }
+                        }}
+                        className="ui-transition flex w-full items-center gap-2.5 rounded-xl border border-transparent px-2 py-1.5 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.985]"
+                      >
+                        <CoverThumb
+                          coverUrl={effectiveCover}
+                          title={item.title}
+                          className="h-12 w-9 rounded-md"
+                          fallback={<Icon className="h-4 w-4 text-[var(--text-muted)]" />}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                            {item.title}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                            {isSeries ? (
+                              <span className="font-medium text-[var(--accent-primary)]">
+                                {interpolate(t.library.itemsCount, {
+                                  count: item.itemCount ?? 0,
+                                })}
+                              </span>
+                            ) : (
+                              <span className="tabular-mono uppercase">
+                                {item.extension
+                                  ? item.extension.replace(/^\./, '')
+                                  : 'DIR'}
+                              </span>
+                            )}
+                            {item.bookmarked && (
+                              <Bookmark
+                                className="h-2.5 w-2.5 text-amber-400"
+                                fill="currentColor"
+                              />
+                            )}
+                            {item.completed && (
+                              <Check className="h-2.5 w-2.5 text-emerald-400" />
+                            )}
+                          </div>
+                        </div>
+                        {isSeries &&
+                          (isRTL ? (
+                            <ChevronLeft className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                          ))}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

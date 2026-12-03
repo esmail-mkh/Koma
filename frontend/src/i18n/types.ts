@@ -18,6 +18,7 @@ export interface TranslationStrings {
     settings: string
     shortcuts: string
     about: string
+    library: string
     fullscreenEnter: string
     fullscreenExit: string
     minimize: string
@@ -28,6 +29,7 @@ export interface TranslationStrings {
   sidebar: {
     chaptersTab: string
     historyTab: string
+    libraryTab: string
     openChapters: string
     closeOthers: string
     closeAll: string
@@ -85,6 +87,36 @@ export interface TranslationStrings {
     demoTitle: string
     demoDesc: string
     browserPreviewNotice: string
+  }
+  library: {
+    title: string
+    subtitle: string
+    addFolder: string
+    removeFolder: string
+    refresh: string
+    backHome: string
+    backUp: string
+    openSeries: string
+    viewAll: string
+    allFolders: string
+    searchPlaceholder: string
+    filterAll: string
+    filterComics: string
+    filterSeries: string
+    filterUnread: string
+    filterBookmarked: string
+    sortAsc: string
+    sortDesc: string
+    seriesBadge: string
+    itemsCount: string
+    emptyTitle: string
+    emptyDesc: string
+    noMatches: string
+    clearFilters: string
+    androidOpenBtn: string
+    folderAdded: string
+    folderRemoved: string
+    emptyDir: string
   }
   fileManager: {
     title: string
@@ -252,6 +284,7 @@ export interface TranslationStrings {
       switchModes: string
       toggleBookmark: string
       toggleSidebar: string
+      toggleLibrary: string
       toggleThumbnails: string
       toggleSettings: string
       toggleFullscreen: string

@@ -5,6 +5,7 @@ import { AboutModal } from './components/AboutModal'
 import { AndroidLibraryModal, SafImportOrigin } from './components/AndroidLibraryModal'
 import { DragDropOverlay } from './components/DragDropOverlay'
 import { FloatingHud } from './components/FloatingHud'
+import { LibraryView } from './components/LibraryView'
 import { ReaderViewport, ReaderViewportHandle } from './components/ReaderViewport'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { ShortcutsModal } from './components/ShortcutsModal'
@@ -35,6 +36,8 @@ import {
   DEFAULT_SETTINGS,
   HistoryEntry,
   ImageFilters,
+  LibraryEntry,
+  LibraryScanResult,
   OpenProgressEvent,
   OpenResult,
   PlatformInfo,
@@ -108,7 +111,16 @@ export function App() {
   const [currentPage, setCurrentPage] = useState<number>(0)
   const [coverOffset, setCoverOffset] = useState<boolean>(false)
 
-  const [sidebarTab, setSidebarTab] = useState<'chapters' | 'history'>('chapters')
+  const [sidebarTab, setSidebarTab] = useState<'chapters' | 'history' | 'library'>('chapters')
+  const [libraryOpen, setLibraryOpen] = useState<boolean>(false)
+  const [libraryCurrentDir, setLibraryCurrentDir] = useState<string>('')
+  const [libraryScan, setLibraryScan] = useState<LibraryScanResult>({
+    roots: [],
+    current: '',
+    entries: [],
+    errors: [],
+  })
+  const [libraryLoading, setLibraryLoading] = useState<boolean>(false)
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false)
   const [thumbnailsOpen, setThumbnailsOpen] = useState<boolean>(false)
   const [activeModal, setActiveModal] = useState<ActiveModal>('none')
@@ -167,6 +179,9 @@ export function App() {
     totalPages: number
     ratio: number
   } | null>(null)
+  const librarySeqRef = useRef<number>(0)
+  const libraryCurrentDirRef = useRef<string>('')
+  libraryCurrentDirRef.current = libraryCurrentDir
 
   const t = useMemo(() => getTranslations(settings.language), [settings.language])
   const standaloneBrowser = !isWailsEnv()
@@ -334,6 +349,79 @@ export function App() {
       .catch(() => {})
   }, [])
 
+  const scanLibraryDir = useCallback(
+    async (dirPath: string) => {
+      if (isAndroid) return
+      const seq = ++librarySeqRef.current
+      setLibraryLoading(true)
+      setLibraryCurrentDir(dirPath)
+      try {
+        const res = await api.scanLibrary(dirPath)
+        if (seq !== librarySeqRef.current) return
+        setLibraryScan(res)
+      } catch {
+        // ignore transient errors
+      } finally {
+        if (seq === librarySeqRef.current) {
+          setLibraryLoading(false)
+        }
+      }
+    },
+    [isAndroid],
+  )
+
+  const handleAddLibraryRoot = useCallback(async () => {
+    if (isAndroid && api.android.hasLibraryBridge()) {
+      setActiveModal('library')
+      return
+    }
+    const prevCount = settings.libraryRoots.length
+    const nextRoots = await api.addLibraryRootDialog().catch(() => settings.libraryRoots)
+    setSettings((prev) => ({ ...prev, libraryRoots: nextRoots }))
+    if (nextRoots.length > prevCount) {
+      pushToast(t.library.folderAdded, 'success')
+    }
+    await scanLibraryDir(libraryCurrentDirRef.current)
+  }, [
+    isAndroid,
+    pushToast,
+    scanLibraryDir,
+    settings.libraryRoots,
+    t.library.folderAdded,
+  ])
+
+  const handleRemoveLibraryRoot = useCallback(
+    async (rootPath: string) => {
+      const nextRoots = await api.removeLibraryRoot(rootPath).catch(() => settings.libraryRoots)
+      setSettings((prev) => ({ ...prev, libraryRoots: nextRoots }))
+      const norm = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
+      const cur = norm(libraryCurrentDirRef.current)
+      const rm = norm(rootPath)
+      const nextDir =
+        cur === rm || cur.startsWith(`${rm}\\`) || cur.startsWith(`${rm}/`)
+          ? ''
+          : libraryCurrentDirRef.current
+      pushToast(t.library.folderRemoved, 'info')
+      await scanLibraryDir(nextDir)
+    },
+    [pushToast, scanLibraryDir, settings.libraryRoots, t.library.folderRemoved],
+  )
+
+  const handlePdfCoverSaved = useCallback(
+    (coverTarget: string, coverUrl: string) => {
+      setLibraryScan((prev) => ({
+        ...prev,
+        entries: prev.entries.map((item) =>
+          item.coverTarget === coverTarget
+            ? { ...item, coverUrl, needsPdfCover: false }
+            : item,
+        ),
+      }))
+      refreshHistory()
+    },
+    [refreshHistory],
+  )
+
   const handleOpenResult = useCallback(
     (res: OpenResult | null) => {
       if (!res) return
@@ -349,6 +437,7 @@ export function App() {
         )
       }
       if (res.active) {
+        setLibraryOpen(false)
         flushProgress()
         setAutoScrollPlaying(false)
         setActiveChapter(res.active)
@@ -449,6 +538,13 @@ export function App() {
         if (loadedPlatform.os === 'android') {
           const initialBattery = api.android.getBatteryInfo()
           if (initialBattery) setBatteryInfo(initialBattery)
+        } else if (loadedSettings.libraryRoots.length > 0) {
+          void api
+            .scanLibrary('')
+            .then((scanRes) => {
+              if (mounted) setLibraryScan(scanRes)
+            })
+            .catch(() => {})
         }
       })
       .catch(() => {})
@@ -531,6 +627,36 @@ export function App() {
       if (mounted) setBatteryInfo(info)
     })
 
+    const unlistenCoverReady = api.onCoverReady((ev) => {
+      if (!mounted) return
+      refreshHistory()
+      setLibraryScan((prev) => ({
+        ...prev,
+        entries: prev.entries.map((item) =>
+          item.path === ev.path || item.coverTarget === ev.path
+            ? { ...item, coverUrl: ev.coverUrl, needsPdfCover: false }
+            : item,
+        ),
+      }))
+      setChapters((prev) =>
+        prev.map((c) => (c.path === ev.path && !c.coverUrl ? { ...c, coverUrl: ev.coverUrl } : c)),
+      )
+      setActiveChapter((prev) => {
+        if (!prev) return prev
+        let changed = false
+        const chapter =
+          prev.chapter.path === ev.path && !prev.chapter.coverUrl
+            ? ((changed = true), { ...prev.chapter, coverUrl: ev.coverUrl })
+            : prev.chapter
+        const siblings = prev.siblings.map((s) =>
+          s.path === ev.path && !s.coverUrl
+            ? ((changed = true), { ...s, coverUrl: ev.coverUrl })
+            : s,
+        )
+        return changed ? { ...prev, chapter, siblings } : prev
+      })
+    })
+
     let resizeTimer: number | null = null
     const handleResize = () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -557,12 +683,21 @@ export function App() {
       unlistenAndroidBack()
       unlistenVolumeKey()
       unlistenBattery()
+      unlistenCoverReady()
       window.removeEventListener('resize', handleResize)
       window.removeEventListener('beforeunload', handleUnload)
       if (resizeTimer !== null) window.clearTimeout(resizeTimer)
       clearAllPendingCloseTimers()
     }
-  }, [clearAllPendingCloseTimers, flushProgress])
+  }, [clearAllPendingCloseTimers, flushProgress, refreshHistory])
+
+  // Refresh Library entries when opening Library view or switching to Sidebar Library tab
+  useEffect(() => {
+    if (isAndroid) return
+    if (libraryOpen || (effectiveSidebarOpen && sidebarTab === 'library')) {
+      void scanLibraryDir(libraryCurrentDirRef.current)
+    }
+  }, [isAndroid, libraryOpen, effectiveSidebarOpen, sidebarTab, scanLibraryDir])
 
   // Sync Wails v3 frameless resizable state when maximized/fullscreen/mobile
   useEffect(() => {
@@ -902,6 +1037,7 @@ export function App() {
   const selectChapter = useCallback(
     async (chapterId: string) => {
       cancelPendingCloseTimer(chapterId)
+      setLibraryOpen(false)
       if (activeChapterRef.current?.chapter.id === chapterId) return
       const prev = activeChapterRef.current
       const prevPage = currentPageRef.current
@@ -940,6 +1076,7 @@ export function App() {
 
   const openSibling = useCallback(
     async (path: string) => {
+      setLibraryOpen(false)
       const prev = activeChapterRef.current
       const prevPage = currentPageRef.current
       const prevRatio = lastScrollRatioRef.current
@@ -1633,6 +1770,7 @@ export function App() {
       const next: ReaderSettings = {
         ...DEFAULT_SETTINGS,
         filters: { ...DEFAULT_FILTERS },
+        libraryRoots: prev.libraryRoots,
         windowWidth: prev.windowWidth,
         windowHeight: prev.windowHeight,
         windowMaximized: prev.windowMaximized,
@@ -1657,9 +1795,20 @@ export function App() {
       if (isAndroid && activeChapterRef.current) {
         await closeAllChapters()
       }
+      refreshHistory()
+      if (!isAndroid) {
+        void scanLibraryDir(libraryCurrentDirRef.current)
+      }
       pushToast(interpolate(t.toasts.cacheCleared, { size: freedLabel }), 'success')
     },
-    [closeAllChapters, isAndroid, pushToast, t.toasts.cacheCleared],
+    [
+      closeAllChapters,
+      isAndroid,
+      pushToast,
+      refreshHistory,
+      scanLibraryDir,
+      t.toasts.cacheCleared,
+    ],
   )
 
   const toggleFullscreen = useCallback(async () => {
@@ -1672,6 +1821,49 @@ export function App() {
       }, 80)
     }
   }, [platformInfo.isMobile])
+
+  const toggleLibraryView = useCallback(() => {
+    if (isAndroid && api.android.hasLibraryBridge()) {
+      setActiveModal((prev) => (prev === 'library' ? 'none' : 'library'))
+      return
+    }
+    if (isFullscreen) {
+      void toggleFullscreen()
+    }
+    setThumbnailsOpen(false)
+    setLibraryOpen((v) => !v)
+  }, [isAndroid, isFullscreen, toggleFullscreen])
+
+  const handleOpenLibraryPath = useCallback(
+    async (path: string) => {
+      if (!path) return
+      flushProgress()
+      setAutoScrollPlaying(false)
+      setLibraryOpen(false)
+      setIsLoadingChapter(true)
+      try {
+        const res = await api.openPaths([path])
+        handleOpenResult(res)
+      } catch {
+        pushToast(t.toasts.openFailed, 'error')
+      } finally {
+        setIsLoadingChapter(false)
+      }
+    },
+    [flushProgress, handleOpenResult, pushToast, t.toasts.openFailed],
+  )
+
+  const handleOpenLibraryItem = useCallback(
+    (item: LibraryEntry) => {
+      if (item.kind === 'series') {
+        setLibraryOpen(true)
+        void scanLibraryDir(item.path)
+      } else {
+        void handleOpenLibraryPath(item.path)
+      }
+    },
+    [handleOpenLibraryPath, scanLibraryDir],
+  )
 
   const toggleSidebarDrawer = useCallback(() => {
     if (isFullscreen) {
@@ -1708,6 +1900,7 @@ export function App() {
     },
     onToggleBookmark: () => void toggleCurrentBookmark(),
     onToggleSidebar: toggleSidebarDrawer,
+    onToggleLibrary: toggleLibraryView,
     onToggleThumbnails: () => setThumbnailsOpen((v) => !v),
     onToggleSettings: () => setSettingsOpen((v) => !v),
     onToggleFullscreen: () => void toggleFullscreen(),
@@ -1725,6 +1918,8 @@ export function App() {
         setMobileSidebarOpen(false)
       } else if (isFullscreen) {
         void toggleFullscreen()
+      } else if (libraryOpen) {
+        setLibraryOpen(false)
       } else if (activeChapter) {
         void closeChapter(activeChapter.chapter.id)
       }
@@ -1746,6 +1941,10 @@ export function App() {
     }
     if (isMobileViewport && mobileSidebarOpen) {
       setMobileSidebarOpen(false)
+      return
+    }
+    if (libraryOpen) {
+      setLibraryOpen(false)
       return
     }
     if (activeChapter) {
@@ -1846,15 +2045,17 @@ export function App() {
         isAndroid={isAndroid}
         isMobileViewport={isMobileViewport}
         canPickFolder={platformInfo.canPickFolder}
-        hasActiveChapter={Boolean(activeChapter)}
+        hasActiveChapter={Boolean(activeChapter) && !libraryOpen}
+        libraryOpen={libraryOpen && !isAndroid}
         mobileHudHidden={mobileHudHidden}
         isMaximized={isMaximized}
         isFullscreen={isFullscreen}
         zenVisible={zenVisible}
         sidebarOpen={effectiveSidebarOpen}
-        activeChapterTitle={activeChapter?.chapter.title}
-        pageLabel={activePageLabel}
+        activeChapterTitle={libraryOpen && !isAndroid ? t.library.title : activeChapter?.chapter.title}
+        pageLabel={libraryOpen && !isAndroid ? undefined : activePageLabel}
         onToggleSidebar={toggleSidebarDrawer}
+        onToggleLibrary={toggleLibraryView}
         onOpenImages={() => void handleOpenImages()}
         onOpenArchives={() => void handleOpenArchives()}
         onOpenPdf={() => void handleOpenPdf()}
@@ -1896,11 +2097,17 @@ export function App() {
           language={settings.language}
           isOpen={effectiveSidebarOpen}
           isMobileViewport={isMobileViewport}
+          isAndroid={isAndroid}
+          canPickFolder={platformInfo.canPickFolder}
           activeTab={sidebarTab}
           onTabChange={setSidebarTab}
           chapters={chapters}
           activeChapter={activeChapter}
           history={history}
+          libraryRoots={settings.libraryRoots}
+          libraryCurrentDir={libraryCurrentDir}
+          libraryEntries={libraryScan.entries}
+          libraryLoading={libraryLoading}
           autoDiscoverSiblings={settings.autoDiscoverSiblings}
           onSelectChapter={(id) => {
             if (isMobileViewport) setMobileSidebarOpen(false)
@@ -1924,12 +2131,45 @@ export function App() {
           onToggleHistoryBookmark={(entry) => void toggleHistoryBookmark(entry)}
           onDeleteHistoryEntry={(entry) => void handleDeleteHistoryEntry(entry)}
           onClearHistory={() => void handleClearHistory()}
+          onAddLibraryRoot={() => void handleAddLibraryRoot()}
+          onOpenLibraryFull={() => {
+            if (isMobileViewport) setMobileSidebarOpen(false)
+            if (isAndroid && api.android.hasLibraryBridge()) {
+              setActiveModal('library')
+            } else {
+              setLibraryOpen(true)
+            }
+          }}
+          onNavigateLibraryDir={(dirPath) => void scanLibraryDir(dirPath)}
+          onOpenLibraryPath={(path) => {
+            if (isMobileViewport) setMobileSidebarOpen(false)
+            void handleOpenLibraryPath(path)
+          }}
+          onPdfCoverSaved={handlePdfCoverSaved}
           onCloseDrawer={() => setMobileSidebarOpen(false)}
         />
 
-        {/* Active Reader / Welcome Workspace Pane */}
+        {/* Active Reader / Library / Welcome Workspace Pane */}
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          {activeChapter ? (
+          {libraryOpen && !isAndroid ? (
+            <LibraryView
+              t={t}
+              language={settings.language}
+              roots={settings.libraryRoots}
+              currentDir={libraryCurrentDir}
+              entries={libraryScan.entries}
+              loading={libraryLoading}
+              errors={libraryScan.errors}
+              hasActiveChapter={Boolean(activeChapter)}
+              onAddRoot={() => void handleAddLibraryRoot()}
+              onRemoveRoot={(root) => void handleRemoveLibraryRoot(root)}
+              onNavigateDir={(dir) => void scanLibraryDir(dir)}
+              onRefresh={() => void scanLibraryDir(libraryCurrentDirRef.current)}
+              onOpenPath={(path) => void handleOpenLibraryPath(path)}
+              onPdfCoverSaved={handlePdfCoverSaved}
+              onBack={() => setLibraryOpen(false)}
+            />
+          ) : activeChapter ? (
             <ReaderViewport
             ref={viewportRef}
             t={t}
@@ -2008,6 +2248,8 @@ export function App() {
           <WelcomeScreen
             t={t}
             history={history}
+            libraryRoots={settings.libraryRoots}
+            libraryPreview={libraryScan.entries}
             isStandaloneBrowser={standaloneBrowser}
             isMobile={platformInfo.isMobile}
             isAndroid={isAndroid}
@@ -2016,6 +2258,13 @@ export function App() {
             onOpenArchives={() => void handleOpenArchives()}
             onOpenPdf={() => void handleOpenPdf()}
             onOpenFolder={() => void handleOpenFolder()}
+            onOpenLibrary={() => {
+              setLibraryOpen(true)
+              void scanLibraryDir('')
+            }}
+            onAddLibraryRoot={() => void handleAddLibraryRoot()}
+            onOpenLibraryItem={handleOpenLibraryItem}
+            onPdfCoverSaved={handlePdfCoverSaved}
             onOpenDemo={() => handleOpenResult(createBrowserDemoResult())}
             onOpenHistoryEntry={(entry) => void handleOpenHistoryEntry(entry)}
             onOpenHistoryTab={() => {
@@ -2032,7 +2281,7 @@ export function App() {
         )}
 
           {/* Floating Reader HUD & Thumbnail Filmstrip scoped to reader pane */}
-          {activeChapter && activeChapter.pages.length > 0 && (
+          {!libraryOpen && activeChapter && activeChapter.pages.length > 0 && (
             <>
               <ThumbnailDrawer
                 t={t}

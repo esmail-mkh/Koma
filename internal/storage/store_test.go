@@ -465,3 +465,44 @@ func TestOrientationLockAndSAFSourcesMigration(t *testing.T) {
 		t.Fatalf("expected cover thumbnail migrated to new ID")
 	}
 }
+
+func TestLibraryRootsPersistenceAndDeduplication(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+
+	rootA := filepath.Join(dir, "Manga")
+	rootB := filepath.Join(dir, "Comics")
+	roots, err := store.AddLibraryRoot(rootA)
+	if err != nil || len(roots) != 1 {
+		t.Fatalf("AddLibraryRoot A failed: err=%v roots=%+v", err, roots)
+	}
+	roots, err = store.AddLibraryRoot(filepath.Join(dir, ".", "Manga"))
+	if err != nil || len(roots) != 1 {
+		t.Fatalf("expected duplicate root deduplicated, got err=%v roots=%+v", err, roots)
+	}
+	roots, err = store.AddLibraryRoot(rootB)
+	if err != nil || len(roots) != 2 {
+		t.Fatalf("AddLibraryRoot B failed: err=%v roots=%+v", err, roots)
+	}
+
+	reloaded, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("reload NewStore failed: %v", err)
+	}
+	got := reloaded.GetSettings().LibraryRoots
+	if len(got) != 2 {
+		t.Fatalf("expected 2 persisted library roots, got %+v", got)
+	}
+	got[0] = "mutated-copy"
+	if reloaded.GetSettings().LibraryRoots[0] == "mutated-copy" {
+		t.Fatalf("expected GetSettings to return defensive copy of LibraryRoots")
+	}
+
+	remaining, err := reloaded.RemoveLibraryRoot(rootA)
+	if err != nil || len(remaining) != 1 || remaining[0] != filepath.Clean(rootB) {
+		t.Fatalf("RemoveLibraryRoot failed: err=%v remaining=%+v", err, remaining)
+	}
+}

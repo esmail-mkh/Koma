@@ -101,22 +101,30 @@ func (e *Engine) serveCoverThumbnail(w http.ResponseWriter, r *http.Request, raw
 		http.NotFound(w, r)
 		return
 	}
-	f, err := os.Open(coverPath)
-	if err != nil {
-		http.NotFound(w, r)
-		return
+	if f, openErr := os.Open(coverPath); openErr == nil {
+		defer f.Close()
+		if stat, statErr := f.Stat(); statErr == nil && !stat.IsDir() {
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Header().Set("Content-Type", "image/jpeg")
+			http.ServeContent(w, r, id+".jpg", stat.ModTime(), f)
+			return
+		}
 	}
-	defer f.Close()
 
-	stat, err := f.Stat()
-	if err != nil || stat.IsDir() {
+	data, mime, ok := e.ResolveCoverBytes(r.Context(), id)
+	if !ok || len(data) == 0 {
 		http.NotFound(w, r)
 		return
 	}
 
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("Content-Type", "image/jpeg")
-	http.ServeContent(w, r, id+".jpg", stat.ModTime(), f)
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	_, _ = w.Write(data)
 }
 
 func (e *Engine) serveDiskImage(w http.ResponseWriter, r *http.Request, ch *loadedChapter, pg internalPage) {
@@ -145,24 +153,51 @@ func (e *Engine) serveDiskImage(w http.ResponseWriter, r *http.Request, ch *load
 }
 
 func (e *Engine) servePDFChunk(w http.ResponseWriter, r *http.Request, chapterID, rawOffset, rawLength string) {
-	ch := e.getChapter(chapterID)
-	if ch == nil || ch.kind != kindPDF {
-		http.NotFound(w, r)
-		return
-	}
-
 	offset, errOff := strconv.ParseInt(rawOffset, 10, 64)
 	length, errLen := strconv.ParseInt(rawLength, 10, 64)
 	if errOff != nil || errLen != nil || offset < 0 || length <= 0 {
 		http.Error(w, "invalid PDF byte range", http.StatusBadRequest)
 		return
 	}
-	if offset >= ch.summary.SizeBytes {
-		http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
-		return
+
+	var data []byte
+	var err error
+	if strings.HasPrefix(chapterID, "libpdf-") {
+		pdfID := strings.TrimPrefix(chapterID, "libpdf-")
+		pdfPath := e.lookupPDFTarget(pdfID)
+		if pdfPath == "" {
+			http.NotFound(w, r)
+			return
+		}
+		f, openErr := os.Open(pdfPath)
+		if openErr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		st, statErr := f.Stat()
+		if statErr != nil || st.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		if offset >= st.Size() {
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		data, err = readFileRangeAt(f, st.Size(), offset, length)
+	} else {
+		ch := e.getChapter(chapterID)
+		if ch == nil || ch.kind != kindPDF {
+			http.NotFound(w, r)
+			return
+		}
+		if offset >= ch.summary.SizeBytes {
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		data, err = ch.readPDFChunk(offset, length)
 	}
 
-	data, err := ch.readPDFChunk(offset, length)
 	if err != nil {
 		http.Error(w, "failed to read PDF chunk", http.StatusInternalServerError)
 		return

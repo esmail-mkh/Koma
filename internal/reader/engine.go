@@ -38,9 +38,16 @@ type Engine struct {
 	order           []string
 	activeChapterID string
 
-	probeSem    chan struct{}
-	prefetchSem chan struct{}
-	coverSem    chan struct{}
+	probeSem        chan struct{}
+	prefetchSem     chan struct{}
+	coverSem        chan struct{}
+	coverTargetMu   sync.RWMutex
+	coverTargets    map[string]string
+	pdfTargets      map[string]string
+	coverInflightMu sync.Mutex
+	coverInflight   map[string]*coverInflightCall
+	coverCallbackMu sync.RWMutex
+	coverReadyFn    func(chapterPath, coverID string)
 	tempMu           sync.RWMutex
 	managedTempRoots []string
 	progressMu  sync.RWMutex
@@ -53,15 +60,18 @@ type Engine struct {
 func NewEngine(store *storage.Store, cacheBudgetBytes int64) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Engine{
-		store:       store,
-		cache:       NewLRUCache(cacheBudgetBytes),
-		chapters:    make(map[string]*loadedChapter),
-		order:       []string{},
-		probeSem:    make(chan struct{}, dimWorkerCount),
-		prefetchSem: make(chan struct{}, 4),
-		coverSem:    make(chan struct{}, 2),
-		baseCtx:     ctx,
-		baseCancel:  cancel,
+		store:         store,
+		cache:         NewLRUCache(cacheBudgetBytes),
+		chapters:      make(map[string]*loadedChapter),
+		order:         []string{},
+		probeSem:      make(chan struct{}, dimWorkerCount),
+		prefetchSem:   make(chan struct{}, 4),
+		coverSem:      make(chan struct{}, 3),
+		coverTargets:  make(map[string]string),
+		pdfTargets:    make(map[string]string),
+		coverInflight: make(map[string]*coverInflightCall),
+		baseCtx:       ctx,
+		baseCancel:    cancel,
 	}
 }
 
@@ -990,6 +1000,14 @@ func (e *Engine) discoverSiblingsForChapter(ch *loadedChapter) []models.SiblingC
 					siblings[i].Completed = true
 				}
 			}
+			if coverID := e.store.HistoryIDForPath(siblings[i].Path); coverID != "" {
+				if siblings[i].SourceType != "pdf" {
+					e.registerCoverTarget(coverID, siblings[i].Path)
+					siblings[i].CoverURL = CoverURLForID(coverID)
+				} else if e.store.HasCover(coverID) {
+					siblings[i].CoverURL = CoverURLForID(coverID)
+				}
+			}
 		}
 	}
 	return siblings
@@ -1194,8 +1212,50 @@ func (e *Engine) hydrateSummary(s models.ChapterSummary) models.ChapterSummary {
 			s.LastPage = lastPage
 			s.LastScrollRatio = scrollRatio
 		}
+		if coverID := e.store.HistoryIDForPath(s.Path); coverID != "" {
+			if s.SourceType != "pdf" {
+				e.registerCoverTarget(coverID, s.Path)
+				s.CoverURL = CoverURLForID(coverID)
+			} else if e.store.HasCover(coverID) {
+				s.CoverURL = CoverURLForID(coverID)
+			}
+		}
 	}
 	return s
+}
+
+// EnrichHistoryCovers registers extractable local non-PDF history paths so missing covers resolve on demand.
+func (e *Engine) EnrichHistoryCovers(entries []models.HistoryEntry) []models.HistoryEntry {
+	if e.store == nil || len(entries) == 0 {
+		return entries
+	}
+	for i := range entries {
+		if entries[i].CoverURL != "" || entries[i].Missing || entries[i].Ephemeral || entries[i].SourceType == "pdf" {
+			continue
+		}
+		target := entries[i].Path
+		if isZipChapterPath(target) {
+			archivePath, _, err := parseZipChapterPath(target)
+			if err != nil {
+				continue
+			}
+			if _, statErr := os.Stat(archivePath); statErr != nil {
+				continue
+			}
+		} else if _, statErr := os.Stat(target); statErr != nil {
+			continue
+		}
+		id := entries[i].ID
+		if id == "" {
+			id = e.store.HistoryIDForPath(target)
+			entries[i].ID = id
+		}
+		if id != "" {
+			e.registerCoverTarget(id, target)
+			entries[i].CoverURL = CoverURLForID(id)
+		}
+	}
+	return entries
 }
 
 func dirHasDirectImage(dirPath string) bool {

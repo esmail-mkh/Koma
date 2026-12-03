@@ -1,23 +1,30 @@
-import React, { useState } from 'react'
+import React from 'react'
 import {
   Bookmark,
   BookOpen,
   Clock,
   FileArchive,
   FileText,
+  Folder,
   FolderOpen,
+  FolderPlus,
   Heart,
   Image as ImageIcon,
   Keyboard,
+  LibraryBig,
   Play,
   Sparkles,
 } from 'lucide-react'
+import { usePdfLibraryCovers } from '../hooks/usePdfLibraryCovers'
 import { formatRelativeTime, interpolate, TranslationStrings } from '../i18n'
-import { HistoryEntry } from '../types/reader'
+import { HistoryEntry, LibraryEntry } from '../types/reader'
+import { CoverThumb } from './CoverThumb'
 
 interface WelcomeScreenProps {
   t: TranslationStrings
   history: HistoryEntry[]
+  libraryRoots: string[]
+  libraryPreview: LibraryEntry[]
   isStandaloneBrowser: boolean
   isMobile: boolean
   isAndroid: boolean
@@ -26,38 +33,15 @@ interface WelcomeScreenProps {
   onOpenArchives: () => void
   onOpenPdf: () => void
   onOpenFolder: () => void
+  onOpenLibrary: () => void
+  onAddLibraryRoot: () => void
+  onOpenLibraryItem: (item: LibraryEntry) => void
+  onPdfCoverSaved: (coverTarget: string, coverUrl: string) => void
   onOpenDemo: () => void
   onOpenHistoryEntry: (entry: HistoryEntry) => void
   onOpenHistoryTab: () => void
   onOpenShortcuts: () => void
   onOpenDonate: () => void
-}
-
-const CoverThumb: React.FC<{
-  coverUrl?: string
-  title: string
-  className?: string
-  iconSize?: string
-}> = ({ coverUrl, title, className = 'h-14 w-10', iconSize = 'h-4 w-4' }) => {
-  const [failed, setFailed] = useState(false)
-  if (coverUrl && !failed) {
-    return (
-      <img
-        src={coverUrl}
-        alt={title}
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className={`${className} shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] object-cover shadow-sm`}
-      />
-    )
-  }
-  return (
-    <div
-      className={`${className} flex shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-gradient-to-br from-indigo-500/20 via-violet-500/15 to-rose-500/20 text-[var(--accent-primary)]`}
-    >
-      <BookOpen className={iconSize} />
-    </div>
-  )
 }
 
 function calcProgressPct(entry: HistoryEntry): number {
@@ -68,6 +52,8 @@ function calcProgressPct(entry: HistoryEntry): number {
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   t,
   history,
+  libraryRoots,
+  libraryPreview,
   isStandaloneBrowser,
   isMobile,
   isAndroid,
@@ -76,6 +62,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenArchives,
   onOpenPdf,
   onOpenFolder,
+  onOpenLibrary,
+  onAddLibraryRoot,
+  onOpenLibraryItem,
+  onPdfCoverSaved,
   onOpenDemo,
   onOpenHistoryEntry,
   onOpenHistoryTab,
@@ -85,6 +75,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const latest =
     history.find((item) => !item.missing || Boolean(item.safTreeUri)) ?? null
   const recent = history.slice(0, 6)
+  const previewItems = libraryPreview.slice(0, 6)
+  const pdfPreviewCovers = usePdfLibraryCovers(
+    previewItems,
+    !isAndroid && previewItems.length > 0,
+    onPdfCoverSaved,
+  )
 
   const folderCard = canPickFolder && (
     <div
@@ -284,6 +280,115 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <Sparkles className="h-4 w-4" />
               <span>{t.welcome.demoTitle}</span>
             </button>
+          </div>
+        )}
+
+        {/* My Library Shelf Section */}
+        {!isAndroid && canPickFolder && (
+          <div
+            className="glass-card mr-fade-up rounded-2xl border border-[var(--glass-border)] p-4"
+            style={{ animationDelay: '220ms' }}
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                <LibraryBig className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span>{t.library.title}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onAddLibraryRoot}
+                  className="ui-transition inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:scale-95"
+                >
+                  <FolderPlus className="h-3 w-3" />
+                  <span>{t.library.addFolder}</span>
+                </button>
+                {libraryRoots.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenLibrary}
+                    className="ui-transition text-xs font-medium text-[var(--accent-primary)] hover:underline active:scale-95"
+                  >
+                    {t.library.viewAll}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {libraryRoots.length === 0 ? (
+              <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-4 text-center sm:flex-row sm:text-start">
+                <p className="max-w-lg text-xs leading-relaxed text-[var(--text-muted)]">
+                  {t.library.emptyDesc}
+                </p>
+                <button
+                  type="button"
+                  onClick={onAddLibraryRoot}
+                  className="ui-transition inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[var(--accent-primary-hover)] active:scale-95"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  <span>{t.library.addFolder}</span>
+                </button>
+              </div>
+            ) : previewItems.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-[var(--border-hairline)] px-4 py-4 text-center text-xs text-[var(--text-muted)]">
+                {t.library.emptyDir}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {previewItems.map((item) => {
+                  const isSeries = item.kind === 'series'
+                  const effectiveCover =
+                    item.coverUrl || (item.pdfId ? pdfPreviewCovers[item.pdfId] : undefined)
+                  const typeBadge = isSeries
+                    ? t.library.seriesBadge
+                    : item.extension
+                      ? item.extension.replace(/^\./, '').toUpperCase()
+                      : 'DIR'
+
+                  return (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={() => onOpenLibraryItem(item)}
+                      title={item.path}
+                      className="group ui-transition flex flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] bg-[var(--bg-subtle)] text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.98]"
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--bg-canvas)]">
+                        <CoverThumb
+                          coverUrl={effectiveCover}
+                          title={item.title}
+                          className="h-full w-full rounded-none border-0 shadow-none transition-transform duration-300 group-hover:scale-[1.03]"
+                          iconSize="h-7 w-7"
+                        />
+                        <span
+                          dir="ltr"
+                          className={`tabular-mono pointer-events-none absolute top-1.5 ltr:left-1.5 rtl:right-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white backdrop-blur-xs ${
+                            isSeries ? 'bg-indigo-600/85' : 'bg-black/65'
+                          }`}
+                        >
+                          {isSeries && <Folder className="h-2.5 w-2.5" />}
+                          <span>{typeBadge}</span>
+                        </span>
+                      </div>
+                      <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
+                        <span className="line-clamp-1 text-xs font-semibold text-[var(--text-primary)]">
+                          {item.title}
+                        </span>
+                        {isSeries ? (
+                          <span className="text-[10px] font-medium text-[var(--accent-primary)]">
+                            {interpolate(t.library.itemsCount, { count: item.itemCount ?? 0 })}
+                          </span>
+                        ) : item.totalPages && item.totalPages > 0 ? (
+                          <span dir="ltr" className="tabular-mono text-[10px] text-[var(--text-muted)]">
+                            {item.totalPages} {t.sidebar.pagesShort}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
 

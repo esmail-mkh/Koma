@@ -651,19 +651,6 @@ func (c *loadedChapter) readPDFChunk(offset, length int64) ([]byte, error) {
 	if c.kind != kindPDF {
 		return nil, fmt.Errorf("chapter is not a PDF")
 	}
-	if offset < 0 || length <= 0 {
-		return nil, fmt.Errorf("invalid PDF chunk range")
-	}
-	if offset >= c.summary.SizeBytes {
-		return nil, io.EOF
-	}
-	if length > pdfMaxStreamChunkSize {
-		length = pdfMaxStreamChunkSize
-	}
-	avail := c.summary.SizeBytes - offset
-	if length > avail {
-		length = avail
-	}
 
 	c.pdfMu.Lock()
 	defer c.pdfMu.Unlock()
@@ -671,8 +658,26 @@ func (c *loadedChapter) readPDFChunk(offset, length int64) ([]byte, error) {
 		return nil, fmt.Errorf("pdf file closed")
 	}
 
+	return readFileRangeAt(c.pdfFile, c.summary.SizeBytes, offset, length)
+}
+
+func readFileRangeAt(f *os.File, fileSize, offset, length int64) ([]byte, error) {
+	if offset < 0 || length <= 0 {
+		return nil, fmt.Errorf("invalid PDF chunk range")
+	}
+	if offset >= fileSize {
+		return nil, io.EOF
+	}
+	if length > pdfMaxStreamChunkSize {
+		length = pdfMaxStreamChunkSize
+	}
+	avail := fileSize - offset
+	if length > avail {
+		length = avail
+	}
+
 	buf := make([]byte, int(length))
-	n, err := c.pdfFile.ReadAt(buf, offset)
+	n, err := f.ReadAt(buf, offset)
 	if err != nil && err != io.EOF {
 		return nil, err
 	}
