@@ -110,8 +110,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 }) => {
   const isRTL = language === 'fa'
   const versionLabel = `v${version}`
+  const isTouchCompact = isMobile && isMobileViewport
+  const overlayHeader = isFullscreen || (isTouchCompact && hasActiveChapter)
+  const floatingMobilePill = overlayHeader && isTouchCompact
+  const headerVisible = isFullscreen
+    ? zenVisible
+    : !(isTouchCompact && hasActiveChapter && mobileHudHidden)
+
   const [openMenuVisible, setOpenMenuVisible] = useState(false)
   const [moreMenuVisible, setMoreMenuVisible] = useState(false)
+  const headerRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const moreRef = useRef<HTMLDivElement>(null)
   const { shouldRender: menuMounted, isEntered: menuEntered } = useAnimatedMount(
@@ -122,6 +130,29 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     moreMenuVisible,
     170,
   )
+
+  useEffect(() => {
+    if (headerVisible) return
+    setOpenMenuVisible(false)
+    setMoreMenuVisible(false)
+    const activeEl = document.activeElement
+    if (activeEl instanceof HTMLElement && headerRef.current?.contains(activeEl)) {
+      activeEl.blur()
+    }
+  }, [headerVisible])
+
+  useEffect(() => {
+    if (!openMenuVisible && !moreMenuVisible) return
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpenMenuVisible(false)
+      setMoreMenuVisible(false)
+    }
+    window.addEventListener('keydown', handleEsc, { capture: true })
+    return () => window.removeEventListener('keydown', handleEsc, { capture: true })
+  }, [openMenuVisible, moreMenuVisible])
 
   useEffect(() => {
     if (!openMenuVisible && !moreMenuVisible) return
@@ -150,8 +181,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       : theme === 'amoled'
         ? t.titleBar.switchToLight
         : t.titleBar.switchToDark
-
-  const isTouchCompact = isMobile && isMobileViewport
 
   const brandAndOpenCluster = (
     <div
@@ -653,12 +682,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     </div>
   )
 
-  const overlayHeader = isFullscreen || (isTouchCompact && hasActiveChapter)
-  const floatingMobilePill = overlayHeader && isTouchCompact
-  const headerVisible = isFullscreen
-    ? zenVisible
-    : !(isTouchCompact && hasActiveChapter && mobileHudHidden)
-
   const centerTitleBlock = activeChapterTitle ? (
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
@@ -684,24 +707,27 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   return (
     <header
+      ref={headerRef}
       dir="ltr"
+      aria-hidden={!headerVisible}
+      inert={!headerVisible || undefined}
       onDoubleClick={isMobile ? undefined : handleHeaderDoubleClick}
       className={`${
         isMobile ? 'wails-no-drag' : 'wails-drag'
-      } isolate z-40 shrink-0 transition-[transform,translate,opacity] duration-200 ${
+      } isolate z-40 shrink-0 transition-[transform,translate,opacity,visibility] duration-200 ${
         floatingMobilePill
           ? `fixed top-[calc(0.5rem+var(--koma-safe-top))] left-2.5 right-2.5 rounded-2xl border border-[var(--glass-border)] ${
               headerVisible
-                ? 'translate-y-0 opacity-100'
-                : 'pointer-events-none -translate-y-[calc(100%+1.75rem)] opacity-0'
+                ? 'visible translate-y-0 opacity-100'
+                : 'invisible pointer-events-none -translate-y-[calc(100%+1.75rem)] opacity-0'
             }`
           : overlayHeader
             ? `fixed top-0 left-0 right-0 w-full border-b border-[var(--glass-border)] ${
                 isMobile ? 'pt-[var(--koma-safe-top)] ' : ''
               }${
                 headerVisible
-                  ? 'translate-y-0 opacity-100'
-                  : 'pointer-events-none -translate-y-full opacity-0'
+                  ? 'visible translate-y-0 opacity-100'
+                  : 'invisible pointer-events-none -translate-y-full opacity-0'
               }`
             : `relative w-full border-b border-[var(--glass-border)] ${
                 isMobile ? 'pt-[var(--koma-safe-top)]' : ''

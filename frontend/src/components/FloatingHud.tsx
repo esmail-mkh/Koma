@@ -268,11 +268,32 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
     (isFullscreen && !zenVisible) || (isMobileViewport && mobileHudHidden)
 
   useEffect(() => {
-    if (hidden) {
-      setSpeedPopoverOpen(false)
-      setJumpOpen(false)
+    if (!hidden) return
+    setSpeedPopoverOpen(false)
+    setJumpOpen(false)
+    isScrubDraggingRef.current = false
+    setScrubPage(null)
+    const activeEl = document.activeElement
+    if (
+      activeEl instanceof HTMLElement &&
+      hudWrapRef.current?.contains(activeEl)
+    ) {
+      activeEl.blur()
     }
   }, [hidden])
+
+  useEffect(() => {
+    if (!jumpOpen && !speedPopoverOpen) return
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setJumpOpen(false)
+      setSpeedPopoverOpen(false)
+    }
+    window.addEventListener('keydown', handleEsc, { capture: true })
+    return () => window.removeEventListener('keydown', handleEsc, { capture: true })
+  }, [jumpOpen, speedPopoverOpen])
 
   useEffect(() => {
     if (!speedPopoverOpen && !jumpOpen) return
@@ -552,22 +573,24 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   return (
     <div
       ref={hudWrapRef}
-      className={`pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center transition-[transform,translate,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      aria-hidden={hidden}
+      inert={hidden || undefined}
+      className={`pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center transition-[transform,translate,opacity,visibility] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         useCompactPill && !isTouchCompact
           ? 'bottom-2 px-1.5 min-[400px]:bottom-3 min-[400px]:px-3'
           : 'bottom-[calc(0.75rem+var(--koma-safe-bottom))] px-2 min-[400px]:px-2.5 sm:bottom-[calc(1rem+var(--koma-safe-bottom))] sm:px-4'
       } ${
-        hidden ? 'translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
+        hidden ? 'invisible translate-y-6 opacity-0' : 'visible translate-y-0 opacity-100'
       }`}
     >
       {useCompactPill ? (
         <div
-          className={`pointer-events-auto relative isolate flex w-full flex-col border border-[var(--glass-border)] ${
+          className={`relative isolate flex w-full flex-col border border-[var(--glass-border)] ${
             isTouchCompact
               ? 'max-w-md gap-1.5 rounded-2xl px-2 py-1.5 min-[400px]:px-3 min-[400px]:py-2'
               : 'max-w-sm gap-1 rounded-xl px-2 py-1.5 min-[400px]:px-2.5'
           } ${
-            hidden ? 'pointer-events-none' : ''
+            hidden ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         >
           <div
@@ -709,10 +732,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         </div>
       ) : (
         <div
-          className={`pointer-events-auto relative isolate flex max-w-full flex-nowrap items-center justify-center rounded-2xl border border-[var(--glass-border)] ${
+          className={`relative isolate flex max-w-full flex-nowrap items-center justify-center rounded-2xl border border-[var(--glass-border)] ${
             hudAvailWidth >= 780 ? 'gap-1.5 px-3 py-2' : 'gap-1 px-2 py-1.5'
           } ${
-            hidden ? 'pointer-events-none' : ''
+            hidden ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         >
           <div
