@@ -2,6 +2,7 @@ package reader
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -51,6 +52,11 @@ type inflightCall struct {
 	err  error
 }
 
+type sharedSevenZip struct {
+	reader *sevenzip.ReadCloser
+	mu     sync.Mutex
+}
+
 type loadedChapter struct {
 	summary models.ChapterSummary
 	kind    sourceKind
@@ -58,16 +64,15 @@ type loadedChapter struct {
 	mu    sync.RWMutex
 	pages []internalPage
 
-	releaseZip  func()
-	zipSiblings []models.SiblingChapter
-	szReader    *sevenzip.ReadCloser
-	szMu        sync.Mutex
-	szSolid     bool
-	szOrder     []int
-	rarManager  *rarManager
-	pdfPath     string
-	pdfFile     *os.File
-	pdfMu       sync.Mutex
+	releaseArchive func()
+	zipSiblings    []models.SiblingChapter
+	szHandle       *sharedSevenZip
+	szSolid        bool
+	szOrder        []int
+	rarManager     *rarManager
+	pdfPath        string
+	pdfFile        *os.File
+	pdfMu          sync.Mutex
 
 	inflightMu sync.Mutex
 	inflight   map[int]*inflightCall
@@ -83,14 +88,8 @@ func (c *loadedChapter) close(cache *LRUCache) {
 	if c.rarManager != nil {
 		c.rarManager.Close()
 	}
-	if c.releaseZip != nil {
-		c.releaseZip()
-	}
-	if c.szReader != nil {
-		c.szMu.Lock()
-		_ = c.szReader.Close()
-		c.szReader = nil
-		c.szMu.Unlock()
+	if c.releaseArchive != nil {
+		c.releaseArchive()
 	}
 	if c.pdfFile != nil {
 		c.pdfMu.Lock()
@@ -201,6 +200,40 @@ func openDiskChapter(parentCtx context.Context, chapterID, path, parentDir, titl
 	}, nil
 }
 
+// detectArchiveFormat sniffs the archive magic bytes (RAR, 7z, ZIP) and falls back to extension.
+// This handles misnamed comic archives such as a RAR archive saved with a .cbz extension.
+func detectArchiveFormat(archivePath, ext string) (sourceKind, error) {
+	f, err := os.Open(archivePath)
+	if err == nil {
+		var hdr [16]byte
+		n, _ := io.ReadFull(f, hdr[:])
+		_ = f.Close()
+		b := hdr[:n]
+		switch {
+		case bytes.HasPrefix(b, []byte{'R', 'a', 'r', '!', 0x1a, 0x07, 0x00}),
+			bytes.HasPrefix(b, []byte{'R', 'a', 'r', '!', 0x1a, 0x07, 0x01, 0x00}):
+			return kindRar, nil
+		case bytes.HasPrefix(b, []byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c}):
+			return kindSevenZip, nil
+		case bytes.HasPrefix(b, []byte{'P', 'K', 0x03, 0x04}),
+			bytes.HasPrefix(b, []byte{'P', 'K', 0x05, 0x06}),
+			bytes.HasPrefix(b, []byte{'P', 'K', 0x07, 0x08}):
+			return kindZip, nil
+		}
+	}
+
+	switch ext {
+	case ".zip", ".cbz":
+		return kindZip, nil
+	case ".7z", ".cb7":
+		return kindSevenZip, nil
+	case ".rar", ".cbr":
+		return kindRar, nil
+	default:
+		return 0, fmt.Errorf("unsupported archive format: %s", ext)
+	}
+}
+
 func openArchiveChapters(parentCtx context.Context, cache *LRUCache, archivePath, parentDir string) ([]*loadedChapter, error) {
 	var folder string
 	if isZipChapterPath(archivePath) {
@@ -212,9 +245,6 @@ func openArchiveChapters(parentCtx context.Context, cache *LRUCache, archivePath
 	}
 	cleanPath := filepath.Clean(archivePath)
 	ext := strings.ToLower(filepath.Ext(cleanPath))
-	if folder != "" && ext != ".zip" {
-		return nil, fmt.Errorf("ZIP chapter path must refer to a ZIP archive")
-	}
 	base := filepath.Base(cleanPath)
 	title := strings.TrimSuffix(base, filepath.Ext(base))
 	if title == "" {
@@ -231,36 +261,32 @@ func openArchiveChapters(parentCtx context.Context, cache *LRUCache, archivePath
 		fileSize = st.Size()
 	}
 
-	if ext == ".zip" || ext == ".cbz" {
-		return openZipChapters(parentCtx, cleanPath, parentDir, title, ext, folder, fileSize)
-	}
-
-	chapterID := makeChapterID("archive", cleanPath)
-	var ch *loadedChapter
-	var err error
-	switch ext {
-	case ".7z", ".cb7":
-		ch, err = openSevenZipChapter(parentCtx, chapterID, cleanPath, parentDir, title, ext, fileSize)
-	case ".rar", ".cbr":
-		ch, err = openRarChapter(parentCtx, cache, chapterID, cleanPath, parentDir, title, ext, fileSize)
-	default:
-		return nil, fmt.Errorf("unsupported archive format: %s", ext)
-	}
+	kind, err := detectArchiveFormat(cleanPath, ext)
 	if err != nil {
 		return nil, err
 	}
-	return []*loadedChapter{ch}, nil
+
+	switch kind {
+	case kindZip:
+		return openZipChapters(parentCtx, cleanPath, parentDir, title, ext, folder, fileSize)
+	case kindSevenZip:
+		return openSevenZipChapters(parentCtx, cleanPath, parentDir, title, ext, folder, fileSize)
+	case kindRar:
+		return openRarChapters(parentCtx, cache, cleanPath, parentDir, title, ext, folder, fileSize)
+	default:
+		return nil, fmt.Errorf("unsupported archive format: %s", ext)
+	}
 }
 
-func openSevenZipChapter(parentCtx context.Context, chapterID, archivePath, parentDir, title, ext string, archiveSize int64) (*loadedChapter, error) {
+type szEntry struct {
+	file       *sevenzip.File
+	archiveOrd int
+}
+
+func openSevenZipChapters(parentCtx context.Context, archivePath, parentDir, title, ext, selectedFolder string, archiveSize int64) ([]*loadedChapter, error) {
 	szr, err := sevenzip.OpenReader(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("open 7z %q: %w", filepath.Base(archivePath), err)
-	}
-
-	type szEntry struct {
-		file       *sevenzip.File
-		archiveOrd int
 	}
 
 	var matched []szEntry
@@ -277,10 +303,6 @@ func openSevenZipChapter(parentCtx context.Context, chapterID, archivePath, pare
 		return nil, fmt.Errorf("no supported images found in %s", filepath.Base(archivePath))
 	}
 
-	sort.Slice(matched, func(i, j int) bool {
-		return NaturalPathLess(matched[i].file.Name, matched[j].file.Name)
-	})
-
 	isSolid := false
 	for _, count := range streamCounts {
 		if count > 1 {
@@ -288,7 +310,38 @@ func openSevenZipChapter(parentCtx context.Context, chapterID, archivePath, pare
 			break
 		}
 	}
+	handle := &sharedSevenZip{reader: szr}
 
+	return splitArchiveChapters(
+		archivePath,
+		parentDir,
+		title,
+		ext,
+		selectedFolder,
+		matched,
+		func(item szEntry) string { return item.file.Name },
+		func(count int) func() {
+			return refCountedClose(count, func() {
+				handle.mu.Lock()
+				if handle.reader != nil {
+					_ = handle.reader.Close()
+					handle.reader = nil
+				}
+				handle.mu.Unlock()
+			})
+		},
+		func(chPath, chParentDir, chTitle string, items []szEntry, release func()) *loadedChapter {
+			return newSevenZipChapter(parentCtx, chPath, chParentDir, chTitle, ext, archiveSize, handle, isSolid, items, release)
+		},
+	)
+}
+
+func newSevenZipChapter(parentCtx context.Context, chapterPath, parentDir, title, ext string, archiveSize int64, handle *sharedSevenZip, isSolid bool, matched []szEntry, release func()) *loadedChapter {
+	sort.Slice(matched, func(i, j int) bool {
+		return NaturalPathLess(matched[i].file.Name, matched[j].file.Name)
+	})
+
+	chapterID := makeChapterID("archive", chapterPath)
 	pages := make([]internalPage, len(matched))
 	type ordPair struct {
 		pageIdx    int
@@ -327,38 +380,35 @@ func openSevenZipChapter(parentCtx context.Context, chapterID, archivePath, pare
 		summary: models.ChapterSummary{
 			ID:         chapterID,
 			Title:      title,
-			Path:       archivePath,
+			Path:       chapterPath,
 			ParentDir:  parentDir,
 			SourceType: "archive",
 			Extension:  ext,
 			PageCount:  len(pages),
 			SizeBytes:  archiveSize,
 		},
-		kind:     kindSevenZip,
-		pages:    pages,
-		szReader: szr,
-		szSolid:  isSolid,
-		szOrder:  szOrder,
-		inflight: make(map[int]*inflightCall),
-		ctx:      ctx,
-		cancel:   cancel,
-	}, nil
+		kind:           kindSevenZip,
+		pages:          pages,
+		releaseArchive: release,
+		szHandle:       handle,
+		szSolid:        isSolid,
+		szOrder:        szOrder,
+		inflight:       make(map[int]*inflightCall),
+		ctx:            ctx,
+		cancel:         cancel,
+	}
 }
 
-func openRarChapter(parentCtx context.Context, cache *LRUCache, chapterID, archivePath, parentDir, title, ext string, archiveSize int64) (*loadedChapter, error) {
+func openRarChapters(parentCtx context.Context, cache *LRUCache, archivePath, parentDir, title, ext, selectedFolder string, archiveSize int64) ([]*loadedChapter, error) {
 	files, err := rardecode.List(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("open rar %q: %w", filepath.Base(archivePath), err)
 	}
 
 	var matched []*rardecode.File
-	hasSolid := false
 	for _, f := range files {
 		if f.IsDir || IsJunkPath(f.Name) || !IsSupportedImage(f.Name) {
 			continue
-		}
-		if f.Solid {
-			hasSolid = true
 		}
 		matched = append(matched, f)
 	}
@@ -366,10 +416,35 @@ func openRarChapter(parentCtx context.Context, cache *LRUCache, chapterID, archi
 		return nil, fmt.Errorf("no supported images found in %s", filepath.Base(archivePath))
 	}
 
+	return splitArchiveChapters(
+		archivePath,
+		parentDir,
+		title,
+		ext,
+		selectedFolder,
+		matched,
+		func(f *rardecode.File) string { return f.Name },
+		func(int) func() { return nil },
+		func(chPath, chParentDir, chTitle string, items []*rardecode.File, _ func()) *loadedChapter {
+			return newRarChapter(parentCtx, cache, archivePath, chPath, chParentDir, chTitle, ext, archiveSize, items)
+		},
+	)
+}
+
+func newRarChapter(parentCtx context.Context, cache *LRUCache, archivePath, chapterPath, parentDir, title, ext string, archiveSize int64, matched []*rardecode.File) *loadedChapter {
 	sort.Slice(matched, func(i, j int) bool {
 		return NaturalPathLess(matched[i].Name, matched[j].Name)
 	})
 
+	hasSolid := false
+	for _, f := range matched {
+		if f.Solid {
+			hasSolid = true
+			break
+		}
+	}
+
+	chapterID := makeChapterID("archive", chapterPath)
 	pages := make([]internalPage, len(matched))
 	for i, f := range matched {
 		pages[i] = internalPage{
@@ -388,7 +463,7 @@ func openRarChapter(parentCtx context.Context, cache *LRUCache, chapterID, archi
 		summary: models.ChapterSummary{
 			ID:         chapterID,
 			Title:      title,
-			Path:       archivePath,
+			Path:       chapterPath,
 			ParentDir:  parentDir,
 			SourceType: "archive",
 			Extension:  ext,
@@ -407,7 +482,7 @@ func openRarChapter(parentCtx context.Context, cache *LRUCache, chapterID, archi
 			ch.setDimensions(pageIdx, w, h)
 		}
 	})
-	return ch, nil
+	return ch
 }
 
 func (c *loadedChapter) readArchivePageBytes(ctx context.Context, cache *LRUCache, idx int) ([]byte, error) {
@@ -482,9 +557,12 @@ func (c *loadedChapter) extractPageUncached(pg internalPage) ([]byte, error) {
 		if pg.szFile == nil {
 			return nil, fmt.Errorf("7z entry %d unavailable", pg.index)
 		}
-		c.szMu.Lock()
-		defer c.szMu.Unlock()
-		if c.szReader == nil {
+		if c.szHandle == nil {
+			return nil, fmt.Errorf("7z archive closed")
+		}
+		c.szHandle.mu.Lock()
+		defer c.szHandle.mu.Unlock()
+		if c.szHandle.reader == nil {
 			return nil, fmt.Errorf("7z archive closed")
 		}
 		rc, err := pg.szFile.Open()

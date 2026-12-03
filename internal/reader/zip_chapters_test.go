@@ -2,10 +2,14 @@ package reader
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 )
 
@@ -148,5 +152,128 @@ func TestZipSingleWrappedChapterKeepsItsArchivePath(t *testing.T) {
 	chapter := result.Active.Chapter
 	if chapter.Path != archive || chapter.Title != "Single" || chapter.PageCount != 3 || chapter.LastPage != 1 {
 		t.Fatalf("existing single ZIP paths and progress must stay valid: %+v", chapter)
+	}
+}
+
+func appendRar4Block(out *bytes.Buffer, htype byte, flags uint16, extra []byte, payload []byte) {
+	headSize := uint16(7 + len(extra))
+	var blk bytes.Buffer
+	blk.WriteByte(htype)
+	_ = binary.Write(&blk, binary.LittleEndian, flags)
+	_ = binary.Write(&blk, binary.LittleEndian, headSize)
+	blk.Write(extra)
+	crc := uint16(crc32.ChecksumIEEE(blk.Bytes()))
+	_ = binary.Write(out, binary.LittleEndian, crc)
+	out.Write(blk.Bytes())
+	if len(payload) > 0 {
+		out.Write(payload)
+	}
+}
+
+func createTestRar4Archive(t *testing.T, archivePath string, entries map[string][]byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	buf.Write([]byte{'R', 'a', 'r', '!', 0x1a, 0x07, 0x00})
+	// Main archive header (0x73, 13 bytes total => 6 bytes extra)
+	appendRar4Block(&buf, 0x73, 0x0000, make([]byte, 6), nil)
+
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		data := entries[name]
+		var extra bytes.Buffer
+		_ = binary.Write(&extra, binary.LittleEndian, uint32(len(data))) // ADD_SIZE (packed size)
+		_ = binary.Write(&extra, binary.LittleEndian, uint32(len(data))) // UNP_SIZE
+		extra.WriteByte(0x03)                                            // HostOS (Unix)
+		_ = binary.Write(&extra, binary.LittleEndian, crc32.ChecksumIEEE(data))
+		_ = binary.Write(&extra, binary.LittleEndian, uint32(0x5a000000)) // DOS time
+		extra.WriteByte(29)                                               // unpack version
+		extra.WriteByte(0x30)                                             // method: store
+		_ = binary.Write(&extra, binary.LittleEndian, uint16(len(name)))
+		_ = binary.Write(&extra, binary.LittleEndian, uint32(0)) // attributes
+		extra.WriteString(name)
+		appendRar4Block(&buf, 0x74, 0x8000, extra.Bytes(), data)
+	}
+	// End of archive block (0x7b)
+	appendRar4Block(&buf, 0x7b, 0x4000, nil, nil)
+
+	if err := os.MkdirAll(filepath.Dir(archivePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMisnamedRarAsCbzMultiChapterOpensAndStreams(t *testing.T) {
+	engine, store := newTestEngine(t)
+	archive := filepath.Join(t.TempDir(), "Berserk V01.cbz")
+	entries := map[string][]byte{
+		"(1-3-The Black Swordsman)/01.webp":    makeWebPBytes(500, 800),
+		"(1-3-The Black Swordsman)/02.webp":    makeWebPBytes(500, 800),
+		"(2-3-The Brand)/01.webp":              makeWebPBytes(600, 800),
+		"(3-3-The Guardians of Desire)/01.jpg": makeWebPBytes(700, 800),
+		"(2-3-The Brand)/Thumbs.db":            []byte("junk"),
+	}
+	createTestRar4Archive(t, archive, entries)
+
+	opened, err := engine.OpenPaths([]string{archive})
+	if err != nil || len(opened.Errors) != 0 || len(opened.Chapters) != 3 || opened.Active == nil {
+		t.Fatalf("expected 3 chapters from RAR-backed CBZ, got err=%v res=%+v", err, opened)
+	}
+	if opened.Active.Chapter.Title != "(1-3-The Black Swordsman)" || len(opened.Active.Siblings) != 3 {
+		t.Fatalf("unexpected active chapter or siblings: %+v", opened.Active)
+	}
+
+	second := opened.Chapters[1]
+	if second.Title != "(2-3-The Brand)" || second.PageCount != 1 {
+		t.Fatalf("unexpected second chapter: %+v", second)
+	}
+	if err := store.UpdateProgress(second.Path, second.Title, second.SourceType, 0, second.PageCount, 0.5); err != nil {
+		t.Fatal(err)
+	}
+
+	switched, err := engine.OpenSiblingChapter(second.Path)
+	if err != nil || switched.Active == nil || switched.Active.Chapter.ID != second.ID {
+		t.Fatalf("switching to second RAR CBZ chapter failed: err=%v res=%+v", err, switched)
+	}
+	rec := httptest.NewRecorder()
+	engine.MediaHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, switched.Active.Pages[0].URL, nil))
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), entries["(2-3-The Brand)/01.webp"]) {
+		t.Fatalf("expected second chapter page bytes from RAR-backed CBZ, got HTTP %d", rec.Code)
+	}
+}
+
+func TestMisnamedZipAsCbrAndMultiChapterCbzOpenCleanly(t *testing.T) {
+	engine, _ := newTestEngine(t)
+	tmp := t.TempDir()
+
+	// ZIP archive saved with .cbr extension.
+	zipAsCbr := filepath.Join(tmp, "Misnamed.cbr")
+	createTestZipArchive(t, zipAsCbr, map[string][]byte{
+		"01.webp": makeWebPBytes(400, 600),
+		"02.webp": makeWebPBytes(400, 600),
+	})
+	resCbr, err := engine.OpenPaths([]string{zipAsCbr})
+	if err != nil || len(resCbr.Errors) != 0 || len(resCbr.Chapters) != 1 || resCbr.Chapters[0].PageCount != 2 {
+		t.Fatalf("expected ZIP saved as .cbr to open cleanly: err=%v res=%+v", err, resCbr)
+	}
+
+	// Genuine ZIP-backed .cbz with multiple chapter folders.
+	if err := engine.CloseAllChapters(); err != nil {
+		t.Fatal(err)
+	}
+	multiCbz := filepath.Join(tmp, "Volume 01.cbz")
+	createTestZipArchive(t, multiCbz, map[string][]byte{
+		"Ch 01/01.webp": makeWebPBytes(400, 600),
+		"Ch 02/01.webp": makeWebPBytes(400, 600),
+	})
+	resCbz, err := engine.OpenPaths([]string{multiCbz})
+	if err != nil || len(resCbz.Errors) != 0 || len(resCbz.Chapters) != 2 {
+		t.Fatalf("expected multi-folder .cbz to yield 2 chapters: err=%v res=%+v", err, resCbz)
 	}
 }

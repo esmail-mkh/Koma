@@ -41,6 +41,20 @@ func parseZipChapterPath(value string) (archivePath, folder string, err error) {
 	return "", "", errors.New("invalid ZIP chapter path")
 }
 
+func refCountedClose(count int, closeFn func()) func() {
+	if count <= 1 {
+		return sync.OnceFunc(closeFn)
+	}
+	var remaining atomic.Int64
+	remaining.Store(int64(count))
+	release := func() {
+		if remaining.Add(-1) == 0 {
+			closeFn()
+		}
+	}
+	return release
+}
+
 func openZipChapters(ctx context.Context, archivePath, parentDir, title, ext, selectedFolder string, archiveSize int64) ([]*loadedChapter, error) {
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
@@ -62,18 +76,39 @@ func openZipChapters(ctx context.Context, archivePath, parentDir, title, ext, se
 		return nil, fmt.Errorf("no supported images found in %s", filepath.Base(archivePath))
 	}
 
-	var groups map[string][]*zip.File
-	var sharedDir string
-	if ext == ".zip" {
-		groups, sharedDir = groupZipChapterFiles(matched)
-	}
+	return splitArchiveChapters(
+		archivePath,
+		parentDir,
+		title,
+		ext,
+		selectedFolder,
+		matched,
+		func(file *zip.File) string { return file.Name },
+		func(count int) func() {
+			return refCountedClose(count, func() { _ = zr.Close() })
+		},
+		func(chPath, chParentDir, chTitle string, files []*zip.File, release func()) *loadedChapter {
+			return newZipChapter(ctx, chPath, chParentDir, chTitle, ext, archiveSize, files, release)
+		},
+	)
+}
+
+func splitArchiveChapters[T any](
+	archivePath, parentDir, title, ext, selectedFolder string,
+	matched []T,
+	nameOf func(T) string,
+	makeRelease func(count int) func(),
+	buildChapter func(chPath, chParentDir, chTitle string, items []T, release func()) *loadedChapter,
+) ([]*loadedChapter, error) {
+	groups, sharedDir := groupArchiveChapterEntries(matched, nameOf)
 	if selectedFolder != "" && len(groups[selectedFolder]) == 0 {
-		_ = zr.Close()
+		if rel := makeRelease(0); rel != nil {
+			rel()
+		}
 		return nil, fmt.Errorf("chapter %q not found in %s", selectedFolder, filepath.Base(archivePath))
 	}
 	if len(groups) == 0 {
-		release := sync.OnceFunc(func() { _ = zr.Close() })
-		ch := newZipChapter(ctx, archivePath, parentDir, title, ext, archiveSize, matched, release)
+		ch := buildChapter(archivePath, parentDir, title, matched, makeRelease(1))
 		return []*loadedChapter{ch}, nil
 	}
 
@@ -98,31 +133,29 @@ func openZipChapters(ctx context.Context, archivePath, parentDir, title, ext, se
 	if selectedFolder != "" {
 		count = 1
 	}
-	var remaining atomic.Int64
-	remaining.Store(int64(count))
-	release := func() {
-		if remaining.Add(-1) == 0 {
-			_ = zr.Close()
-		}
-	}
+	release := makeRelease(count)
 	chapters := make([]*loadedChapter, 0, count)
 	for i, dir := range dirs {
 		if selectedFolder != "" && dir != selectedFolder {
 			continue
 		}
 		sibling := siblings[i]
-		ch := newZipChapter(ctx, sibling.Path, archivePath, sibling.Title, ext, archiveSize, groups[dir], sync.OnceFunc(release))
+		var chRelease func()
+		if release != nil {
+			chRelease = sync.OnceFunc(release)
+		}
+		ch := buildChapter(sibling.Path, archivePath, sibling.Title, groups[dir], chRelease)
 		ch.zipSiblings = siblings
 		chapters = append(chapters, ch)
 	}
 	return chapters, nil
 }
 
-func groupZipChapterFiles(files []*zip.File) (map[string][]*zip.File, string) {
+func groupArchiveChapterEntries[T any](files []T, nameOf func(T) string) (map[string][]T, string) {
 	// Ignore loose cover pages while finding the common wrapper for the chapter folders.
 	var sharedDir string
 	for _, file := range files {
-		parent := path.Dir(strings.ReplaceAll(file.Name, "\\", "/"))
+		parent := path.Dir(strings.ReplaceAll(nameOf(file), "\\", "/"))
 		if parent == "." {
 			continue
 		}
@@ -137,9 +170,9 @@ func groupZipChapterFiles(files []*zip.File) (map[string][]*zip.File, string) {
 		return nil, ""
 	}
 
-	groups := make(map[string][]*zip.File)
+	groups := make(map[string][]T)
 	for _, file := range files {
-		parent := path.Dir(strings.ReplaceAll(file.Name, "\\", "/"))
+		parent := path.Dir(strings.ReplaceAll(nameOf(file), "\\", "/"))
 		dir := sharedDir
 		if parent != "." && parent != sharedDir {
 			relative := parent
@@ -188,11 +221,11 @@ func newZipChapter(parentCtx context.Context, chapterPath, parentDir, title, ext
 			PageCount:  len(pages),
 			SizeBytes:  archiveSize,
 		},
-		kind:       kindZip,
-		pages:      pages,
-		releaseZip: release,
-		inflight:   make(map[int]*inflightCall),
-		ctx:        ctx,
-		cancel:     cancel,
+		kind:           kindZip,
+		pages:          pages,
+		releaseArchive: release,
+		inflight:       make(map[int]*inflightCall),
+		ctx:            ctx,
+		cancel:         cancel,
 	}
 }
