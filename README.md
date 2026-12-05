@@ -55,13 +55,15 @@ Designed from the ground up for effortless long-form reading across desktop and 
 - **Predictive Prefetch & Tiled PDF Rendering**: Backend prefetches the next `6` pages and warms `3` opening pages of the next queued chapter; frontend (`frontend/src/hooks/useImagePreloader.ts`, `frontend/src/pdf/pdfEngine.ts`) preloads the next `6` and previous `2` image pages via `img.decode()` inside a bounded `72`-image handle cache, renders tall Webtoon PDF pages as full-width vertical tiles (`12288px` desktop / `4096px` mobile) with fast JPEG encoding and prioritized visible-page queues, and uses CSS `content-visibility: auto`
 - **Unicode & Persian-Aware Natural Sorting**: `NaturalLess` and `NaturalPathLess` (`internal/reader/sort.go`) compare numeric runs without integer overflow and recognize ASCII (`0–9`), Persian (`۰–۹`), and Arabic-Indic (`٠–٩`) digits across both filenames and folder paths
 
-#### 📚 Library, Chapter Queue, History & Bookmarks
-- **My Library Browser & First-Page Poster Covers**: Add manga/comic root folders once (`libraryRoots`, managed via `LibraryView`, `WelcomeScreen`, `TitleBar`, and the `SidebarDrawer` Library tab, shortcut `L`) to browse series folders, chapter folders, archives (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`), and `.pdf` files with breadcrumbs, search, status filters, sorting, and `Open All Chapters`. Automatically extracts and caches (`covers/`, `220×330` JPEG, plus on-demand PDF.js page-1 rendering) the **first page** of each comic, archive, folder, series, and PDF as its poster thumbnail across the Library, History, Open Chapters, Neighbor Chapters, and matched `AndroidLibraryModal` entries
+#### 📚 Library, Reading Status, Chapter Queue & History
+- **My Library Browser & First-Page Poster Covers**: Add manga/comic root folders once (`libraryRoots`, managed via `LibraryView`, `WelcomeScreen`, `TitleBar`, and the `SidebarDrawer` Library tab, shortcut `L`) to browse series folders, chapter folders, archives (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`), and `.pdf` files with breadcrumbs, search, status/type/bookmark filters, sorting, and `Open All Chapters`. Automatically extracts and caches (`covers/`, `220×330` JPEG, plus on-demand PDF.js page-1 rendering) the **first page** of each comic, archive, folder, series, and PDF as its poster thumbnail across the Library, History, Open Chapters, Neighbor Chapters, and matched `AndroidLibraryModal` entries
+- **Chapter & Series Reading Status (`ReadingStatus`)**: Track titles across `Unread`, `Reading`, `Completed`, `Plan to Read`, and `Dropped` with automatic progress advancement (`Unread`/`Plan`/`Reading` → `Reading` → `Completed`, while preserving manual `Dropped`/`Completed` states), page reset when marked `Unread`, status retention priority in `history.json`, and inline status menus, badges, and filter chips across `LibraryView`, `SidebarDrawer`, and `AndroidLibraryModal`
 - **Multi-Chapter Queue & Undo Close**: Load multiple files, archives, PDFs, or folder chapters at once; filter open chapters by search; view page counts, format badges, and reading progress percentages; close individual chapters (`×`) with a `4.5s` deferred-close **Undo** toast, `Close Others`, or `Close All`
-- **Folder Neighbor Discovery & Read Badges**: Automatically discovers adjacent chapters (`DiscoverSiblings` in `internal/reader/engine.go`) in the same parent directory on desktop (toggleable in Settings) with read/progress indicators
-- **Reading History, Poster Shelf & SAF Recovery**: Persists up to `200` recent entries (`history.json`) deduplicated by normalized path with bookmarked items prioritized on capping, exact `lastPage` and `scrollRatio` resume, a featured **Continue Reading** Spotlight card and `2:3` poster cover shelf on `WelcomeScreen`, search & Bookmarks-only filters, per-entry deletion, two-step clear confirmation, and transparent Android SAF origin re-import (`AssociateSAFSource`) for cleaned temporary entries
+- **Folder Neighbor Discovery & Read Badges**: Automatically discovers adjacent chapters (`DiscoverSiblings` in `internal/reader/engine.go`) in the same parent directory on desktop (toggleable in Settings) with read/status/progress indicators
+- **Reading History, Poster Shelf, Backups & SAF Recovery**: Persists up to `200` recent entries (`history.json`) deduplicated by normalized path with bookmarked and status-tagged items prioritized on capping, exact `lastPage` and `scrollRatio` resume, a featured **Continue Reading** Spotlight card and `2:3` poster cover shelf on `WelcomeScreen`, search & Bookmarks-only filters, per-entry deletion, two-step clear confirmation, versioned JSON **Backup & Restore** (`Export` and `Merge`/`Replace` import on desktop and Android SAF), and transparent Android SAF origin re-import (`AssociateSAFSource`) for cleaned temporary entries
 
 #### 📖 Reading Experience
+- **Per-Series Reader Profiles (`profiles.json`)**: Automatically saves and restores reading mode, direction, fit mode, zoom, solo cover offset, and eye-care image filters per series/comic without affecting global defaults, with an enable toggle (`perSeriesProfiles`) and 1-click Reset Profile control in `SettingsDrawer`
 - **3 Reading Modes & 1-Tap Presets**:
   - **Webtoon**: Continuous vertical strip with `0px` seamless default gap (adjustable `0–40px` in Settings), configurable max content width (`480–1800px` or `Full`), and bottom overscroll **Pull-to-Next Chapter** gesture
   - **Single Page**: Centered single-page reader with direction-aware edge click/tap zones (`< 28%` / `> 72%`) and horizontal touch swipe paging
@@ -95,7 +97,7 @@ Designed from the ground up for effortless long-form reading across desktop and 
 
 ### 💾 Data Storage Paths
 
-Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `history.json` (atomic write-sync-rename via `internal/storage/store.go`), and cached `220×330` cover thumbnails (`covers/`) are persisted inside the application data directory:
+Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `history.json`, `profiles.json` (atomic write-sync-rename via `internal/storage/store.go`, plus optional JSON backup export/import via `SettingsDrawer`), and cached `220×330` cover thumbnails (`covers/`) are persisted inside the application data directory:
 
 | Platform | Resolved Storage Directory | Notes |
 | :--- | :--- | :--- |
@@ -177,7 +179,11 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │       ├── generate_release_notes.py  # Automated CHANGELOG.md + git release notes generator
 │       └── test_generate_release_notes.py # Unit tests for release notes generator
 ├── docs/                              # Bilingual README promo banners (EN & FA)
+├── scripts/
+│   └── bump_version.py                # Single-source VERSION sync/check script across all manifests
+├── AGENTS.md                          # Versioning & build/test guidelines
 ├── CHANGELOG.md                       # Keep a Changelog version history
+├── VERSION                            # Single source of truth for app version
 ├── main.go                            # Wails v3 app bootstrap, /manga-media/ middleware, window hooks
 ├── service.go                         # KomaService Go<->JS bindings, dialogs, file drop & platform info
 ├── Taskfile.yml                       # Root Wails v3 task dispatcher
@@ -199,7 +205,7 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │   │   ├── temp_cleanup.go            # Automatic cleanup of inactive wails-picker / SAF temp files
 │   │   └── zip_chapters.go            # Multi-chapter folder splitting across ZIP, RAR & 7z archives
 │   └── storage/
-│       ├── store.go                   # Atomic settings.json & history.json persistence + migration
+│       ├── store.go                   # Atomic settings.json, history.json, profiles.json & backup export/import
 │       ├── documents_windows.go       # Windows FOLDERID_Documents resolver
 │       ├── documents_other.go         # Linux ($XDG_CONFIG_HOME / ~/Documents) & macOS resolver
 │       └── documents_android.go       # Android internal files directory resolver
@@ -210,7 +216,7 @@ Koma **never extracts manga pages to disk** on desktop. Only `settings.json`, `h
 │       ├── style.css                  # Light/Dark/AMOLED tokens, RTL/LTR rules, glassmorphism & animations
 │       ├── api/wailsBridge.ts         # Wails v3 service bridge + browser preview fallback
 │       ├── pdf/pdfEngine.ts           # PDF.js range-transport tiled canvas renderer & page cache
-│       ├── components/                # TitleBar, LibraryView, CoverThumb, SidebarDrawer, ReaderViewport, FloatingHud & Modals
+│       ├── components/                # TitleBar, LibraryView, CoverThumb, ReadingStatusControl, Drawers, HUD & Modals
 │       ├── hooks/                     # useImagePreloader, usePdfLibraryCovers, useAutoScroll, useKeyboardShortcuts & Swipes
 │       └── i18n/                      # Complete English (en.ts) & Persian (fa.ts) translations
 └── build/
@@ -304,7 +310,7 @@ wails3 task android:package:fat
 
 | Job | Runner | Verification & Outputs |
 | :--- | :--- | :--- |
-| `prepare` | `ubuntu-latest` | Resolves `tag` (`v<version>`) from `release_tag` or `build/config.yml` and guards published releases |
+| `prepare` | `ubuntu-latest` | Runs `bump_version.py --check` & `test_generate_release_notes.py`, resolves `tag` (`v<version>`) from `release_tag` or [`VERSION`](VERSION), and guards published releases |
 | `build-windows` | `windows-latest` | Runs `go test` + `go vet`, builds `Koma-<tag>.exe` & `Koma-<tag>-windows-amd64.zip` |
 | `build-linux` | `ubuntu-24.04` | Installs GTK4 + WebKitGTK 6.0, runs tests/vet, packages `Koma-<tag>-linux-amd64.tar.gz`, `.deb`, `.rpm` |
 | `build-macos` | `macos-latest` | Runs tests/vet, builds universal `.app` (`lipo` + `codesign --verify`), packages `Koma-<tag>-macos-universal.zip` |
@@ -314,7 +320,7 @@ wails3 task android:package:fat
 **Draft Release & Automated Notes Behavior**:
 - **Manual `workflow_dispatch` Options**:
   - `create_draft_release` (`boolean`, default `true`): creates or updates a Draft GitHub Release once all 4 platform builds succeed.
-  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.2.3`); defaults to `v<version>` parsed from [`build/config.yml`](build/config.yml). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
+  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.2.3`); defaults to `v<version>` parsed from [`VERSION`](VERSION). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
 - **Automated Release Notes**: [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) combines exact version highlights from [`CHANGELOG.md`](CHANGELOG.md) (without falling back to `[Unreleased]`), Conventional-Commit grouped `git log` entries since the previous `v*` tag, a `Full Changelog` compare link, and a Downloads & Checksums asset guide, while keeping the release in `draft: true` for review before publishing.
 
 **Android release signing**: GitHub Actions signs with `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` from repository secrets when configured, and falls back to a cached debug keystore when none of those secrets are set (if only some secrets are set, CI stops with an error). Use the same signing key for all permanent updates. Each new workflow run gets a higher Android `versionCode`; for a local release build, set `ANDROID_VERSION_CODE` higher than the version you want to update.
@@ -364,13 +370,15 @@ wails3 task android:package:fat
 - **پیش‌بارگذاری هوشمند و رندر کاشی‌کاری‌شده PDF**: بک‌اند `6` صفحه بعدی و `3` صفحه ابتدایی چپتر بعدی را آماده می‌کند و فرانت‌اند (`frontend/src/hooks/useImagePreloader.ts` و `frontend/src/pdf/pdfEngine.ts`) تا `72` تصویر دیکدشده (`img.decode()`) را برای `6` صفحه پیش‌رو و `2` صفحه قبلی نگه می‌دارد و صفحات بلند وبتون در PDF را با کاشی‌های عمودی تمام‌عرض (`12288px` دسکتاپ / `4096px` موبایل)، کدگذاری سریع JPEG و صف اولویت‌دار صفحهٔ قابل مشاهده رندر می‌کند (همراه با بهینه‌سازی CSS `content-visibility: auto`)
 - **مرتب‌سازی عددی هوشمند با پشتیبانی از اعداد فارسی**: توابع `NaturalLess` و `NaturalPathLess` (`internal/reader/sort.go`) نام فایل‌ها و پوشه‌ها را به‌صورت طبیعی (`ch2` پیش از `ch10`) و با پشتیبانی کامل از ارقام انگلیسی (`0–9`)، فارسی (`۰–۹`) و عربی (`٠–٩`) مرتب می‌کنند
 
-#### 📚 کتابخانه، مدیریت صف چپترها، تاریخچه و نشان‌شده‌ها
-- **بخش کتابخانه (Library) و جلد خودکار از صفحه اول**: افزودن یک‌باره پوشه‌های کتابخانه (`libraryRoots` از طریق `LibraryView`، صفحه خوش‌آمد، نوار عنوان و تب کتابخانه در سایدبار با میانبر `L`) برای مرور سری‌ها، پوشه‌های چپتر، آرشیوها (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`) و فایل‌های `.pdf` همراه با نوار مسیر، جستجو، فیلترهای وضعیت، مرتب‌سازی و دکمه «باز کردن همه چپترها». کوما به‌صورت خودکار **صفحه اول** هر کمیک، آرشیو، پوشه، سری و PDF را استخراج و کش (`covers/` با ابعاد `220×330`) کرده و به‌عنوان تصویر جلد در کتابخانه، تاریخچه، چپترهای باز و هم‌جوار و موارد منطبق در کتابخانه SAF اندروید نمایش می‌دهد
+#### 📚 کتابخانه، وضعیت خواندن، صف چپترها و تاریخچه
+- **بخش کتابخانه (Library) و جلد خودکار از صفحه اول**: افزودن یک‌باره پوشه‌های کتابخانه (`libraryRoots` از طریق `LibraryView`، صفحه خوش‌آمد، نوار عنوان و تب کتابخانه در سایدبار با میانبر `L`) برای مرور سری‌ها، پوشه‌های چپتر، آرشیوها (`.cbz`/`.zip`/`.cbr`/`.rar`/`.cb7`/`.7z`) و فایل‌های `.pdf` همراه با نوار مسیر، جستجو، فیلترهای نوع/وضعیت/نشان‌شده، مرتب‌سازی و دکمه «باز کردن همه چپترها». کوما به‌صورت خودکار **صفحه اول** هر کمیک، آرشیو، پوشه، سری و PDF را استخراج و کش (`covers/` با ابعاد `220×330`) کرده و به‌عنوان تصویر جلد در کتابخانه، تاریخچه، چپترهای باز و هم‌جوار و موارد منطبق در کتابخانه SAF اندروید نمایش می‌دهد
+- **وضعیت خواندن چپتر و سری (`ReadingStatus`)**: پیگیری وضعیت مطالعه در ۵ حالت (`خوانده‌نشده`، `در حال خواندن`، `خوانده‌شده`، `در صف مطالعه`، `رهاشده`) با ارتقای خودکار حین مطالعه (بدون بازنویسی وضعیت‌های دستی `رهاشده` و `خوانده‌شده`)، بازنشانی صفحه با انتخاب `خوانده‌نشده`، اولویت نگهداری در تاریخچه و منوها، نشانگرها و فیلترهای وضعیت در نمای کتابخانه دسکتاپ (`LibraryView`)، سایدبار (`SidebarDrawer`) و کتابخانه اندروید (`AndroidLibraryModal`)
 - **صف چندچپتری و بازگردانی بستن (Undo)**: باز کردن هم‌زمان چندین فایل، آرشیو، PDF یا پوشه، جستجو در چپترها، مشاهده تعداد صفحات، نوع منبع و درصد پیشرفت خواندن، با دکمه بستن تکی (`×`) همراه با اعلان `4.5` ثانیه‌ای «بازگردانی»، `بستن بقیه` و `بستن همه`
-- **شناسایی خودکار چپترهای هم‌جوار (`DiscoverSiblings`)**: یافتن خودکار چپترهای موجود در همان پوشه در نسخه دسکتاپ (قابل تنظیم در بخش تنظیمات) همراه با نشان وضعیت خوانده‌شده و درصد پیشرفت
-- **تاریخچه، قفسه پوستری و بازگشت هوشمند SAF**: ذخیره خودکار تا `200` چپتر اخیر در `history.json` (با اولویت حفظ موارد نشان‌شده)، بازگشت دقیق به آخرین صفحه و نسبت اسکرول (`scrollRatio`)، کارت برجسته «ادامه آخرین مطالعه» و قفسه پوستری `2:3` در صفحه اصلی، جستجو و فیلتر `نشان‌شده‌ها`، حذف تکی و تأیید دومرحله‌ای پاک‌سازی، و بازیابی خودکار مبدا SAF در اندروید (`AssociateSAFSource`) برای فایل‌های موقت پاک‌شده
+- **شناسایی خودکار چپترهای هم‌جوار (`DiscoverSiblings`)**: یافتن خودکار چپترهای موجود در همان پوشه در نسخه دسکتاپ (قابل تنظیم در بخش تنظیمات) همراه با نشان وضعیت، خوانده‌شده و درصد پیشرفت
+- **تاریخچه، قفسه پوستری، پشتیبان‌گیری و بازگشت هوشمند SAF**: ذخیره خودکار تا `200` چپتر اخیر در `history.json` (با اولویت حفظ موارد نشان‌شده و وضعیت‌دار)، بازگشت دقیق به آخرین صفحه و نسبت اسکرول (`scrollRatio`)، کارت برجسته «ادامه آخرین مطالعه» و قفسه پوستری `2:3` در صفحه اصلی، جستجو و فیلتر `نشان‌شده‌ها`، حذف تکی و تأیید دومرحله‌ای پاک‌سازی، **پشتیبان‌گیری و بازیابی کامل JSON** (با حالت‌های ادغام/جایگزینی در دسکتاپ و ذخیره SAF در اندروید) و بازیابی خودکار مبدا SAF در اندروید (`AssociateSAFSource`) برای فایل‌های موقت پاک‌شده
 
 #### 📖 تجربه خواندن و شخصی‌سازی
+- **پروفایل تنظیمات اختصاصی هر سری (`profiles.json`)**: ذخیره و اعمال خودکار حالت مطالعه، جهت ورق‌زدن، تناسب تصویر، زوم، تک‌صفحه‌بودن جلد و فیلترهای محافظ چشم به‌تفکیک هر سری یا کمیک بدون تغییر تنظیمات عمومی، همراه با کلید فعال/غیرفعال‌سازی و بازنشانی تک‌کلیکی پروفایل در بخش تنظیمات (`SettingsDrawer`)
 - **۳ حالت نمایش و پیش‌تنظیم‌های سریع**:
   - **وبتون پیوسته (Webtoon)**: نمایش عمودی با فاصله پیش‌فرض `0px` (قابل تنظیم از `0` تا `40px`)، حداکثر عرض قابل تنظیم (`480px` تا `1800px` یا `تمام عرض`) و ژست کشیدن انتهای چپتر برای رفتن به چپتر بعدی (`Pull-to-Next`)
   - **تک‌صفحه‌ای (Single)**: نمایش متمرکز تک‌صفحه‌ای با نواحی کلیک/لمس راست‌چین و چپ‌چین (`28%` کناری صفحه) و ورق‌زدن لمسی افقی (Swipe)
@@ -404,7 +412,7 @@ wails3 task android:package:fat
 
 ### 💾 مسیر ذخیره اطلاعات
 
-کوما **هیچ صفحه مانگایی را روی دسکتاپ استخراج نمی‌کند**. فقط فایل‌های سبک تنظیمات و تاریخچه (`settings.json` و `history.json` به‌صورت اتمیک در `internal/storage/store.go`) و تصاویر بندانگشتی کش‌شده جلدها (`220×330` در پوشه `covers/`) در مسیر داده برنامه ذخیره می‌شوند:
+کوما **هیچ صفحه مانگایی را روی دسکتاپ استخراج نمی‌کند**. فقط فایل‌های سبک تنظیمات، تاریخچه و پروفایل‌ها (`settings.json`، `history.json` و `profiles.json` به‌صورت اتمیک در `internal/storage/store.go` همراه با امکان خروجی و بازیابی فایل پشتیبان JSON از بخش تنظیمات) و تصاویر بندانگشتی کش‌شده جلدها (`220×330` در پوشه `covers/`) در مسیر داده برنامه ذخیره می‌شوند:
 
 | پلتفرم | مسیر ذخیره داده‌ها | توضیحات |
 | :--- | :--- | :--- |
@@ -486,7 +494,11 @@ wails3 task android:package:fat
 │       ├── generate_release_notes.py  # اسکریپت خودکار تولید توضیحات انتشار از CHANGELOG.md و git
 │       └── test_generate_release_notes.py # تست‌های واحد اسکریپت تولید توضیحات انتشار
 ├── docs/                              # بنرهای معرفی دوزبانه در README (انگلیسی و فارسی)
+├── scripts/
+│   └── bump_version.py                # اسکریپت همگام‌سازی و بررسی یکپارچه شماره نسخه از VERSION
+├── AGENTS.md                          # راهنمای نسخه‌گذاری و بررسی‌های ساخت/تست
 ├── CHANGELOG.md                       # تاریخچه تغییرات نسخه‌ها (Keep a Changelog)
+├── VERSION                            # مرجع واحد شماره نسخه برنامه
 ├── main.go                            # راه‌اندازی Wails v3، میدل‌ویر /manga-media/ و هوک‌های پنجره
 ├── service.go                         # سرویس KomaService متصل به فرانت‌اند، دیالوگ‌ها و اطلاعات پلتفرم
 ├── Taskfile.yml                       # تسک‌فایل اصلی Wails v3
@@ -508,7 +520,7 @@ wails3 task android:package:fat
 │   │   ├── temp_cleanup.go            # پاک‌سازی خودکار فایل‌های موقت غیرفعال wails-picker و SAF
 │   │   └── zip_chapters.go            # تفکیک چپترهای چندگانه و پوشه‌های تودرتو درون فایل‌های ZIP، RAR و 7z
 │   └── storage/
-│       ├── store.go                   # ذخیره‌سازی اتمیک settings.json و history.json و انتقال از نسخه قدیمی
+│       ├── store.go                   # ذخیره‌سازی اتمیک settings.json، history.json و profiles.json + Backup/Restore
 │       ├── documents_windows.go       # مسیریابی FOLDERID_Documents در ویندوز
 │       ├── documents_other.go         # مسیریابی لینوکس و مک‌اواس
 │       └── documents_android.go       # مسیریابی حافظه داخلی اختصاصی اندروید
@@ -519,7 +531,7 @@ wails3 task android:package:fat
 │       ├── style.css                  # توکن‌های رنگ روشن/تاریک/AMOLED، قوانین RTL/LTR و طراحی شیشه‌ای
 │       ├── api/wailsBridge.ts         # پل ارتباطی با Wails v3 و حالت پیش‌نمایش مرورگر
 │       ├── pdf/pdfEngine.ts           # موتور رندر کانواس کاشی‌کاری‌شده PDF.js و کش صفحات
-│       ├── components/                # TitleBar، LibraryView، CoverThumb، SidebarDrawer، FloatingHud و مودال‌ها
+│       ├── components/                # TitleBar، LibraryView، CoverThumb، ReadingStatusControl، کشوها، HUD و مودال‌ها
 │       ├── hooks/                     # هوک‌های پیش‌بارگذاری، جلد PDF، اسکرول خودکار، میانبرها و سوایپ
 │       └── i18n/                      # ترجمه‌های کامل انگلیسی (en.ts) و فارسی (fa.ts)
 └── build/
@@ -613,7 +625,7 @@ wails3 task android:package:fat
 
 | جاب (Job) | اجراکننده | بررسی‌ها و خروجی‌ها |
 | :--- | :--- | :--- |
-| `prepare` | `ubuntu-latest` | تعیین `tag` (`v<version>`) از `release_tag` یا `build/config.yml` و محافظت از انتشارهای نهایی‌شده |
+| `prepare` | `ubuntu-latest` | اجرای `bump_version.py --check` و `test_generate_release_notes.py`، تعیین `tag` (`v<version>`) از `release_tag` یا [`VERSION`](VERSION) و محافظت از انتشارهای نهایی‌شده |
 | `build-windows` | `windows-latest` | اجرای `go test` و `go vet`، ساخت `Koma-<tag>.exe` و `Koma-<tag>-windows-amd64.zip` |
 | `build-linux` | `ubuntu-24.04` | نصب GTK4 و WebKitGTK 6.0، اجرای تست‌ها، تولید `Koma-<tag>-linux-amd64.tar.gz`، `.deb` و `.rpm` |
 | `build-macos` | `macos-latest` | اجرای تست‌ها، ساخت باندل یونیورسال با بررسی `lipo` و `codesign`، تولید `Koma-<tag>-macos-universal.zip` |
@@ -623,7 +635,7 @@ wails3 task android:package:fat
 **جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:
 - **گزینه‌های اجرای دستی (`workflow_dispatch`)**:
   - `create_draft_release` (بولی، پیش‌فرض `true`): پس از موفقیت هر ۴ ساخت، یک پیش‌نویس انتشار (Draft Release) در گیت‌هاب ایجاد یا به‌روزرسانی می‌کند.
-  - `release_tag` (رشته، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.2.3`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`build/config.yml`](build/config.yml) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
+  - `release_tag` (`رشته`، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.2.3`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`VERSION`](VERSION) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
 - **تولید خودکار توضیحات نسخه**: اسکریپت [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) بخش دقیق نسخه از [`CHANGELOG.md`](CHANGELOG.md) (بدون بازگشت به `[Unreleased]`)، کامیت‌های دسته‌بندی‌شده از تگ قبلی تا `HEAD`، لینک مقایسه تغییرات و راهنمای فایل‌های دانلود و چک‌سام‌ها را آماده کرده و در پیش‌نویس (`draft: true`) قرار می‌دهد تا پیش از انتشار نهایی بررسی شود.
 
 **امضای نسخهٔ انتشار اندروید**: گیت‌هاب اکشنز در صورت تنظیم سکرت‌های `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` و `ANDROID_KEY_PASSWORD` در مخزن از کلید اصلی شما استفاده می‌کند و اگر هیچ‌کدام تنظیم نشده باشند، به‌صورت خودکار از کلید دیباگ (همراه با کش گیت‌هاب اکشنز) استفاده می‌کند (در صورت ناقص بودن سکرت‌ها، بیلد با خطا متوقف می‌شود). برای پایداری دائمی امضا در همهٔ به‌روزرسانی‌ها از یک keystore ثابت استفاده کنید. هر اجرای جدید گردش کار `versionCode` بالاتری می‌گیرد؛ برای ساخت نسخهٔ انتشار به‌صورت محلی، `ANDROID_VERSION_CODE` را بالاتر از شمارهٔ نسخه‌ای که می‌خواهید به‌روزرسانی کنید تنظیم کنید.
