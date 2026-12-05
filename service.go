@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -19,14 +20,18 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+//go:embed VERSION
+var embeddedAppVersion string
+
 const (
 	appName        = "Koma"
-	appVersion     = "1.2.2"
 	appAuthor      = "E.MKH"
 	appGithubURL   = "https://github.com/esmail-mkh"
 	appTelegramURL = "https://t.me/EsMailMKH"
 	appDonateURL   = "https://daramet.com/esmailmkh"
 )
+
+var appVersion = strings.TrimSpace(embeddedAppVersion)
 
 // KomaService exposes the backend API bound to the Wails v3 frontend.
 type KomaService struct {

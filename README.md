@@ -30,7 +30,7 @@
   <img src="docs/koma-banner-en.webp" alt="Koma — Manga, Webtoon & Comic Reader Banner" width="100%" />
 </p>
 
-**Koma** (`v1.2.2`, `com.esmailmkh.koma`) is a fast, offline Manga, Manhwa, Webtoon, Comic, and PDF Reader built with **Go 1.26**, **Wails v3.1.0**, **React 19**, **TypeScript**, and **Tailwind CSS v3**.
+**Koma** (`v1.2.3`, `com.esmailmkh.koma`) is a fast, offline Manga, Manhwa, Webtoon, Comic, and PDF Reader built with **Go 1.26**, **Wails v3.1.0**, **React 19**, **TypeScript**, and **Tailwind CSS v3**.
 
 Designed from the ground up for effortless long-form reading across desktop and Android, Koma opens folders, comic archives, and PDFs directly from disk and memory without unpacking temporary images to your drive—combining instant startup, smooth scroll anchoring, eye-care filters, a Glassmorphism UI across `Dark`, `AMOLED`, and `Light` themes, and a bilingual English (`LTR`) / Persian (`RTL`) interface.
 
@@ -314,7 +314,7 @@ wails3 task android:package:fat
 **Draft Release & Automated Notes Behavior**:
 - **Manual `workflow_dispatch` Options**:
   - `create_draft_release` (`boolean`, default `true`): creates or updates a Draft GitHub Release once all 4 platform builds succeed.
-  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.2.2`); defaults to `v<version>` parsed from [`build/config.yml`](build/config.yml). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
+  - `release_tag` (`string`, default `''`): optional tag name (e.g., `v1.2.3`); defaults to `v<version>` parsed from [`build/config.yml`](build/config.yml). When `release_tag` is left empty, CI queries the GitHub Releases API and stops with an error if a **published** non-draft release already exists for that tag so manual reruns never un-publish a live release.
 - **Automated Release Notes**: [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) combines exact version highlights from [`CHANGELOG.md`](CHANGELOG.md) (without falling back to `[Unreleased]`), Conventional-Commit grouped `git log` entries since the previous `v*` tag, a `Full Changelog` compare link, and a Downloads & Checksums asset guide, while keeping the release in `draft: true` for review before publishing.
 
 **Android release signing**: GitHub Actions signs with `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` from repository secrets when configured, and falls back to a cached debug keystore when none of those secrets are set (if only some secrets are set, CI stops with an error). Use the same signing key for all permanent updates. Each new workflow run gets a higher Android `versionCode`; for a local release build, set `ANDROID_VERSION_CODE` higher than the version you want to update.
@@ -339,7 +339,7 @@ wails3 task android:package:fat
   <img src="docs/koma-banner-fa.webp" alt="بنر معرفی برنامه کوما (Koma)" width="100%" />
 </p>
 
-**کوما (Koma)** (نسخه `1.2.2`، شناسه `com.esmailmkh.koma`) یک مانگاخوان، وبتون‌خوان، کمیک‌خوان و PDFخوان آفلاین و پرسرعت است که با **Go 1.26**، **Wails v3.1.0**، **React 19**، **TypeScript** و **Tailwind CSS v3** توسعه یافته است.
+**کوما (Koma)** (نسخه `1.2.3`، شناسه `com.esmailmkh.koma`) یک مانگاخوان، وبتون‌خوان، کمیک‌خوان و PDFخوان آفلاین و پرسرعت است که با **Go 1.26**، **Wails v3.1.0**، **React 19**، **TypeScript** و **Tailwind CSS v3** توسعه یافته است.
 
 کوما با تمرکز بر سرعت، تمرکز و خواندن طولانی‌مدت روی دسکتاپ و اندروید طراحی شده است. تصاویر، آرشیوها و فایل‌های PDF بدون استخراج فایل موقت روی حافظه ذخیره‌سازی، مستقیماً از رم و دیسک استریم می‌شوند و امکاناتی مانند چیدمان پیوسته `0px` وبتون، اسکرول خودکار نرم، فیلترهای محافظ چشم، طراحی شیشه‌ای (Glassmorphism) در پوسته‌های تاریک، `AMOLED` و روشن، و رابط کاربری دوزبانه فارسی (راست‌به‌چپ با فونت آفلاین `Vazirmatn`) و انگلیسی را در اختیار شما می‌گذارد.
 
@@ -623,7 +623,7 @@ wails3 task android:package:fat
 **جزئیات پیش‌نویس انتشار و تولید خودکار توضیحات**:
 - **گزینه‌های اجرای دستی (`workflow_dispatch`)**:
   - `create_draft_release` (بولی، پیش‌فرض `true`): پس از موفقیت هر ۴ ساخت، یک پیش‌نویس انتشار (Draft Release) در گیت‌هاب ایجاد یا به‌روزرسانی می‌کند.
-  - `release_tag` (رشته، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.2.2`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`build/config.yml`](build/config.yml) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
+  - `release_tag` (رشته، پیش‌فرض خالی `''`): نام تگ دلخواه (مثلاً `v1.2.3`)؛ در صورت خالی بودن به‌طور خودکار از `v<version>` در [`build/config.yml`](build/config.yml) خوانده می‌شود. اگر `release_tag` خالی باشد و از قبل یک انتشار نهایی‌شده (غیرپیش‌نویس) برای آن تگ وجود داشته باشد، جاب با خطا متوقف می‌شود تا اجرای دستی باعث بازگشت نسخه منتشرشده به حالت پیش‌نویس نشود.
 - **تولید خودکار توضیحات نسخه**: اسکریپت [`.github/scripts/generate_release_notes.py`](.github/scripts/generate_release_notes.py) بخش دقیق نسخه از [`CHANGELOG.md`](CHANGELOG.md) (بدون بازگشت به `[Unreleased]`)، کامیت‌های دسته‌بندی‌شده از تگ قبلی تا `HEAD`، لینک مقایسه تغییرات و راهنمای فایل‌های دانلود و چک‌سام‌ها را آماده کرده و در پیش‌نویس (`draft: true`) قرار می‌دهد تا پیش از انتشار نهایی بررسی شود.
 
 **امضای نسخهٔ انتشار اندروید**: گیت‌هاب اکشنز در صورت تنظیم سکرت‌های `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` و `ANDROID_KEY_PASSWORD` در مخزن از کلید اصلی شما استفاده می‌کند و اگر هیچ‌کدام تنظیم نشده باشند، به‌صورت خودکار از کلید دیباگ (همراه با کش گیت‌هاب اکشنز) استفاده می‌کند (در صورت ناقص بودن سکرت‌ها، بیلد با خطا متوقف می‌شود). برای پایداری دائمی امضا در همهٔ به‌روزرسانی‌ها از یک keystore ثابت استفاده کنید. هر اجرای جدید گردش کار `versionCode` بالاتری می‌گیرد؛ برای ساخت نسخهٔ انتشار به‌صورت محلی، `ANDROID_VERSION_CODE` را بالاتر از شمارهٔ نسخه‌ای که می‌خواهید به‌روزرسانی کنید تنظیم کنید.

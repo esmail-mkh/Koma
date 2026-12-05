@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-05
+
+### Changed
+- **Single-Source Version Management (`VERSION` + `scripts/bump_version.py`)**: Centralized the application version in `VERSION` (embedded via `//go:embed VERSION` in `service.go`, injected via `__APP_VERSION__` in `frontend/vite.config.ts`, read by `build/android/app/build.gradle` and `.github/workflows/build.yml`) and added `scripts/bump_version.py` (`--patch`/`--minor`/`--major`/`--sync`/`--check`) to keep all platform manifests (`build/config.yml`, macOS `Info*.plist`, Linux `nfpm.yaml`, Windows `info.json`/MSIX/NSIS/manifest, `README.md`, and `CHANGELOG.md`) synchronized; bumped the release version from `1.2.2` to `1.2.3` (Android fallback `versionCode` `4` → `5`).
+
+### Fixed
+- **Android Auto-Scroll Stopping on HUD Toggle Tap**: Replaced immediate `touchstart` cancellation in `useAutoScroll` (`frontend/src/hooks/useAutoScroll.ts`) with touch-movement tracking (`TOUCH_SCROLL_SLOP_PX = 12`) so tapping the reader to hide or show the HUD on Android keeps auto-scroll running while manual touch drags/scrolls still interrupt it, and scoped the `pointerdown` scrollbar edge check to `mouse` pointers (handling both RTL and LTR scrollbars) so edge taps on touch screens do not stop auto-scroll.
+
+### 🇮🇷 فارسی
+
+#### 🔄 تغییرات
+- **مدیریت متمرکز شماره نسخه (`VERSION` و `scripts/bump_version.py`)**: متمرکزسازی نسخه برنامه در فایل `VERSION` (خوانده‌شده به‌صورت خودکار توسط `service.go` با `go:embed`، `frontend/vite.config.ts`، Gradle اندروید و گردش کار GitHub Actions) و افزودن اسکریپت `scripts/bump_version.py` برای همگام‌سازی و بررسی خودکار تمامی فایل‌های نسخه و بسته‌بندی پلتفرم‌ها؛ ارتقای نسخه برنامه از `1.2.2` به `1.2.3` (و `versionCode` پیش‌فرض اندروید از `4` به `5`) برای انتشار.
+
+#### 🐛 رفع باگ‌ها
+- **جلوگیری از توقف اسکرول خودکار هنگام مخفی‌کردن HUD در اندروید**: جایگزینی توقف فوری روی `touchstart` در `useAutoScroll` (`frontend/src/hooks/useAutoScroll.ts`) با تشخیص جابه‌جایی واقعی لمس (`> 12px`) تا تپ برای مخفی یا نمایش دادن HUD روی اندروید باعث قطع اسکرول خودکار نشود و اسکرول دستی کاربر همچنان آن را متوقف کند؛ همچنین بررسی ناحیه اسکرول‌بار در `pointerdown` به اشاره ماوس (در هر دو حالت RTL و LTR) محدود شد تا تپ نزدیک لبه صفحه در موبایل باعث توقف نشود.
+
 ## [1.2.2] - 2026-12-03
 
 ### Added
@@ -159,7 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **اصلاح محدودهٔ کلیک دکمه‌های نوار عنوان**: جلوگیری از کوچک‌شدن ناحیهٔ کلیک در حالت `:active` و تداخل حاشیهٔ تغییر اندازهٔ پنجرهٔ بدون قاب Wails، تا دکمه‌های Minimize، Maximize/Restore و Close در تمام لبه‌ها و گوشه‌ها به‌درستی عمل کنند.
 - **سازگاری کامل با WebView اندروید ۱۰**: تنظیم خروجی CSS و JS فرانت‌اند برای Chrome 74 به بالا (`Tailwind CSS v3`، مقدار جایگزین `vh` برای `dvh`، کلاس‌های فیزیکی `[dir="ltr"]`/`[dir="rtl"]` و ترنسپایل ES2019) تا استایل‌ها و دکمه‌ها روی نسخه‌های قدیمی‌تر WebView اندروید ۱۰ بدون نقص نمایش داده شوند.
 
-[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/esmail-mkh/Koma/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/esmail-mkh/Koma/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/esmail-mkh/Koma/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/esmail-mkh/Koma/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/esmail-mkh/Koma/compare/v1.1.0...v1.2.0

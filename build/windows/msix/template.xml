@@ -17,7 +17,7 @@
         PackageDisplayName="Koma"
         PublisherName="CN=EMKH_Apps"
         PublisherDisplayName="EMKH_Apps"
-        Version="1.2.2.0"
+        Version="1.2.3.0"
         PackageDescription="Fast offline Manga &amp; Comic Reader">
         <Capabilities>
             <Capability Name="runFullTrust" />

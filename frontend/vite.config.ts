@@ -72,8 +72,16 @@ function pdfjsStaticAssetsPlugin(): Plugin {
   }
 }
 
+const rootVersionPath = resolve(__dirname, '../VERSION')
+const appVersion = existsSync(rootVersionPath)
+  ? readFileSync(rootVersionPath, 'utf-8').trim() || '1.2.3'
+  : '1.2.3'
+
 // https://vitejs.dev/config/
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   server: {
     host: '127.0.0.1',
     port: Number(process.env.WAILS_VITE_PORT) || 9245,

@@ -9,7 +9,7 @@ on:
         required: false
         default: true
       release_tag:
-        description: 'Optional release tag name (e.g. v1.2.2); defaults to v<version> from build/config.yml'
+        description: 'Optional release tag name (e.g. v1.2.3); defaults to v<version> from VERSION'
         type: string
         required: false
         default: ''
@@ -36,8 +36,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify release notes generator
-        run: python3 .github/scripts/test_generate_release_notes.py
+      - name: Verify release notes generator and version sync
+        run: |
+          python3 .github/scripts/test_generate_release_notes.py
+          python3 scripts/bump_version.py --check
 
       - name: Resolve release tag and guard published releases
         id: meta
@@ -63,6 +65,11 @@ jobs:
           raw = os.environ.get("INPUT_RELEASE_TAG", "").strip()
           while len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
               raw = raw[1:-1].strip()
+
+          if not raw:
+              version_file = pathlib.Path("VERSION")
+              if version_file.is_file():
+                  raw = version_file.read_text(encoding="utf-8").strip()
 
           if not raw:
               cfg_text = pathlib.Path("build/config.yml").read_text(encoding="utf-8")
@@ -121,7 +128,7 @@ jobs:
                 if [ "${API_OUTPUT}" = "false" ]; then
                   if [ "${RELEASE_TAG_WAS_EMPTY}" = "true" ]; then
                     SHOULD_RELEASE="false"
-                    echo "::warning::A published (non-draft) GitHub Release already exists for '${TAG}' (defaulted from build/config.yml). Continuing with all 4 platform builds and skipping Draft Release creation; bump info.version in build/config.yml or pass a new release_tag to publish a new release."
+                    echo "::warning::A published (non-draft) GitHub Release already exists for '${TAG}' (defaulted from VERSION / build/config.yml). Continuing with all 4 platform builds and skipping Draft Release creation; bump VERSION (via scripts/bump_version.py) or pass a new release_tag to publish a new release."
                     {
                       echo "### Release Notice"
                       echo ""
