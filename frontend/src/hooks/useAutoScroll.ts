@@ -62,18 +62,75 @@ export function useAutoScroll({
     accRef.current = 0
     lastTimeRef.current = performance.now()
 
+    const TOUCH_SCROLL_SLOP_PX = 12
+    let activeTouch: { id: number; startX: number; startY: number } | null = null
+
     const handleManualInterrupt = () => {
       onStopRef.current()
     }
 
-    const handlePointerDown = (e: PointerEvent) => {
-      if (e.button === 1 || e.offsetX > container.clientWidth - 18) {
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        activeTouch = null
+        return
+      }
+      const touch = e.touches[0]
+      activeTouch = {
+        id: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+      }
+    }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!activeTouch || e.touches.length !== 1) return
+      const touch = Array.from(e.touches).find((t) => t.identifier === activeTouch?.id)
+      if (!touch) return
+      const dx = touch.clientX - activeTouch.startX
+      const dy = touch.clientY - activeTouch.startY
+      // Only stop auto-scroll on an actual touch drag/scroll, not a tap to toggle the HUD.
+      if (Math.hypot(dx, dy) > TOUCH_SCROLL_SLOP_PX) {
+        activeTouch = null
         onStopRef.current()
       }
     }
 
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        activeTouch = null
+        return
+      }
+      if (
+        activeTouch &&
+        Array.from(e.changedTouches).some((t) => t.identifier === activeTouch?.id)
+      ) {
+        activeTouch = null
+      }
+    }
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.button === 1) {
+        onStopRef.current()
+        return
+      }
+      if (e.pointerType === 'mouse') {
+        const rect = container.getBoundingClientRect()
+        const relX = e.clientX - rect.left
+        const isRtl = getComputedStyle(container).direction === 'rtl'
+        const onScrollbar = isRtl
+          ? relX >= 0 && relX < 18
+          : relX > container.clientWidth - 18
+        if (onScrollbar) {
+          onStopRef.current()
+        }
+      }
+    }
+
     container.addEventListener('wheel', handleManualInterrupt, { passive: true })
-    container.addEventListener('touchstart', handleManualInterrupt, { passive: true })
+    container.addEventListener('touchstart', handleTouchStart, { passive: true })
+    container.addEventListener('touchmove', handleTouchMove, { passive: true })
+    container.addEventListener('touchend', handleTouchEnd, { passive: true })
+    container.addEventListener('touchcancel', handleTouchEnd, { passive: true })
     container.addEventListener('pointerdown', handlePointerDown, { passive: true })
 
     const step = (now: number) => {
@@ -110,7 +167,10 @@ export function useAutoScroll({
         rafRef.current = null
       }
       container.removeEventListener('wheel', handleManualInterrupt)
-      container.removeEventListener('touchstart', handleManualInterrupt)
+      container.removeEventListener('touchstart', handleTouchStart)
+      container.removeEventListener('touchmove', handleTouchMove)
+      container.removeEventListener('touchend', handleTouchEnd)
+      container.removeEventListener('touchcancel', handleTouchEnd)
       container.removeEventListener('pointerdown', handlePointerDown)
     }
   }, [enabled, isPlaying])
