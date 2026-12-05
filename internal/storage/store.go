@@ -20,21 +20,31 @@ import (
 const (
 	// DefaultMaxHistoryEntries bounds persisted reading history size.
 	DefaultMaxHistoryEntries = 200
-	appCompanyDir            = "EMKH_Apps"
-	appDataDirName           = "Koma"
-	legacyAppDataDirName     = "MangaReader"
-	settingsFileName         = "settings.json"
-	historyFileName          = "history.json"
-	coversDirName            = "covers"
+	// DefaultMaxSeriesProfiles bounds persisted per-series reader profiles.
+	DefaultMaxSeriesProfiles = 500
+	// BackupFormat identifies serialized Koma backup snapshots.
+	BackupFormat = "koma-backup"
+	// BackupSchemaVersion is the current backup JSON schema version.
+	BackupSchemaVersion = 1
+
+	appCompanyDir        = "EMKH_Apps"
+	appDataDirName       = "Koma"
+	legacyAppDataDirName = "MangaReader"
+	settingsFileName     = "settings.json"
+	historyFileName      = "history.json"
+	profilesFileName     = "profiles.json"
+	coversDirName        = "covers"
 )
 
-// Store manages atomic JSON persistence for settings and reading history.
+// Store manages atomic JSON persistence for settings, reading history, and per-series profiles.
 type Store struct {
-	mu         sync.RWMutex
-	dataDir    string
-	maxHistory int
-	settings   models.ReaderSettings
-	history    []models.HistoryEntry
+	mu          sync.RWMutex
+	dataDir     string
+	maxHistory  int
+	maxProfiles int
+	settings    models.ReaderSettings
+	history     []models.HistoryEntry
+	profiles    map[string]models.SeriesProfile
 }
 
 // ResolveDataDir resolves Documents/EMKH_Apps/Koma.
@@ -70,16 +80,21 @@ func NewStore(dataDir string) (*Store, error) {
 	}
 
 	s := &Store{
-		dataDir:    cleanDir,
-		maxHistory: DefaultMaxHistoryEntries,
-		settings:   models.DefaultReaderSettings(),
-		history:    []models.HistoryEntry{},
+		dataDir:     cleanDir,
+		maxHistory:  DefaultMaxHistoryEntries,
+		maxProfiles: DefaultMaxSeriesProfiles,
+		settings:    models.DefaultReaderSettings(),
+		history:     []models.HistoryEntry{},
+		profiles:    make(map[string]models.SeriesProfile),
 	}
 
 	if err := s.loadSettingsFromDisk(); err != nil {
 		return nil, err
 	}
 	if err := s.loadHistoryFromDisk(); err != nil {
+		return nil, err
+	}
+	if err := s.loadProfilesFromDisk(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -219,6 +234,7 @@ func (s *Store) GetHistory() []models.HistoryEntry {
 			id = hashPathID(normalizePathKey(out[i].Path))
 			out[i].ID = id
 		}
+		out[i].ReadingStatus = EffectiveReadingStatus(out[i])
 		if s.HasCover(id) {
 			out[i].CoverURL = "/manga-media/cover/" + id + ".jpg"
 		}
@@ -303,22 +319,24 @@ func (s *Store) UpdateProgress(path, title, sourceType string, page, totalPages 
 		if isWailsPickerPath(cleanPath) {
 			entry.Ephemeral = true
 		}
+		entry.ReadingStatus = autoAdvanceReadingStatus(entry.ReadingStatus, page, totalPages, scrollRatio)
 		updated[idx] = entry
 	} else {
 		if strings.TrimSpace(title) == "" {
 			title = filepath.Base(cleanPath)
 		}
 		updated = append(updated, models.HistoryEntry{
-			ID:          hashPathID(key),
-			Title:       title,
-			Path:        cleanPath,
-			SourceType:  sourceType,
-			LastPage:    page,
-			TotalPages:  totalPages,
-			ScrollRatio: scrollRatio,
-			UpdatedAt:   now,
-			Bookmarked:  false,
-			Ephemeral:   isWailsPickerPath(cleanPath),
+			ID:            hashPathID(key),
+			Title:         title,
+			Path:          cleanPath,
+			SourceType:    sourceType,
+			LastPage:      page,
+			TotalPages:    totalPages,
+			ScrollRatio:   scrollRatio,
+			UpdatedAt:     now,
+			Bookmarked:    false,
+			ReadingStatus: autoAdvanceReadingStatus("", page, totalPages, scrollRatio),
+			Ephemeral:     isWailsPickerPath(cleanPath),
 		})
 	}
 
@@ -404,6 +422,119 @@ func (s *Store) ToggleBookmark(path, title, sourceType string, page, totalPages 
 	}
 	s.history = capped
 	return newState, nil
+}
+
+// NormalizeReadingStatus validates and canonicalizes a chapter/series reading status.
+func NormalizeReadingStatus(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return "", true
+	case "unread":
+		return "unread", true
+	case "reading":
+		return "reading", true
+	case "completed":
+		return "completed", true
+	case "plan":
+		return "plan", true
+	case "dropped":
+		return "dropped", true
+	default:
+		return "", false
+	}
+}
+
+// EffectiveReadingStatus resolves explicit status or infers it from reading progress.
+func EffectiveReadingStatus(entry models.HistoryEntry) string {
+	if norm, ok := NormalizeReadingStatus(entry.ReadingStatus); ok && norm != "" {
+		return norm
+	}
+	if entry.TotalPages > 0 && (entry.LastPage >= entry.TotalPages-1 || entry.ScrollRatio >= 0.96) {
+		return "completed"
+	}
+	if entry.LastPage > 0 || entry.ScrollRatio > 0.02 {
+		return "reading"
+	}
+	return "unread"
+}
+
+func autoAdvanceReadingStatus(current string, page, totalPages int, scrollRatio float64) string {
+	norm, _ := NormalizeReadingStatus(current)
+	isCompleted := totalPages > 0 && (page >= totalPages-1 || scrollRatio >= 0.96)
+	switch norm {
+	case "dropped", "completed":
+		return norm
+	case "", "unread", "plan", "reading":
+		if isCompleted {
+			return "completed"
+		}
+		if page > 0 || scrollRatio > 0.02 {
+			return "reading"
+		}
+		return norm
+	default:
+		return norm
+	}
+}
+
+// SetReadingStatus sets or clears an explicit reading status for path and persists history atomically.
+func (s *Store) SetReadingStatus(path, title, sourceType, status string) (string, error) {
+	cleanPath := cleanPathValue(path)
+	key := normalizePathKey(cleanPath)
+	if key == "" {
+		return "", errors.New("path cannot be empty")
+	}
+	norm, ok := NormalizeReadingStatus(status)
+	if !ok {
+		return "", fmt.Errorf("invalid reading status %q", status)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := make([]models.HistoryEntry, len(s.history))
+	copy(updated, s.history)
+
+	idx := findHistoryIndex(updated, key)
+	if idx >= 0 {
+		entry := updated[idx]
+		entry.Path = cleanPath
+		if strings.TrimSpace(title) != "" {
+			entry.Title = title
+		}
+		if strings.TrimSpace(sourceType) != "" {
+			entry.SourceType = sourceType
+		}
+		entry.ReadingStatus = norm
+		if norm == "unread" {
+			entry.LastPage = 0
+			entry.ScrollRatio = 0
+		}
+		entry.UpdatedAt = now
+		updated[idx] = entry
+	} else {
+		if strings.TrimSpace(title) == "" {
+			title = filepath.Base(cleanPath)
+		}
+		updated = append(updated, models.HistoryEntry{
+			ID:            hashPathID(key),
+			Title:         title,
+			Path:          cleanPath,
+			SourceType:    sourceType,
+			UpdatedAt:     now,
+			ReadingStatus: norm,
+			Ephemeral:     isWailsPickerPath(cleanPath),
+		})
+	}
+
+	capped := sortAndCapHistory(updated, s.maxHistory)
+	if err := writeJSONAtomic(s.historyPath(), capped); err != nil {
+		return "", err
+	}
+	s.history = capped
+	return norm, nil
 }
 
 // DeleteHistoryEntry removes a single persisted history entry by path and cleans its cover thumbnail.
@@ -547,6 +678,192 @@ func (s *Store) historyPath() string {
 	return filepath.Join(s.dataDir, historyFileName)
 }
 
+func (s *Store) profilesPath() string {
+	return filepath.Join(s.dataDir, profilesFileName)
+}
+
+// GetSeriesProfile returns a saved per-series reader profile if present.
+func (s *Store) GetSeriesProfile(key string) (models.SeriesProfile, bool) {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return models.SeriesProfile{}, false
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	profile, ok := s.profiles[trimmed]
+	return profile, ok
+}
+
+// SaveSeriesProfile validates and atomically persists a per-series reader profile.
+func (s *Store) SaveSeriesProfile(profile models.SeriesProfile) error {
+	clean := sanitizeSeriesProfile(profile)
+	if clean.Key == "" {
+		return errors.New("series profile key cannot be empty")
+	}
+	if clean.UpdatedAt == "" {
+		clean.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	updated := cloneProfileMap(s.profiles)
+	updated[clean.Key] = clean
+	capped := capSeriesProfiles(updated, s.maxProfiles)
+
+	if err := writeJSONAtomic(s.profilesPath(), capped); err != nil {
+		return err
+	}
+	s.profiles = capped
+	return nil
+}
+
+// DeleteSeriesProfile removes a saved per-series reader profile atomically.
+func (s *Store) DeleteSeriesProfile(key string) error {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, exists := s.profiles[trimmed]; !exists {
+		return nil
+	}
+	updated := cloneProfileMap(s.profiles)
+	delete(updated, trimmed)
+
+	if err := writeJSONAtomic(s.profilesPath(), updated); err != nil {
+		return err
+	}
+	s.profiles = updated
+	return nil
+}
+
+// ExportBackup builds a portable snapshot of settings, reading history, and series profiles.
+func (s *Store) ExportBackup(appVersion string) models.BackupPayload {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	settingsCopy := s.settings
+	settingsCopy.LibraryRoots = append([]string{}, s.settings.LibraryRoots...)
+
+	historyCopy := make([]models.HistoryEntry, len(s.history))
+	copy(historyCopy, s.history)
+
+	return models.BackupPayload{
+		Format:         BackupFormat,
+		Version:        BackupSchemaVersion,
+		AppVersion:     strings.TrimSpace(appVersion),
+		ExportedAt:     time.Now().UTC().Format(time.RFC3339),
+		Settings:       settingsCopy,
+		History:        historyCopy,
+		SeriesProfiles: cloneProfileMap(s.profiles),
+	}
+}
+
+// ImportBackup restores settings, history, and series profiles using "merge" or "replace".
+func (s *Store) ImportBackup(payload models.BackupPayload, mode string) (models.BackupImportResult, error) {
+	if strings.TrimSpace(payload.Format) != BackupFormat {
+		return models.BackupImportResult{}, errors.New("invalid backup format")
+	}
+	if payload.Version < 1 || payload.Version > BackupSchemaVersion {
+		return models.BackupImportResult{}, fmt.Errorf("unsupported backup version %d", payload.Version)
+	}
+
+	normalizedMode := strings.ToLower(strings.TrimSpace(mode))
+	if normalizedMode == "" {
+		normalizedMode = "merge"
+	}
+	if normalizedMode != "merge" && normalizedMode != "replace" {
+		return models.BackupImportResult{}, fmt.Errorf("unsupported import mode %q", mode)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var nextSettings models.ReaderSettings
+	var nextHistory []models.HistoryEntry
+	var nextProfiles map[string]models.SeriesProfile
+	settingsApplied := false
+
+	if normalizedMode == "replace" {
+		nextSettings = sanitizeSettings(payload.Settings)
+		nextHistory = sortAndCapHistory(payload.History, s.maxHistory)
+		rawProfiles := make(map[string]models.SeriesProfile, len(payload.SeriesProfiles))
+		for k, p := range payload.SeriesProfiles {
+			if p.Key == "" {
+				p.Key = k
+			}
+			clean := sanitizeSeriesProfile(p)
+			if clean.Key != "" {
+				rawProfiles[clean.Key] = clean
+			}
+		}
+		nextProfiles = capSeriesProfiles(rawProfiles, s.maxProfiles)
+		settingsApplied = true
+	} else {
+		nextSettings = s.settings
+		mergedRoots := append([]string{}, s.settings.LibraryRoots...)
+		mergedRoots = append(mergedRoots, payload.Settings.LibraryRoots...)
+		nextSettings.LibraryRoots = sanitizeLibraryRoots(mergedRoots)
+		nextSettings = sanitizeSettings(nextSettings)
+		settingsApplied = len(nextSettings.LibraryRoots) != len(s.settings.LibraryRoots)
+
+		combinedHistory := make([]models.HistoryEntry, 0, len(s.history)+len(payload.History))
+		combinedHistory = append(combinedHistory, s.history...)
+		combinedHistory = append(combinedHistory, payload.History...)
+		nextHistory = sortAndCapHistory(combinedHistory, s.maxHistory)
+
+		mergedProfiles := cloneProfileMap(s.profiles)
+		for k, p := range payload.SeriesProfiles {
+			if p.Key == "" {
+				p.Key = k
+			}
+			clean := sanitizeSeriesProfile(p)
+			if clean.Key == "" {
+				continue
+			}
+			if existing, ok := mergedProfiles[clean.Key]; ok {
+				if parseTime(existing.UpdatedAt).After(parseTime(clean.UpdatedAt)) {
+					continue
+				}
+			}
+			mergedProfiles[clean.Key] = clean
+		}
+		nextProfiles = capSeriesProfiles(mergedProfiles, s.maxProfiles)
+	}
+
+	if normalizedMode == "replace" || settingsApplied {
+		if err := writeJSONAtomic(s.settingsPath(), nextSettings); err != nil {
+			return models.BackupImportResult{}, err
+		}
+	}
+	if err := writeJSONAtomic(s.historyPath(), nextHistory); err != nil {
+		return models.BackupImportResult{}, err
+	}
+	if err := writeJSONAtomic(s.profilesPath(), nextProfiles); err != nil {
+		return models.BackupImportResult{}, err
+	}
+
+	s.settings = nextSettings
+	s.history = nextHistory
+	s.profiles = nextProfiles
+
+	outSettings := nextSettings
+	outSettings.LibraryRoots = append([]string{}, nextSettings.LibraryRoots...)
+	return models.BackupImportResult{
+		Mode:            normalizedMode,
+		SettingsApplied: settingsApplied,
+		HistoryCount:    len(nextHistory),
+		ProfilesCount:   len(nextProfiles),
+		Settings:        outSettings,
+	}, nil
+}
+
 func (s *Store) loadSettingsFromDisk() error {
 	raw, err := os.ReadFile(s.settingsPath())
 	if err != nil {
@@ -594,6 +911,181 @@ func (s *Store) loadHistoryFromDisk() error {
 	return nil
 }
 
+func (s *Store) loadProfilesFromDisk() error {
+	raw, err := os.ReadFile(s.profilesPath())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.profiles = make(map[string]models.SeriesProfile)
+			return nil
+		}
+		return fmt.Errorf("read profiles: %w", err)
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		s.profiles = make(map[string]models.SeriesProfile)
+		return nil
+	}
+
+	var loaded map[string]models.SeriesProfile
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		s.profiles = make(map[string]models.SeriesProfile)
+		return nil
+	}
+	clean := make(map[string]models.SeriesProfile, len(loaded))
+	for k, p := range loaded {
+		if p.Key == "" {
+			p.Key = k
+		}
+		normalized := sanitizeSeriesProfile(p)
+		if normalized.Key != "" {
+			clean[normalized.Key] = normalized
+		}
+	}
+	s.profiles = capSeriesProfiles(clean, s.maxProfiles)
+	return nil
+}
+
+func sanitizeReaderLayout(
+	fitMode, readerMode, direction string,
+	zoom, autoScrollSpeed float64,
+	pageGap, maxContentWidth int,
+	filters models.ImageFilters,
+) (string, string, string, float64, float64, int, int, models.ImageFilters) {
+	def := models.DefaultReaderSettings()
+
+	switch fitMode {
+	case "width", "height", "original", "custom":
+	default:
+		fitMode = def.FitMode
+	}
+
+	switch readerMode {
+	case "webtoon", "single", "double":
+	default:
+		readerMode = def.ReaderMode
+	}
+
+	switch direction {
+	case "ltr", "rtl":
+	default:
+		direction = def.ReadingDirection
+	}
+
+	if zoom <= 0 {
+		zoom = def.Zoom
+	} else if zoom < 10 {
+		zoom = 10
+	} else if zoom > 500 {
+		zoom = 500
+	}
+
+	if pageGap < 0 {
+		pageGap = 0
+	} else if pageGap > 200 {
+		pageGap = 200
+	}
+
+	if maxContentWidth <= 0 {
+		maxContentWidth = def.MaxContentWidth
+	} else if maxContentWidth < 320 {
+		maxContentWidth = 320
+	} else if maxContentWidth > 4000 {
+		maxContentWidth = 4000
+	}
+
+	if autoScrollSpeed <= 0 {
+		autoScrollSpeed = def.AutoScrollSpeed
+	} else if autoScrollSpeed < 20 {
+		autoScrollSpeed = 20
+	} else if autoScrollSpeed > 2000 {
+		autoScrollSpeed = 2000
+	}
+
+	if filters.Brightness <= 0 {
+		filters.Brightness = def.Filters.Brightness
+	} else if filters.Brightness > 300 {
+		filters.Brightness = 300
+	}
+	if filters.Contrast <= 0 {
+		filters.Contrast = def.Filters.Contrast
+	} else if filters.Contrast > 300 {
+		filters.Contrast = 300
+	}
+	if filters.Warmth < 0 {
+		filters.Warmth = 0
+	} else if filters.Warmth > 100 {
+		filters.Warmth = 100
+	}
+
+	return fitMode, readerMode, direction, zoom, autoScrollSpeed, pageGap, maxContentWidth, filters
+}
+
+func sanitizeLibraryRoots(roots []string) []string {
+	seenRoots := make(map[string]struct{}, len(roots))
+	cleanRoots := make([]string, 0, len(roots))
+	for _, rawRoot := range roots {
+		cleaned := cleanPathValue(rawRoot)
+		key := normalizePathKey(cleaned)
+		if key == "" {
+			continue
+		}
+		if _, dup := seenRoots[key]; dup {
+			continue
+		}
+		seenRoots[key] = struct{}{}
+		cleanRoots = append(cleanRoots, cleaned)
+	}
+	return cleanRoots
+}
+
+func sanitizeSeriesProfile(in models.SeriesProfile) models.SeriesProfile {
+	in.Key = strings.TrimSpace(in.Key)
+	in.Title = strings.TrimSpace(in.Title)
+	in.UpdatedAt = strings.TrimSpace(in.UpdatedAt)
+	in.FitMode, in.ReaderMode, in.ReadingDirection, in.Zoom, in.AutoScrollSpeed, in.PageGap, in.MaxContentWidth, in.Filters =
+		sanitizeReaderLayout(
+			in.FitMode,
+			in.ReaderMode,
+			in.ReadingDirection,
+			in.Zoom,
+			in.AutoScrollSpeed,
+			in.PageGap,
+			in.MaxContentWidth,
+			in.Filters,
+		)
+	return in
+}
+
+func cloneProfileMap(src map[string]models.SeriesProfile) map[string]models.SeriesProfile {
+	out := make(map[string]models.SeriesProfile, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func capSeriesProfiles(profiles map[string]models.SeriesProfile, maxProfiles int) map[string]models.SeriesProfile {
+	if maxProfiles <= 0 || len(profiles) <= maxProfiles {
+		return profiles
+	}
+	list := make([]models.SeriesProfile, 0, len(profiles))
+	for _, p := range profiles {
+		list = append(list, p)
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		ti := parseTime(list[i].UpdatedAt)
+		tj := parseTime(list[j].UpdatedAt)
+		if !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		return list[i].Key < list[j].Key
+	})
+	kept := make(map[string]models.SeriesProfile, maxProfiles)
+	for _, p := range list[:maxProfiles] {
+		kept[p.Key] = p
+	}
+	return kept
+}
+
 func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 	def := models.DefaultReaderSettings()
 
@@ -609,75 +1101,23 @@ func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 		in.Theme = def.Theme
 	}
 
-	switch in.FitMode {
-	case "width", "height", "original", "custom":
-	default:
-		in.FitMode = def.FitMode
-	}
-
-	switch in.ReaderMode {
-	case "webtoon", "single", "double":
-	default:
-		in.ReaderMode = def.ReaderMode
-	}
-
-	switch in.ReadingDirection {
-	case "ltr", "rtl":
-	default:
-		in.ReadingDirection = def.ReadingDirection
-	}
-
 	switch in.OrientationLock {
 	case "auto", "portrait", "landscape":
 	default:
 		in.OrientationLock = def.OrientationLock
 	}
 
-	if in.Zoom <= 0 {
-		in.Zoom = def.Zoom
-	} else if in.Zoom < 10 {
-		in.Zoom = 10
-	} else if in.Zoom > 500 {
-		in.Zoom = 500
-	}
-
-	if in.PageGap < 0 {
-		in.PageGap = 0
-	} else if in.PageGap > 200 {
-		in.PageGap = 200
-	}
-
-	if in.MaxContentWidth <= 0 {
-		in.MaxContentWidth = def.MaxContentWidth
-	} else if in.MaxContentWidth < 320 {
-		in.MaxContentWidth = 320
-	} else if in.MaxContentWidth > 4000 {
-		in.MaxContentWidth = 4000
-	}
-
-	if in.AutoScrollSpeed <= 0 {
-		in.AutoScrollSpeed = def.AutoScrollSpeed
-	} else if in.AutoScrollSpeed < 20 {
-		in.AutoScrollSpeed = 20
-	} else if in.AutoScrollSpeed > 2000 {
-		in.AutoScrollSpeed = 2000
-	}
-
-	if in.Filters.Brightness <= 0 {
-		in.Filters.Brightness = def.Filters.Brightness
-	} else if in.Filters.Brightness > 300 {
-		in.Filters.Brightness = 300
-	}
-	if in.Filters.Contrast <= 0 {
-		in.Filters.Contrast = def.Filters.Contrast
-	} else if in.Filters.Contrast > 300 {
-		in.Filters.Contrast = 300
-	}
-	if in.Filters.Warmth < 0 {
-		in.Filters.Warmth = 0
-	} else if in.Filters.Warmth > 100 {
-		in.Filters.Warmth = 100
-	}
+	in.FitMode, in.ReaderMode, in.ReadingDirection, in.Zoom, in.AutoScrollSpeed, in.PageGap, in.MaxContentWidth, in.Filters =
+		sanitizeReaderLayout(
+			in.FitMode,
+			in.ReaderMode,
+			in.ReadingDirection,
+			in.Zoom,
+			in.AutoScrollSpeed,
+			in.PageGap,
+			in.MaxContentWidth,
+			in.Filters,
+		)
 
 	if in.WindowWidth < 240 {
 		in.WindowWidth = def.WindowWidth
@@ -686,21 +1126,7 @@ func sanitizeSettings(in models.ReaderSettings) models.ReaderSettings {
 		in.WindowHeight = def.WindowHeight
 	}
 
-	seenRoots := make(map[string]struct{}, len(in.LibraryRoots))
-	cleanRoots := make([]string, 0, len(in.LibraryRoots))
-	for _, rawRoot := range in.LibraryRoots {
-		cleaned := cleanPathValue(rawRoot)
-		key := normalizePathKey(cleaned)
-		if key == "" {
-			continue
-		}
-		if _, dup := seenRoots[key]; dup {
-			continue
-		}
-		seenRoots[key] = struct{}{}
-		cleanRoots = append(cleanRoots, cleaned)
-	}
-	in.LibraryRoots = cleanRoots
+	in.LibraryRoots = sanitizeLibraryRoots(in.LibraryRoots)
 
 	return in
 }
@@ -720,12 +1146,20 @@ func sortAndCapHistory(entries []models.HistoryEntry, maxEntries int) []models.H
 		if entry.ID == "" {
 			entry.ID = hashPathID(key)
 		}
+		if norm, ok := NormalizeReadingStatus(entry.ReadingStatus); ok {
+			entry.ReadingStatus = norm
+		} else {
+			entry.ReadingStatus = ""
+		}
 		if existing, exists := dedup[key]; exists {
 			if existing.Bookmarked {
 				entry.Bookmarked = true
 			}
 			if parseTime(existing.UpdatedAt).After(parseTime(entry.UpdatedAt)) {
 				existing.Bookmarked = existing.Bookmarked || entry.Bookmarked
+				if existing.ReadingStatus == "" {
+					existing.ReadingStatus = entry.ReadingStatus
+				}
 				dedup[key] = existing
 				continue
 			}
@@ -744,11 +1178,11 @@ func sortAndCapHistory(entries []models.HistoryEntry, maxEntries int) []models.H
 		return list
 	}
 
-	// Preserve bookmarked entries first, then fill remaining slots with newest reads.
+	// Preserve bookmarked and status-tagged entries first, then fill remaining slots with newest reads.
 	bookmarked := make([]models.HistoryEntry, 0, len(list))
 	regular := make([]models.HistoryEntry, 0, len(list))
 	for _, entry := range list {
-		if entry.Bookmarked {
+		if entry.Bookmarked || entry.ReadingStatus != "" {
 			bookmarked = append(bookmarked, entry)
 		} else {
 			regular = append(regular, entry)

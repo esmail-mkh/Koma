@@ -104,9 +104,11 @@ public class MainActivity extends AppCompatActivity {
     // In-flight callback for an HTML <input type="file"> chooser opened by the
     // WebView's WebChromeClient (null when idle).
     private static final int WEBVIEW_FILE_CHOOSER_REQUEST = 7004;
+    private static final int BACKUP_EXPORT_REQUEST = 7005;
     private ValueCallback<Uri[]> webViewFileChooserCallback;
     private File pendingCaptureFile;
     private boolean pendingCaptureIsVideo;
+    private volatile String pendingBackupExportJson;
 
     // System-event sources (battery/power, screen lock, network). Registered in
     // onCreate, torn down in onDestroy. Each forwards a "system:*" event to JS
@@ -633,6 +635,10 @@ public class MainActivity extends AppCompatActivity {
         }
         if (requestCode == KomaLibraryManager.ADD_LIBRARY_ROOT_REQUEST) {
             if (libraryManager != null) libraryManager.onAddRootResult(resultCode, data);
+            return;
+        }
+        if (requestCode == BACKUP_EXPORT_REQUEST) {
+            handleBackupExportResult(resultCode, data);
             return;
         }
         if (requestCode == WEBVIEW_FILE_CHOOSER_REQUEST) {
@@ -1440,6 +1446,72 @@ public class MainActivity extends AppCompatActivity {
         }
         if (libraryManager != null) {
             libraryManager.cancelImport();
+        }
+    }
+
+    void exportBackupFile(final String filename, final String jsonContent) {
+        if (jsonContent == null || jsonContent.isEmpty()) {
+            emitBackupExportResult(false, false, "Empty backup payload");
+            return;
+        }
+        final String safeName = (filename != null && !filename.trim().isEmpty())
+                ? filename.trim()
+                : "koma-backup.json";
+        pendingBackupExportJson = jsonContent;
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, safeName);
+            try {
+                startActivityForResult(intent, BACKUP_EXPORT_REQUEST);
+            } catch (Exception e) {
+                pendingBackupExportJson = null;
+                Log.w(TAG, "Failed to launch backup save document picker", e);
+                emitBackupExportResult(false, false, "Save picker unavailable");
+            }
+        });
+    }
+
+    private void handleBackupExportResult(int resultCode, @Nullable Intent data) {
+        final String json = pendingBackupExportJson;
+        pendingBackupExportJson = null;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            emitBackupExportResult(false, true, null);
+            return;
+        }
+        if (json == null) {
+            emitBackupExportResult(false, false, "Missing backup payload");
+            return;
+        }
+        final Uri targetUri = data.getData();
+        new Thread(() -> {
+            try (OutputStream os = getContentResolver().openOutputStream(targetUri, "wt")) {
+                if (os == null) {
+                    emitBackupExportResult(false, false, "Cannot open output stream");
+                    return;
+                }
+                os.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                os.flush();
+                emitBackupExportResult(true, false, null);
+            } catch (Exception e) {
+                Log.w(TAG, "Failed writing Android backup file", e);
+                emitBackupExportResult(false, false, e.getMessage() != null ? e.getMessage() : "Write failed");
+            }
+        }, "koma-backup-export").start();
+    }
+
+    private void emitBackupExportResult(boolean ok, boolean cancelled, @Nullable String error) {
+        if (bridge == null || !bridge.isInitialized()) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            o.put("cancelled", cancelled);
+            if (error != null && !error.isEmpty()) {
+                o.put("error", error);
+            }
+            bridge.emitEvent("koma:backup-exported", o.toString());
+        } catch (Exception ignored) {
         }
     }
 

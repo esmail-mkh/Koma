@@ -27,8 +27,14 @@ import {
   HistoryEntry,
   Language,
   LibraryEntry,
+  ReadingStatus,
 } from '../types/reader'
 import { CoverThumb } from './CoverThumb'
+import {
+  resolveEffectiveStatus,
+  StatusMenuButton,
+  StatusPill,
+} from './ReadingStatusControl'
 
 interface SidebarDrawerProps {
   t: TranslationStrings
@@ -58,6 +64,12 @@ interface SidebarDrawerProps {
   canNextChapter: boolean
   onOpenHistoryEntry: (entry: HistoryEntry) => void
   onToggleHistoryBookmark: (entry: HistoryEntry) => void
+  onChangeReadingStatus: (
+    path: string,
+    title: string,
+    sourceType: string,
+    status: ReadingStatus,
+  ) => void
   onDeleteHistoryEntry: (entry: HistoryEntry) => void
   onClearHistory: () => void
   onAddLibraryRoot: () => void
@@ -111,6 +123,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   canNextChapter,
   onOpenHistoryEntry,
   onToggleHistoryBookmark,
+  onChangeReadingStatus,
   onDeleteHistoryEntry,
   onClearHistory,
   onAddLibraryRoot,
@@ -330,6 +343,14 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                 const isActive = ch.id === activeId
                 const Icon = getSourceIcon(ch.sourceType)
                 const badge = getSourceBadge(ch.sourceType, ch.extension, t)
+                const histMatch = ch.path
+                  ? history.find((h) => h.path === ch.path)
+                  : undefined
+                const chapterStatus = resolveEffectiveStatus({
+                  readingStatus: histMatch?.readingStatus ?? ch.readingStatus,
+                  lastPage: ch.lastPage,
+                  totalPages: ch.pageCount,
+                })
                 const progressPct =
                   ch.pageCount > 1
                     ? Math.min(100, Math.round(((ch.lastPage + 1) / ch.pageCount) * 100))
@@ -407,18 +428,38 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onCloseChapter(ch.id)
-                      }}
-                      title={t.sidebar.closeChapter}
-                      aria-label={t.sidebar.closeChapter}
-                      className="ui-transition flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-70 hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {ch.path ? (
+                        <StatusMenuButton
+                          status={chapterStatus}
+                          t={t}
+                          iconOnlyOnUnread
+                          onChange={(nextStatus) =>
+                            onChangeReadingStatus(
+                              ch.path,
+                              ch.title,
+                              ch.sourceType,
+                              nextStatus,
+                            )
+                          }
+                        />
+                      ) : chapterStatus !== 'unread' ? (
+                        <StatusPill status={chapterStatus} t={t} compact />
+                      ) : null}
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onCloseChapter(ch.id)
+                        }}
+                        title={t.sidebar.closeChapter}
+                        aria-label={t.sidebar.closeChapter}
+                        className="ui-transition flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-70 hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 )
               })
@@ -479,8 +520,14 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               ) : (
                 filteredSiblings.map((sib) => {
                   const Icon = getSourceIcon(sib.sourceType)
+                  const sibStatus = resolveEffectiveStatus({
+                    readingStatus: sib.readingStatus,
+                    completed: sib.completed,
+                    lastPage: sib.lastPage,
+                    totalPages: sib.totalPages,
+                  })
                   const partialPage =
-                    !sib.completed && sib.totalPages && sib.lastPage && sib.lastPage > 0
+                    sibStatus !== 'completed' && sib.totalPages && sib.lastPage && sib.lastPage > 0
                       ? `${sib.lastPage + 1}/${sib.totalPages}`
                       : ''
                   return (
@@ -492,7 +539,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       className={`ui-transition flex min-h-[38px] w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start active:scale-[0.985] ${
                         sib.isCurrent
                           ? 'bg-[var(--bg-active)] text-[var(--accent-primary)] font-semibold'
-                          : sib.completed
+                          : sibStatus === 'completed' || sibStatus === 'dropped'
                             ? 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                       }`}
@@ -504,14 +551,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                         fallback={<Icon className="h-3.5 w-3.5 opacity-80" />}
                       />
                       <span className="flex-1 truncate text-xs">{sib.title}</span>
-                      {sib.completed && !sib.isCurrent && (
-                        <span
-                          title={t.sidebar.readBadge}
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400"
-                        >
-                          <Check className="h-2.5 w-2.5" />
-                          <span>{t.sidebar.readBadge}</span>
-                        </span>
+                      {sibStatus !== 'unread' && !sib.isCurrent && (
+                        <StatusPill status={sibStatus} t={t} compact />
                       )}
                       {partialPage && !sib.isCurrent && (
                         <span dir="ltr" className="tabular-mono shrink-0 text-[10px] text-[var(--accent-primary)]">
@@ -705,6 +746,19 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-0.5">
+                      <StatusMenuButton
+                        status={resolveEffectiveStatus(entry)}
+                        t={t}
+                        iconOnlyOnUnread
+                        onChange={(nextStatus) =>
+                          onChangeReadingStatus(
+                            entry.path,
+                            entry.title,
+                            entry.sourceType,
+                            nextStatus,
+                          )
+                        }
+                      />
                       <button
                         type="button"
                         onClick={(e) => {
@@ -914,9 +968,12 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                                 fill="currentColor"
                               />
                             )}
-                            {item.completed && (
-                              <Check className="h-2.5 w-2.5 text-emerald-400" />
-                            )}
+                            {(() => {
+                              const st = resolveEffectiveStatus(item)
+                              return st !== 'unread' ? (
+                                <StatusPill status={st} t={t} compact />
+                              ) : null
+                            })()}
                           </div>
                         </div>
                         {isSeries &&

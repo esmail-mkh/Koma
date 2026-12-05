@@ -78,6 +78,27 @@ export function DeleteHistoryEntry(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * DeleteSeriesProfile deletes a saved per-series reader profile.
+ */
+export function DeleteSeriesProfile(key: string): $CancellablePromise<void> {
+    return $Call.ByID(1548287720, key);
+}
+
+/**
+ * ExportBackupDialog opens a native save dialog on desktop and writes a Koma backup file.
+ */
+export function ExportBackupDialog(): $CancellablePromise<string> {
+    return $Call.ByID(1231559129);
+}
+
+/**
+ * ExportBackupJSON serializes settings, reading history, and per-series profiles as formatted JSON.
+ */
+export function ExportBackupJSON(): $CancellablePromise<string> {
+    return $Call.ByID(3529934531);
+}
+
+/**
  * GetAppInfo returns application metadata and local data directory info.
  */
 export function GetAppInfo(): $CancellablePromise<models$0.AppInfo> {
@@ -100,6 +121,13 @@ export function GetPlatformInfo(): $CancellablePromise<models$0.PlatformInfo> {
 }
 
 /**
+ * GetSeriesProfile returns a saved per-series reader profile if present.
+ */
+export function GetSeriesProfile(key: string): $CancellablePromise<models$0.SeriesProfile | null> {
+    return $Call.ByID(4239161919, key);
+}
+
+/**
  * GetSettings returns the current reader and window settings.
  */
 export function GetSettings(): $CancellablePromise<models$0.ReaderSettings> {
@@ -111,6 +139,20 @@ export function GetSettings(): $CancellablePromise<models$0.ReaderSettings> {
  */
 export function GetStorageStats(): $CancellablePromise<models$0.StorageStats> {
     return $Call.ByID(1921400859);
+}
+
+/**
+ * ImportBackupDialog opens a native file picker on desktop and imports a Koma backup file.
+ */
+export function ImportBackupDialog(mode: string): $CancellablePromise<models$0.BackupImportResult | null> {
+    return $Call.ByID(3046007214, mode);
+}
+
+/**
+ * ImportBackupJSON restores settings, reading history, and per-series profiles from JSON.
+ */
+export function ImportBackupJSON(rawJSON: string, mode: string): $CancellablePromise<models$0.BackupImportResult | null> {
+    return $Call.ByID(3810103272, rawJSON, mode);
 }
 
 /**
@@ -205,6 +247,13 @@ export function SaveChapterCover(path: string, imageDataBase64: string): $Cancel
 }
 
 /**
+ * SaveSeriesProfile validates and persists a per-series reader profile.
+ */
+export function SaveSeriesProfile(profile: models$0.SeriesProfile): $CancellablePromise<void> {
+    return $Call.ByID(458866746, profile);
+}
+
+/**
  * SaveSettings persists reader and window settings.
  */
 export function SaveSettings(settings: models$0.ReaderSettings): $CancellablePromise<void> {
@@ -230,6 +279,13 @@ export function SetHistorySourceMeta(path: string, treeUri: string, docId: strin
  */
 export function SetPDFMetadata(chapterId: string, dims: models$0.PageDimension[] | null): $CancellablePromise<void> {
     return $Call.ByID(410192730, chapterId, dims);
+}
+
+/**
+ * SetReadingStatus sets or clears an explicit reading status for a chapter or series path.
+ */
+export function SetReadingStatus(path: string, title: string, sourceType: string, status: string): $CancellablePromise<string> {
+    return $Call.ByID(212082271, path, title, sourceType, status);
 }
 
 /**

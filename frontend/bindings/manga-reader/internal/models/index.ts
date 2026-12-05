@@ -3,6 +3,7 @@
 
 export type {
     AppInfo,
+    BackupImportResult,
     ChapterContent,
     ChapterSummary,
     CoverReadyEvent,
@@ -16,6 +17,7 @@ export type {
     PageInfo,
     PlatformInfo,
     ReaderSettings,
+    SeriesProfile,
     SiblingChapter,
     StorageStats
 } from "./models.js";

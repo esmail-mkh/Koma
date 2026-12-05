@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
-  Check,
   ChevronLeft,
   ChevronRight,
   FileArchive,
@@ -24,8 +23,16 @@ import {
   AndroidLibraryRoot,
   HistoryEntry,
   Language,
+  ReadingStatus,
 } from '../types/reader'
 import { CoverThumb } from './CoverThumb'
+import {
+  getStatusLabel,
+  READING_STATUS_ORDER,
+  resolveEffectiveStatus,
+  StatusMenuButton,
+  StatusPill,
+} from './ReadingStatusControl'
 
 export interface SafImportOrigin {
   treeUri: string
@@ -34,14 +41,44 @@ export interface SafImportOrigin {
   isDir: boolean
 }
 
+type AndroidLibraryFilter = 'all' | 'bookmarked' | ReadingStatus
+
 interface AndroidLibraryModalProps {
   t: TranslationStrings
   language: Language
   isOpen: boolean
   history: HistoryEntry[]
   onOpenImportedPath: (path: string, origin?: SafImportOrigin) => void
+  onChangeReadingStatus: (
+    path: string,
+    title: string,
+    sourceType: string,
+    status: ReadingStatus,
+  ) => void
   onError: (msg: string) => void
   onClose: () => void
+}
+
+function findHistoryMatch(
+  entry: AndroidLibraryEntry,
+  history: HistoryEntry[],
+  selectedRoot: AndroidLibraryRoot | null,
+): HistoryEntry | undefined {
+  const stemName = entry.name.replace(/\.[^.]+$/, '').toLowerCase()
+  return (
+    history.find(
+      (h) =>
+        selectedRoot &&
+        h.safTreeUri === selectedRoot.uri &&
+        h.safDocId === entry.docId,
+    ) ??
+    history.find(
+      (h) =>
+        h.safName === entry.name ||
+        h.title.toLowerCase() === stemName ||
+        h.title.toLowerCase() === entry.name.toLowerCase(),
+    )
+  )
 }
 
 interface Crumb {
@@ -62,6 +99,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
   isOpen,
   history,
   onOpenImportedPath,
+  onChangeReadingStatus,
   onError,
   onClose,
 }) => {
@@ -73,6 +111,7 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
   const [breadcrumbs, setBreadcrumbs] = useState<Crumb[]>([])
   const [entries, setEntries] = useState<AndroidLibraryEntry[]>([])
   const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<AndroidLibraryFilter>('all')
   const [loadingFolder, setLoadingFolder] = useState(false)
   const [importing, setImporting] = useState<AndroidImportProgress | null>(null)
 
@@ -199,9 +238,29 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return entries
-    return entries.filter((e) => e.name.toLowerCase().includes(q))
-  }, [entries, searchQuery])
+    return entries
+      .map((entry) => {
+        const histMatch = findHistoryMatch(entry, history, selectedRoot)
+        const status: ReadingStatus | null = histMatch
+          ? resolveEffectiveStatus(histMatch)
+          : entry.isDir
+            ? null
+            : 'unread'
+        return { entry, histMatch, status }
+      })
+      .filter(({ entry, histMatch, status }) => {
+        if (q && !entry.name.toLowerCase().includes(q)) return false
+        if (statusFilter === 'bookmarked' && !histMatch?.bookmarked) return false
+        if (
+          statusFilter !== 'all' &&
+          statusFilter !== 'bookmarked' &&
+          status !== statusFilter
+        ) {
+          return false
+        }
+        return true
+      })
+  }, [entries, history, selectedRoot, searchQuery, statusFilter])
 
   const startImport = (docId: string, name: string, isDir: boolean) => {
     if (!selectedRoot) return
@@ -420,6 +479,34 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                 </button>
               )}
             </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-1">
+              {(
+                ['all', 'bookmarked', ...READING_STATUS_ORDER] as AndroidLibraryFilter[]
+              ).map((f) => {
+                const label =
+                  f === 'all'
+                    ? t.library.filterAll
+                    : f === 'bookmarked'
+                      ? t.library.filterBookmarked
+                      : getStatusLabel(f, t)
+                const active = statusFilter === f
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setStatusFilter(f)}
+                    className={`ui-transition rounded-lg px-2 py-1 text-[11px] font-medium ${
+                      active
+                        ? 'bg-[var(--bg-active)] text-[var(--accent-primary)] font-semibold'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         )}
 
@@ -488,24 +575,10 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
             </div>
           ) : (
             <div className="space-y-1">
-              {filteredEntries.map((entry) => {
+              {filteredEntries.map(({ entry, histMatch, status }) => {
                 const isArchive = !entry.isDir && /(CBZ|ZIP|CBR|RAR|CB7|7Z)/i.test(entry.ext)
                 const isPdf = !entry.isDir && /^PDF$/i.test(entry.ext)
                 const sizeStr = !entry.isDir ? formatBytes(entry.sizeBytes) : ''
-                const stemName = entry.name.replace(/\.[^.]+$/, '').toLowerCase()
-                const histMatch =
-                  history.find(
-                    (h) =>
-                      selectedRoot &&
-                      h.safTreeUri === selectedRoot.uri &&
-                      h.safDocId === entry.docId,
-                  ) ??
-                  history.find(
-                    (h) =>
-                      h.safName === entry.name ||
-                      h.title.toLowerCase() === stemName ||
-                      h.title.toLowerCase() === entry.name.toLowerCase(),
-                  )
                 const histPct =
                   histMatch && histMatch.totalPages > 0
                     ? Math.min(
@@ -513,23 +586,28 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                         Math.round(((histMatch.lastPage + 1) / histMatch.totalPages) * 100),
                       )
                     : 0
-                const isCompleted =
-                  Boolean(histMatch && histMatch.totalPages > 0 && histMatch.lastPage >= histMatch.totalPages - 1) ||
-                  histPct >= 96
+                const openEntry = () => {
+                  if (entry.isDir && selectedRoot) {
+                    setBreadcrumbs((prev) => [...prev, { docId: entry.docId, name: entry.name }])
+                    loadFolder(selectedRoot, entry.docId)
+                  } else {
+                    startImport(entry.docId, entry.name, false)
+                  }
+                }
 
                 return (
-                  <button
+                  <div
                     key={entry.docId}
-                    type="button"
-                    onClick={() => {
-                      if (entry.isDir && selectedRoot) {
-                        setBreadcrumbs((prev) => [...prev, { docId: entry.docId, name: entry.name }])
-                        loadFolder(selectedRoot, entry.docId)
-                      } else {
-                        startImport(entry.docId, entry.name, false)
+                    role="button"
+                    tabIndex={0}
+                    onClick={openEntry}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        openEntry()
                       }
                     }}
-                    className="ui-transition relative flex min-h-[54px] w-full items-center gap-3 overflow-hidden rounded-xl border border-transparent px-3 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.99]"
+                    className="ui-transition relative flex min-h-[54px] w-full cursor-pointer items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-start hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] active:scale-[0.99]"
                   >
                     {histMatch?.coverUrl ? (
                       <CoverThumb
@@ -571,24 +649,14 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                           {entry.ext && <span className="tabular-mono">{entry.ext}</span>}
                           {entry.ext && sizeStr && <span className="opacity-40">•</span>}
                           {sizeStr && <span className="tabular-mono" dir="ltr">{sizeStr}</span>}
-                          {histMatch && histMatch.totalPages > 0 && (
-                            <span
-                              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                isCompleted
-                                  ? 'bg-emerald-500/15 text-emerald-400'
-                                  : 'bg-[var(--bg-active)] text-[var(--accent-primary)]'
-                              }`}
-                            >
-                              {isCompleted ? (
-                                <>
-                                  <Check className="h-2.5 w-2.5" />
-                                  <span>{t.sidebar.readBadge}</span>
-                                </>
-                              ) : (
-                                <span dir="ltr" className="tabular-mono">
-                                  {Math.min(histMatch.totalPages, histMatch.lastPage + 1)}/{histMatch.totalPages}
-                                </span>
-                              )}
+                          {status && status !== 'unread' && (
+                            <StatusPill status={status} t={t} compact />
+                          )}
+                          {histMatch && histMatch.totalPages > 0 && status !== 'completed' && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-[var(--bg-active)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
+                              <span dir="ltr" className="tabular-mono">
+                                {Math.min(histMatch.totalPages, histMatch.lastPage + 1)}/{histMatch.totalPages}
+                              </span>
                             </span>
                           )}
                           {histMatch?.bookmarked && (
@@ -597,6 +665,22 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                         </p>
                       )}
                     </div>
+
+                    {histMatch && status && (
+                      <StatusMenuButton
+                        status={status}
+                        t={t}
+                        iconOnlyOnUnread
+                        onChange={(nextStatus) =>
+                          onChangeReadingStatus(
+                            histMatch.path,
+                            histMatch.title || entry.name,
+                            histMatch.sourceType,
+                            nextStatus,
+                          )
+                        }
+                      />
+                    )}
 
                     {entry.isDir && (
                       isRTL ? (
@@ -607,14 +691,14 @@ export const AndroidLibraryModal: React.FC<AndroidLibraryModalProps> = ({
                     )}
 
                     {histMatch && histMatch.totalPages > 0 && (
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-[var(--bg-hover)]">
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-xl bg-[var(--bg-hover)]">
                         <div
-                          className={`h-full ${isCompleted ? 'bg-emerald-400' : 'bg-[var(--accent-primary)]'}`}
+                          className={`h-full ${status === 'completed' ? 'bg-emerald-400' : 'bg-[var(--accent-primary)]'}`}
                           style={{ width: `${histPct}%` }}
                         />
                       </div>
                     )}
-                  </button>
+                  </div>
                 )
               })}
             </div>

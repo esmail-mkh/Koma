@@ -169,3 +169,62 @@ func TestScanLibraryAndFirstPageCoverExtraction(t *testing.T) {
 		t.Fatalf("expected error scanning outside configured roots")
 	}
 }
+
+func TestReadingStatusHydrationInLibraryAndReader(t *testing.T) {
+	root := t.TempDir()
+	engine, store := newTestEngine(t)
+	defer engine.Close()
+	seriesDir := filepath.Join(root, "Chainsaw Man")
+	ch1 := filepath.Join(seriesDir, "Ch 01.cbz")
+	ch2 := filepath.Join(seriesDir, "Ch 02.cbz")
+	ch3 := filepath.Join(seriesDir, "Ch 03.cbz")
+	pageImg := makeColoredPNGBytes(t, 120, 180, color.RGBA{100, 140, 200, 255})
+	createTestZipArchive(t, ch1, map[string][]byte{"01.png": pageImg, "02.png": pageImg})
+	createTestZipArchive(t, ch2, map[string][]byte{"01.png": pageImg, "02.png": pageImg})
+	createTestZipArchive(t, ch3, map[string][]byte{"01.png": pageImg, "02.png": pageImg})
+
+	if _, err := store.SetReadingStatus(ch1, "Ch 01", "archive", "completed"); err != nil {
+		t.Fatalf("SetReadingStatus ch1: %v", err)
+	}
+	if _, err := store.SetReadingStatus(ch2, "Ch 02", "archive", "plan"); err != nil {
+		t.Fatalf("SetReadingStatus ch2: %v", err)
+	}
+	if _, err := store.SetReadingStatus(ch3, "Ch 03", "archive", "dropped"); err != nil {
+		t.Fatalf("SetReadingStatus ch3: %v", err)
+	}
+
+	scan, err := engine.ScanLibrary([]string{root}, seriesDir)
+	if err != nil || len(scan.Entries) != 3 {
+		t.Fatalf("ScanLibrary series failed: err=%v entries=%+v", err, scan.Entries)
+	}
+	statusByTitle := make(map[string]string, 3)
+	completedByTitle := make(map[string]bool, 3)
+	for _, entry := range scan.Entries {
+		statusByTitle[entry.Title] = entry.ReadingStatus
+		completedByTitle[entry.Title] = entry.Completed
+	}
+	if statusByTitle["Ch 01"] != "completed" || !completedByTitle["Ch 01"] {
+		t.Fatalf("expected Ch 01 completed in library, got status=%q completed=%v", statusByTitle["Ch 01"], completedByTitle["Ch 01"])
+	}
+	if statusByTitle["Ch 02"] != "plan" || completedByTitle["Ch 02"] {
+		t.Fatalf("expected Ch 02 plan in library, got status=%q completed=%v", statusByTitle["Ch 02"], completedByTitle["Ch 02"])
+	}
+	if statusByTitle["Ch 03"] != "dropped" || completedByTitle["Ch 03"] {
+		t.Fatalf("expected Ch 03 dropped in library, got status=%q completed=%v", statusByTitle["Ch 03"], completedByTitle["Ch 03"])
+	}
+
+	openRes, err := engine.OpenPaths([]string{ch2})
+	if err != nil || openRes.Active == nil {
+		t.Fatalf("OpenPaths ch2 failed: err=%v res=%+v", err, openRes)
+	}
+	if openRes.Active.Chapter.ReadingStatus != "plan" {
+		t.Fatalf("expected active chapter status 'plan', got %q", openRes.Active.Chapter.ReadingStatus)
+	}
+	sibStatuses := make(map[string]string, len(openRes.Active.Siblings))
+	for _, sib := range openRes.Active.Siblings {
+		sibStatuses[sib.Title] = sib.ReadingStatus
+	}
+	if sibStatuses["Ch 01"] != "completed" || sibStatuses["Ch 02"] != "plan" || sibStatuses["Ch 03"] != "dropped" {
+		t.Fatalf("unexpected sibling statuses: %+v", sibStatuses)
+	}
+}

@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUpDown,
   Bookmark,
-  Check,
   ChevronLeft,
   ChevronRight,
   Folder,
@@ -20,8 +19,9 @@ import {
 } from 'lucide-react'
 import { usePdfLibraryCovers } from '../hooks/usePdfLibraryCovers'
 import { interpolate, TranslationStrings } from '../i18n'
-import { Language, LibraryEntry } from '../types/reader'
+import { Language, LibraryEntry, ReadingStatus } from '../types/reader'
 import { CoverThumb } from './CoverThumb'
+import { resolveEffectiveStatus, StatusMenuButton } from './ReadingStatusControl'
 
 interface LibraryViewProps {
   t: TranslationStrings
@@ -37,11 +37,17 @@ interface LibraryViewProps {
   onNavigateDir: (dirPath: string) => void
   onRefresh: () => void
   onOpenPath: (path: string) => void
+  onChangeReadingStatus: (
+    path: string,
+    title: string,
+    sourceType: string,
+    status: ReadingStatus,
+  ) => void
   onPdfCoverSaved: (coverTarget: string, coverUrl: string) => void
   onBack: () => void
 }
 
-type LibraryFilter = 'all' | 'comics' | 'series' | 'unread' | 'bookmarked'
+type LibraryFilter = 'all' | 'comics' | 'series' | 'bookmarked' | ReadingStatus
 
 function baseName(p: string): string {
   const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/)
@@ -105,6 +111,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onNavigateDir,
   onRefresh,
   onOpenPath,
+  onChangeReadingStatus,
   onPdfCoverSaved,
   onBack,
 }) => {
@@ -127,8 +134,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       }
       if (filter === 'comics') return item.kind !== 'series'
       if (filter === 'series') return item.kind === 'series'
-      if (filter === 'unread') return !item.completed && (item.lastPage ?? 0) === 0
       if (filter === 'bookmarked') return Boolean(item.bookmarked)
+      if (
+        filter === 'unread' ||
+        filter === 'reading' ||
+        filter === 'completed' ||
+        filter === 'plan' ||
+        filter === 'dropped'
+      ) {
+        return resolveEffectiveStatus(item) === filter
+      }
       return true
     })
     return sortDesc ? [...base].reverse() : base
@@ -337,7 +352,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   ['all', t.library.filterAll],
                   ['comics', t.library.filterComics],
                   ['series', t.library.filterSeries],
-                  ['unread', t.library.filterUnread],
+                  ['unread', t.status.unread],
+                  ['reading', t.status.reading],
+                  ['completed', t.status.completed],
+                  ['plan', t.status.plan],
+                  ['dropped', t.status.dropped],
                   ['bookmarked', t.library.filterBookmarked],
                 ] as const
               ).map(([key, label]) => (
@@ -428,6 +447,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <div className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-4">
             {filteredEntries.map((item) => {
               const isSeries = item.kind === 'series'
+              const itemStatus = resolveEffectiveStatus(item)
+              const isCompleted = itemStatus === 'completed'
               const effectiveCover =
                 item.coverUrl || (item.pdfId ? pdfCovers[item.pdfId] : undefined)
               const pct =
@@ -448,9 +469,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               const sizeStr = !isSeries ? formatSize(item.sizeBytes) : ''
 
               return (
-                <button
+                <div
                   key={item.path}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   title={item.path}
                   onClick={() => {
                     if (isSeries) {
@@ -459,9 +481,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       onOpenPath(item.path)
                     }
                   }}
-                  className="glass-card group ui-transition flex flex-col overflow-hidden rounded-xl border border-[var(--glass-border)] text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.98]"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      if (isSeries) {
+                        onNavigateDir(item.path)
+                      } else {
+                        onOpenPath(item.path)
+                      }
+                    }
+                  }}
+                  className="glass-card group ui-transition relative flex cursor-pointer flex-col rounded-xl border border-[var(--glass-border)] text-start hover:-translate-y-1 hover:border-[var(--accent-primary-50)] hover:shadow-lg active:scale-[0.98]"
                 >
-                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--bg-canvas)]">
+                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-t-xl bg-[var(--bg-canvas)]">
                     <CoverThumb
                       coverUrl={effectiveCover}
                       title={item.title}
@@ -479,24 +511,36 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       <span>{badgeLabel}</span>
                     </span>
 
-                    {item.bookmarked ? (
-                      <span className="pointer-events-none absolute top-1.5 ltr:right-1.5 rtl:left-1.5 flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-xs">
-                        <Bookmark className="h-3 w-3" fill="currentColor" />
-                      </span>
-                    ) : item.completed ? (
-                      <span className="pointer-events-none absolute top-1.5 ltr:right-1.5 rtl:left-1.5 flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600/85 text-white backdrop-blur-xs">
-                        <Check className="h-3 w-3" />
-                      </span>
-                    ) : null}
-
                     {!isSeries && item.totalPages && item.totalPages > 0 && (item.lastPage ?? 0) > 0 && (
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/45">
                         <div
-                          className={`h-full ${item.completed ? 'bg-emerald-400' : 'bg-[var(--accent-primary)]'}`}
+                          className={`h-full ${isCompleted ? 'bg-emerald-400' : 'bg-[var(--accent-primary)]'}`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
                     )}
+                  </div>
+
+                  <div className="absolute top-1.5 ltr:right-1.5 rtl:left-1.5 z-20 flex items-center gap-1">
+                    {item.bookmarked && (
+                      <span className="pointer-events-none flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-xs">
+                        <Bookmark className="h-3 w-3" fill="currentColor" />
+                      </span>
+                    )}
+                    <StatusMenuButton
+                      status={itemStatus}
+                      t={t}
+                      overlay
+                      iconOnlyOnUnread
+                      onChange={(nextStatus) =>
+                        onChangeReadingStatus(
+                          item.path,
+                          item.title,
+                          isSeries ? 'folder' : item.kind,
+                          nextStatus,
+                        )
+                      }
+                    />
                   </div>
 
                   <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
@@ -513,7 +557,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         <span
                           dir="ltr"
                           className={`tabular-mono font-semibold ${
-                            item.completed ? 'text-emerald-400' : 'text-[var(--accent-primary)]'
+                            isCompleted ? 'text-emerald-400' : 'text-[var(--accent-primary)]'
                           }`}
                         >
                           {Math.min(item.totalPages, (item.lastPage ?? 0) + 1)}/{item.totalPages}
@@ -528,7 +572,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       )}
                     </div>
                   </div>
-                </button>
+                </div>
               )
             })}
           </div>

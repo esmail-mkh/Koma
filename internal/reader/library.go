@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"manga-reader/internal/models"
+	"manga-reader/internal/storage"
 )
 
 const maxLibraryInspectDepth = 3
@@ -268,9 +269,9 @@ func (e *Engine) hydrateLibraryHistory(item *models.LibraryEntry) {
 		item.TotalPages = hist.TotalPages
 	}
 	item.Bookmarked = hist.Bookmarked
-	if item.TotalPages > 0 && (hist.LastPage >= item.TotalPages-1 || hist.ScrollRatio >= 0.96) {
-		item.Completed = true
-	}
+	status := storage.EffectiveReadingStatus(hist)
+	item.ReadingStatus = status
+	item.Completed = status == "completed"
 }
 
 func stripFilenameExtension(name string) string {

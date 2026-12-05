@@ -7,6 +7,8 @@ import {
   AndroidLibraryEntry,
   AndroidLibraryRoot,
   AppInfo,
+  BackupImportMode,
+  BackupImportResult,
   ChapterContent,
   ChapterSummary,
   CoverReadyEvent,
@@ -20,6 +22,8 @@ import {
   PageInfo,
   PlatformInfo,
   ReaderSettings,
+  ReadingStatus,
+  SeriesProfile,
   StorageStats,
   TempCacheStats,
   Theme,
@@ -28,6 +32,7 @@ import { pdfEngine } from '../pdf/pdfEngine'
 
 const LS_SETTINGS_KEY = 'mr_browser_settings_v1'
 const LS_HISTORY_KEY = 'mr_browser_history_v1'
+const LS_PROFILES_KEY = 'mr_browser_profiles_v1'
 
 export interface PendingIntentFilesPayload {
   paths: string[]
@@ -66,15 +71,85 @@ export function isWailsRuntimeEnv(): boolean {
   return isWailsEnv()
 }
 
+function normalizeSeriesProfile(
+  raw: WailsModels.SeriesProfile | Partial<SeriesProfile> | null | undefined,
+): SeriesProfile | null {
+  if (!raw || !raw.key) return null
+  return {
+    key: raw.key,
+    title: raw.title || undefined,
+    readerMode:
+      raw.readerMode === 'webtoon' ||
+      raw.readerMode === 'single' ||
+      raw.readerMode === 'double'
+        ? raw.readerMode
+        : DEFAULT_SETTINGS.readerMode,
+    readingDirection: raw.readingDirection === 'ltr' ? 'ltr' : 'rtl',
+    fitMode:
+      raw.fitMode === 'width' ||
+      raw.fitMode === 'height' ||
+      raw.fitMode === 'original' ||
+      raw.fitMode === 'custom'
+        ? raw.fitMode
+        : DEFAULT_SETTINGS.fitMode,
+    zoom: typeof raw.zoom === 'number' && raw.zoom > 0 ? raw.zoom : DEFAULT_SETTINGS.zoom,
+    pageGap: typeof raw.pageGap === 'number' ? raw.pageGap : DEFAULT_SETTINGS.pageGap,
+    maxContentWidth:
+      typeof raw.maxContentWidth === 'number'
+        ? raw.maxContentWidth
+        : DEFAULT_SETTINGS.maxContentWidth,
+    autoScrollSpeed:
+      typeof raw.autoScrollSpeed === 'number' && raw.autoScrollSpeed >= 20
+        ? raw.autoScrollSpeed
+        : DEFAULT_SETTINGS.autoScrollSpeed,
+    coverOffset: Boolean(raw.coverOffset),
+    filters: {
+      brightness:
+        typeof raw.filters?.brightness === 'number' ? raw.filters.brightness : 100,
+      contrast: typeof raw.filters?.contrast === 'number' ? raw.filters.contrast : 100,
+      warmth: typeof raw.filters?.warmth === 'number' ? raw.filters.warmth : 0,
+      grayscale: Boolean(raw.filters?.grayscale),
+      invert: Boolean(raw.filters?.invert),
+    },
+    updatedAt: raw.updatedAt || '',
+  }
+}
+
+function normalizeReadingStatus(raw: string | undefined): ReadingStatus | '' {
+  switch (raw) {
+    case 'unread':
+    case 'reading':
+    case 'completed':
+    case 'plan':
+    case 'dropped':
+      return raw
+    default:
+      return ''
+  }
+}
+
+function normalizeChapterSummary(raw: WailsModels.ChapterSummary): ChapterSummary {
+  return {
+    ...raw,
+    readingStatus: normalizeReadingStatus(raw.readingStatus),
+  }
+}
+
 function normalizeChapterContent(
   raw: WailsModels.ChapterContent | null | undefined,
 ): ChapterContent | undefined {
   if (!raw) return undefined
   return {
-    chapter: raw.chapter,
+    chapter: normalizeChapterSummary(raw.chapter),
     pages: Array.isArray(raw.pages) ? raw.pages : [],
-    siblings: Array.isArray(raw.siblings) ? raw.siblings : [],
+    siblings: Array.isArray(raw.siblings)
+      ? raw.siblings.map((sib) => ({
+          ...sib,
+          readingStatus: normalizeReadingStatus(sib.readingStatus),
+        }))
+      : [],
     loadMs: raw.loadMs ?? 0,
+    seriesProfile: normalizeSeriesProfile(raw.seriesProfile),
   }
 }
 
@@ -83,7 +158,9 @@ function normalizeOpenResult(
 ): OpenResult | null {
   if (!raw) return null
   return {
-    chapters: Array.isArray(raw.chapters) ? raw.chapters : [],
+    chapters: Array.isArray(raw.chapters)
+      ? raw.chapters.map(normalizeChapterSummary)
+      : [],
     active: normalizeChapterContent(raw.active),
     errors: Array.isArray(raw.errors) ? raw.errors : [],
   }
@@ -121,6 +198,8 @@ function normalizeSettings(raw: Partial<ReaderSettings> | null | undefined): Rea
     autoDiscoverSiblings:
       typeof raw.autoDiscoverSiblings === 'boolean' ? raw.autoDiscoverSiblings : true,
     autoNextChapter: Boolean(raw.autoNextChapter),
+    perSeriesProfiles:
+      typeof raw.perSeriesProfiles === 'boolean' ? raw.perSeriesProfiles : true,
     showPageNumbers:
       typeof raw.showPageNumbers === 'boolean' ? raw.showPageNumbers : true,
     keepScreenOn:
@@ -402,7 +481,12 @@ export const api = {
   async getHistory(): Promise<HistoryEntry[]> {
     if (isWailsEnv()) {
       const list = await KomaService.GetHistory()
-      return Array.isArray(list) ? list : []
+      return Array.isArray(list)
+        ? list.map((entry) => ({
+            ...entry,
+            readingStatus: normalizeReadingStatus(entry.readingStatus),
+          }))
+        : []
     }
     try {
       const raw = localStorage.getItem(LS_HISTORY_KEY)
@@ -481,6 +565,44 @@ export const api = {
     return next
   },
 
+  async setReadingStatus(
+    path: string,
+    title: string,
+    sourceType: string,
+    status: ReadingStatus | '',
+  ): Promise<ReadingStatus | ''> {
+    if (!path) return ''
+    if (isWailsEnv()) {
+      const saved = await KomaService.SetReadingStatus(path, title, sourceType, status)
+      return (saved as ReadingStatus | '') || ''
+    }
+    const list = await api.getHistory()
+    const idx = list.findIndex((h) => h.path === path)
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        readingStatus: status,
+        ...(status === 'unread' ? { lastPage: 0, scrollRatio: 0 } : {}),
+        updatedAt: new Date().toISOString(),
+      }
+    } else {
+      list.unshift({
+        id: path,
+        title,
+        path,
+        sourceType,
+        lastPage: 0,
+        totalPages: 0,
+        scrollRatio: 0,
+        updatedAt: new Date().toISOString(),
+        bookmarked: false,
+        readingStatus: status,
+      })
+    }
+    localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(list))
+    return status
+  },
+
   async deleteHistoryEntry(path: string): Promise<void> {
     if (!path) return
     if (isWailsEnv()) {
@@ -521,6 +643,159 @@ export const api = {
     if (isWailsEnv()) {
       await KomaService.ClearCache()
     }
+  },
+
+  async getSeriesProfile(key: string): Promise<SeriesProfile | null> {
+    if (!key) return null
+    if (isWailsEnv()) {
+      const res = await KomaService.GetSeriesProfile(key)
+      return normalizeSeriesProfile(res)
+    }
+    try {
+      const raw = localStorage.getItem(LS_PROFILES_KEY)
+      const map = raw ? (JSON.parse(raw) as Record<string, SeriesProfile>) : {}
+      return normalizeSeriesProfile(map[key])
+    } catch {
+      return null
+    }
+  },
+
+  async saveSeriesProfile(profile: SeriesProfile): Promise<void> {
+    if (!profile.key) return
+    if (isWailsEnv()) {
+      await KomaService.SaveSeriesProfile(profile as unknown as WailsModels.SeriesProfile)
+      return
+    }
+    try {
+      const raw = localStorage.getItem(LS_PROFILES_KEY)
+      const map = raw ? (JSON.parse(raw) as Record<string, SeriesProfile>) : {}
+      map[profile.key] = profile
+      localStorage.setItem(LS_PROFILES_KEY, JSON.stringify(map))
+    } catch {
+      // ignore
+    }
+  },
+
+  async deleteSeriesProfile(key: string): Promise<void> {
+    if (!key) return
+    if (isWailsEnv()) {
+      await KomaService.DeleteSeriesProfile(key)
+      return
+    }
+    try {
+      const raw = localStorage.getItem(LS_PROFILES_KEY)
+      if (!raw) return
+      const map = JSON.parse(raw) as Record<string, SeriesProfile>
+      delete map[key]
+      localStorage.setItem(LS_PROFILES_KEY, JSON.stringify(map))
+    } catch {
+      // ignore
+    }
+  },
+
+  async exportBackupJson(): Promise<string> {
+    if (isWailsEnv()) {
+      return await KomaService.ExportBackupJSON()
+    }
+    const settings = await api.getSettings()
+    const history = await api.getHistory()
+    let seriesProfiles: Record<string, SeriesProfile> = {}
+    try {
+      const raw = localStorage.getItem(LS_PROFILES_KEY)
+      if (raw) seriesProfiles = JSON.parse(raw) as Record<string, SeriesProfile>
+    } catch {
+      // ignore
+    }
+    return JSON.stringify(
+      {
+        format: 'koma-backup',
+        version: 1,
+        appVersion: DEFAULT_APP_INFO.version,
+        exportedAt: new Date().toISOString(),
+        settings,
+        history,
+        seriesProfiles,
+      },
+      null,
+      2,
+    )
+  },
+
+  async importBackupJson(
+    rawJson: string,
+    mode: BackupImportMode,
+  ): Promise<BackupImportResult | null> {
+    if (isWailsEnv()) {
+      const res = await KomaService.ImportBackupJSON(rawJson, mode)
+      if (!res) return null
+      return {
+        mode: res.mode || mode,
+        settingsApplied: Boolean(res.settingsApplied),
+        historyCount: res.historyCount ?? 0,
+        profilesCount: res.profilesCount ?? 0,
+        settings: normalizeSettings(res.settings as unknown as Partial<ReaderSettings>),
+      }
+    }
+    const parsed = JSON.parse(rawJson) as {
+      format?: string
+      version?: number
+      settings?: Partial<ReaderSettings>
+      history?: HistoryEntry[]
+      seriesProfiles?: Record<string, SeriesProfile>
+    }
+    if (parsed.format !== 'koma-backup' || !parsed.version || parsed.version > 1) {
+      throw new Error('Invalid backup format')
+    }
+    const currentSettings = await api.getSettings()
+    const nextSettings =
+      mode === 'replace'
+        ? normalizeSettings(parsed.settings)
+        : currentSettings
+    await api.saveSettings(nextSettings)
+    const existingHistory = mode === 'replace' ? [] : await api.getHistory()
+    const mergedHistory = [...existingHistory, ...(parsed.history || [])]
+    const seen = new Map<string, HistoryEntry>()
+    mergedHistory.forEach((h) => {
+      if (h?.path) seen.set(h.path.toLowerCase(), h)
+    })
+    const nextHistory = Array.from(seen.values())
+    localStorage.setItem(LS_HISTORY_KEY, JSON.stringify(nextHistory))
+    const rawProfiles = localStorage.getItem(LS_PROFILES_KEY)
+    const curProfiles =
+      mode === 'replace' || !rawProfiles
+        ? {}
+        : (JSON.parse(rawProfiles) as Record<string, SeriesProfile>)
+    const nextProfiles = { ...curProfiles, ...(parsed.seriesProfiles || {}) }
+    localStorage.setItem(LS_PROFILES_KEY, JSON.stringify(nextProfiles))
+    return {
+      mode,
+      settingsApplied: mode === 'replace',
+      historyCount: nextHistory.length,
+      profilesCount: Object.keys(nextProfiles).length,
+      settings: nextSettings,
+    }
+  },
+
+  async exportBackupDialog(): Promise<string> {
+    if (isWailsEnv()) {
+      return await KomaService.ExportBackupDialog()
+    }
+    return ''
+  },
+
+  async importBackupDialog(mode: BackupImportMode): Promise<BackupImportResult | null> {
+    if (isWailsEnv()) {
+      const res = await KomaService.ImportBackupDialog(mode)
+      if (!res) return null
+      return {
+        mode: res.mode || mode,
+        settingsApplied: Boolean(res.settingsApplied),
+        historyCount: res.historyCount ?? 0,
+        profilesCount: res.profilesCount ?? 0,
+        settings: normalizeSettings(res.settings as unknown as Partial<ReaderSettings>),
+      }
+    }
+    return null
   },
 
   cancelOpen(): void {
@@ -672,7 +947,12 @@ export const api = {
       return {
         roots: Array.isArray(res?.roots) ? res.roots : [],
         current: res?.current ?? '',
-        entries: Array.isArray(res?.entries) ? res.entries : [],
+        entries: Array.isArray(res?.entries)
+          ? res.entries.map((entry) => ({
+              ...entry,
+              readingStatus: normalizeReadingStatus(entry.readingStatus),
+            }))
+          : [],
         errors: Array.isArray(res?.errors) ? res.errors : [],
       }
     }
@@ -1147,6 +1427,36 @@ export const api = {
         try {
           const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
           if (parsed?.error) cb(String(parsed.error))
+        } catch {
+          // ignore
+        }
+      })
+    },
+
+    hasBackupExportBridge(): boolean {
+      if (typeof window === 'undefined') return false
+      const w = (window as unknown as { wails?: Record<string, unknown> }).wails
+      return Boolean(w && typeof w.exportBackupFile === 'function')
+    },
+
+    exportBackupFile(filename: string, jsonContent: string): void {
+      if (typeof window === 'undefined') return
+      const w = (
+        window as unknown as {
+          wails?: { exportBackupFile?: (f: string, c: string) => void }
+        }
+      ).wails
+      w?.exportBackupFile?.(filename, jsonContent)
+    },
+
+    onBackupExported(
+      cb: (payload: { ok: boolean; cancelled?: boolean; error?: string }) => void,
+    ): () => void {
+      if (!isWailsRuntimeEnv()) return () => {}
+      return Events.On('koma:backup-exported', (ev) => {
+        try {
+          const parsed = typeof ev?.data === 'string' ? JSON.parse(ev.data) : ev?.data
+          if (parsed) cb(parsed)
         } catch {
           // ignore
         }

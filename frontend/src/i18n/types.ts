@@ -65,6 +65,15 @@ export interface TranslationStrings {
     sourceImages: string
     sourcePdf: string
   }
+  status: {
+    label: string
+    unread: string
+    reading: string
+    completed: string
+    plan: string
+    dropped: string
+    setStatusTitle: string
+  }
   welcome: {
     headline: string
     subheadline: string
@@ -222,6 +231,9 @@ export interface TranslationStrings {
     invert: string
     resetFilters: string
     behaviorSection: string
+    perSeriesProfiles: string
+    activeSeriesProfileBadge: string
+    resetSeriesProfile: string
     autoDiscoverSiblings: string
     autoNextChapter: string
     showPageNumbers: string
@@ -246,6 +258,13 @@ export interface TranslationStrings {
     coversCacheLabel: string
     clearCacheBtn: string
     clearingCache: string
+    backupSection: string
+    backupHint: string
+    exportBackupBtn: string
+    exportingBackup: string
+    importMergeBtn: string
+    importReplaceBtn: string
+    importingBackup: string
     resetAllSettings: string
   }
   about: {
@@ -312,6 +331,12 @@ export interface TranslationStrings {
     presetApplied: string
     returnedToLibrary: string
     settingsReset: string
+    seriesProfileReset: string
+    backupExported: string
+    backupExportFailed: string
+    backupImported: string
+    backupImportFailed: string
+    statusUpdated: string
     tempEntryUnavailable: string
     restoredChapter: string
   }

@@ -632,3 +632,65 @@ func TestCoverGenerationSiblingProgressAndCancelOpen(t *testing.T) {
 		t.Fatalf("expected context canceled error, got %v", err)
 	}
 }
+
+func TestPerSeriesIdentityAndProfileAttachment(t *testing.T) {
+	engine, store := newTestEngine(t)
+	tmp := t.TempDir()
+	libRoot := filepath.Join(tmp, "Library")
+	seriesDir := filepath.Join(libRoot, "Solo Leveling")
+	ch1Dir := filepath.Join(seriesDir, "Chapter 01")
+	ch2Dir := filepath.Join(seriesDir, "Chapter 02")
+	standaloneCbz := filepath.Join(libRoot, "OneShot.cbz")
+
+	webpData := makeWebPBytes(600, 900)
+	writeFile(t, filepath.Join(ch1Dir, "01.webp"), webpData)
+	writeFile(t, filepath.Join(ch2Dir, "01.webp"), webpData)
+	createTestZipArchive(t, standaloneCbz, map[string][]byte{"01.webp": webpData})
+
+	if _, err := store.AddLibraryRoot(libRoot); err != nil {
+		t.Fatalf("AddLibraryRoot failed: %v", err)
+	}
+
+	res1, err := engine.OpenPaths([]string{ch1Dir})
+	if err != nil || res1.Active == nil {
+		t.Fatalf("open ch1 failed: err=%v res=%+v", err, res1)
+	}
+	res2, err := engine.OpenPaths([]string{ch2Dir})
+	if err != nil || res2.Active == nil {
+		t.Fatalf("open ch2 failed: err=%v res=%+v", err, res2)
+	}
+	if res1.Active.Chapter.SeriesKey == "" || res1.Active.Chapter.SeriesKey != res2.Active.Chapter.SeriesKey {
+		t.Fatalf("expected ch1 and ch2 in series folder to share SeriesKey, got %q vs %q", res1.Active.Chapter.SeriesKey, res2.Active.Chapter.SeriesKey)
+	}
+	if res1.Active.Chapter.SeriesTitle != "Solo Leveling" {
+		t.Fatalf("expected SeriesTitle 'Solo Leveling', got %q", res1.Active.Chapter.SeriesTitle)
+	}
+
+	if err := store.SaveSeriesProfile(models.SeriesProfile{
+		Key:              res1.Active.Chapter.SeriesKey,
+		Title:            "Solo Leveling",
+		ReaderMode:       "double",
+		ReadingDirection: "ltr",
+		FitMode:          "height",
+		Zoom:             100,
+		CoverOffset:      true,
+	}); err != nil {
+		t.Fatalf("SaveSeriesProfile failed: %v", err)
+	}
+
+	activated, err := engine.ActivateChapter(res2.Active.Chapter.ID)
+	if err != nil || activated.SeriesProfile == nil {
+		t.Fatalf("expected ActivateChapter to attach SeriesProfile, err=%v content=%+v", err, activated)
+	}
+	if activated.SeriesProfile.ReaderMode != "double" || !activated.SeriesProfile.CoverOffset {
+		t.Fatalf("unexpected attached SeriesProfile: %+v", activated.SeriesProfile)
+	}
+
+	soloRes, err := engine.OpenPaths([]string{standaloneCbz})
+	if err != nil || soloRes.Active == nil {
+		t.Fatalf("open standalone failed: err=%v", err)
+	}
+	if soloRes.Active.Chapter.SeriesKey == res1.Active.Chapter.SeriesKey || soloRes.Active.SeriesProfile != nil {
+		t.Fatalf("expected standalone comic directly under root to have distinct SeriesKey and nil profile, got key=%q profile=%+v", soloRes.Active.Chapter.SeriesKey, soloRes.Active.SeriesProfile)
+	}
+}

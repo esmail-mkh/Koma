@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -605,11 +606,20 @@ func (e *Engine) ActivateChapter(chapterID string) (*models.ChapterContent, erro
 
 	siblings := e.discoverSiblingsForChapter(ch)
 
+	var seriesProfile *models.SeriesProfile
+	if e.store != nil && summary.SeriesKey != "" && e.store.GetSettings().PerSeriesProfiles {
+		if p, ok := e.store.GetSeriesProfile(summary.SeriesKey); ok {
+			pCopy := p
+			seriesProfile = &pCopy
+		}
+	}
+
 	return &models.ChapterContent{
-		Chapter:  summary,
-		Pages:    ch.snapshotPages(),
-		Siblings: siblings,
-		LoadMs:   time.Since(start).Milliseconds(),
+		Chapter:       summary,
+		Pages:         ch.snapshotPages(),
+		Siblings:      siblings,
+		LoadMs:        time.Since(start).Milliseconds(),
+		SeriesProfile: seriesProfile,
 	}, nil
 }
 
@@ -996,9 +1006,9 @@ func (e *Engine) discoverSiblingsForChapter(ch *loadedChapter) []models.SiblingC
 			if entry, ok := e.store.LookupEntry(siblings[i].Path); ok {
 				siblings[i].LastPage = entry.LastPage
 				siblings[i].TotalPages = entry.TotalPages
-				if entry.TotalPages > 0 && (entry.LastPage >= entry.TotalPages-1 || entry.ScrollRatio >= 0.96) {
-					siblings[i].Completed = true
-				}
+				status := storage.EffectiveReadingStatus(entry)
+				siblings[i].ReadingStatus = status
+				siblings[i].Completed = status == "completed"
 			}
 			if coverID := e.store.HistoryIDForPath(siblings[i].Path); coverID != "" {
 				if siblings[i].SourceType != "pdf" {
@@ -1202,7 +1212,8 @@ func (e *Engine) listChapterSummaries() []models.ChapterSummary {
 
 func (e *Engine) hydrateSummary(s models.ChapterSummary) models.ChapterSummary {
 	if e.store != nil {
-		if lastPage, scrollRatio, ok := e.store.LookupProgress(s.Path); ok {
+		if entry, ok := e.store.LookupEntry(s.Path); ok {
+			lastPage := entry.LastPage
 			if s.PageCount > 0 && lastPage >= s.PageCount {
 				lastPage = s.PageCount - 1
 			}
@@ -1210,7 +1221,8 @@ func (e *Engine) hydrateSummary(s models.ChapterSummary) models.ChapterSummary {
 				lastPage = 0
 			}
 			s.LastPage = lastPage
-			s.LastScrollRatio = scrollRatio
+			s.LastScrollRatio = entry.ScrollRatio
+			s.ReadingStatus = storage.EffectiveReadingStatus(entry)
 		}
 		if coverID := e.store.HistoryIDForPath(s.Path); coverID != "" {
 			if s.SourceType != "pdf" {
@@ -1221,7 +1233,100 @@ func (e *Engine) hydrateSummary(s models.ChapterSummary) models.ChapterSummary {
 			}
 		}
 	}
+	s.SeriesKey, s.SeriesTitle = e.resolveSeriesIdentity(s)
 	return s
+}
+
+func (e *Engine) resolveSeriesIdentity(s models.ChapterSummary) (string, string) {
+	if isZipChapterPath(s.Path) {
+		if archivePath, _, err := parseZipChapterPath(s.Path); err == nil && archivePath != "" {
+			return "archive:" + normalizeKey(archivePath), stripFilenameExtension(filepath.Base(archivePath))
+		}
+	}
+
+	if e.store != nil {
+		if entry, ok := e.store.LookupEntry(s.Path); ok && entry.SafTreeUri != "" && entry.SafDocId != "" {
+			if key, title, resolved := resolveSAFSeriesIdentity(entry); resolved {
+				return key, title
+			}
+		}
+	}
+
+	slashed := strings.ToLower(filepath.ToSlash(s.Path))
+	if isWailsPickerPath(s.Path) || strings.Contains(slashed, "/koma-library/") {
+		return "android-file:" + strings.ToLower(filepath.Base(s.Path)), s.Title
+	}
+
+	if s.ParentDir != "" {
+		var libraryRoots []string
+		if e.store != nil {
+			libraryRoots = e.store.GetSettings().LibraryRoots
+		}
+		if ownerRoot := findOwningRoot(s.ParentDir, libraryRoots); ownerRoot != "" &&
+			normalizeKey(s.ParentDir) != normalizeKey(ownerRoot) {
+			return "series:" + normalizeKey(s.ParentDir), filepath.Base(s.ParentDir)
+		}
+		if s.SourceType == "folder" && !isGenericSeriesParent(s.ParentDir, libraryRoots) {
+			return "series:" + normalizeKey(s.ParentDir), filepath.Base(s.ParentDir)
+		}
+	}
+
+	return "item:" + normalizeKey(s.Path), s.Title
+}
+
+func resolveSAFSeriesIdentity(entry models.HistoryEntry) (string, string, bool) {
+	slash := strings.LastIndex(entry.SafDocId, "/")
+	if slash <= 0 {
+		return "saf-item:" + entry.SafTreeUri + "|" + entry.SafDocId, entry.Title, true
+	}
+	parentDocID := entry.SafDocId[:slash]
+	rootDocID := extractSAFTreeDocID(entry.SafTreeUri)
+	if rootDocID != "" && parentDocID != rootDocID {
+		title := filepath.Base(parentDocID)
+		if colon := strings.LastIndex(title, ":"); colon >= 0 && colon+1 < len(title) {
+			title = title[colon+1:]
+		}
+		return "saf-series:" + entry.SafTreeUri + "|" + parentDocID, title, true
+	}
+	return "saf-item:" + entry.SafTreeUri + "|" + entry.SafDocId, entry.Title, true
+}
+
+func extractSAFTreeDocID(treeURI string) string {
+	idx := strings.Index(treeURI, "/tree/")
+	if idx < 0 {
+		return ""
+	}
+	rest := treeURI[idx+len("/tree/"):]
+	if next := strings.IndexAny(rest, "/?#"); next >= 0 {
+		rest = rest[:next]
+	}
+	decoded, err := url.PathUnescape(rest)
+	if err != nil {
+		return rest
+	}
+	return decoded
+}
+
+func isGenericSeriesParent(parentDir string, libraryRoots []string) bool {
+	if strings.TrimSpace(parentDir) == "" {
+		return true
+	}
+	if owner := findOwningRoot(parentDir, libraryRoots); owner != "" &&
+		normalizeKey(parentDir) == normalizeKey(owner) {
+		return true
+	}
+	clean := filepath.Clean(parentDir)
+	if filepath.Dir(clean) == clean {
+		return true
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && normalizeKey(clean) == normalizeKey(home) {
+		return true
+	}
+	switch strings.ToLower(filepath.Base(clean)) {
+	case "downloads", "desktop", "documents", "pictures", "home":
+		return true
+	}
+	return false
 }
 
 // EnrichHistoryCovers registers extractable local non-PDF history paths so missing covers resolve on demand.

@@ -4,7 +4,9 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"manga-reader/internal/models"
 	"manga-reader/internal/reader"
@@ -266,6 +269,14 @@ func (s *KomaService) ToggleBookmark(path, title, sourceType string, page, total
 	return s.store.ToggleBookmark(path, title, sourceType, page, totalPages)
 }
 
+// SetReadingStatus sets or clears an explicit reading status for a chapter or series path.
+func (s *KomaService) SetReadingStatus(path, title, sourceType, status string) (string, error) {
+	if s.store == nil {
+		return "", errors.New("storage unavailable")
+	}
+	return s.store.SetReadingStatus(path, title, sourceType, status)
+}
+
 // DeleteHistoryEntry removes a single reading history entry and its cached cover thumbnail.
 func (s *KomaService) DeleteHistoryEntry(path string) error {
 	if s.store == nil {
@@ -280,6 +291,128 @@ func (s *KomaService) ClearHistory() error {
 		return errors.New("storage unavailable")
 	}
 	return s.store.ClearHistory()
+}
+
+// GetSeriesProfile returns a saved per-series reader profile if present.
+func (s *KomaService) GetSeriesProfile(key string) (*models.SeriesProfile, error) {
+	if s.store == nil {
+		return nil, nil
+	}
+	p, ok := s.store.GetSeriesProfile(key)
+	if !ok {
+		return nil, nil
+	}
+	return &p, nil
+}
+
+// SaveSeriesProfile validates and persists a per-series reader profile.
+func (s *KomaService) SaveSeriesProfile(profile models.SeriesProfile) error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.SaveSeriesProfile(profile)
+}
+
+// DeleteSeriesProfile deletes a saved per-series reader profile.
+func (s *KomaService) DeleteSeriesProfile(key string) error {
+	if s.store == nil {
+		return errors.New("storage unavailable")
+	}
+	return s.store.DeleteSeriesProfile(key)
+}
+
+// ExportBackupJSON serializes settings, reading history, and per-series profiles as formatted JSON.
+func (s *KomaService) ExportBackupJSON() (string, error) {
+	if s.store == nil {
+		return "", errors.New("storage unavailable")
+	}
+	payload := s.store.ExportBackup(appVersion)
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode backup json: %w", err)
+	}
+	return string(append(raw, '\n')), nil
+}
+
+// ImportBackupJSON restores settings, reading history, and per-series profiles from JSON.
+func (s *KomaService) ImportBackupJSON(rawJSON string, mode string) (*models.BackupImportResult, error) {
+	if s.store == nil {
+		return nil, errors.New("storage unavailable")
+	}
+	trimmed := strings.TrimSpace(rawJSON)
+	if trimmed == "" {
+		return nil, errors.New("backup file is empty")
+	}
+	var payload models.BackupPayload
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return nil, fmt.Errorf("invalid backup json: %w", err)
+	}
+	res, err := s.store.ImportBackup(payload, mode)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// ExportBackupDialog opens a native save dialog on desktop and writes a Koma backup file.
+func (s *KomaService) ExportBackupDialog() (string, error) {
+	if isMobileRuntime() {
+		return "", errors.New("desktop save dialog is unavailable on mobile")
+	}
+	raw, err := s.ExportBackupJSON()
+	if err != nil {
+		return "", err
+	}
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not ready")
+	}
+	defaultName := fmt.Sprintf("koma-backup-%s.json", time.Now().Format("2006-01-02"))
+	dlg := app.Dialog.SaveFile().
+		SetMessage("Export Koma Backup").
+		SetFilename(defaultName).
+		AddFilter("Koma Backup (*.json)", "*.json")
+	if win := app.Window.Current(); win != nil {
+		dlg.AttachToWindow(win)
+	}
+	targetPath, err := dlg.PromptForSingleSelection()
+	if err != nil || strings.TrimSpace(targetPath) == "" {
+		return "", nil
+	}
+	if !strings.EqualFold(filepath.Ext(targetPath), ".json") {
+		targetPath += ".json"
+	}
+	if err := os.WriteFile(targetPath, []byte(raw), 0o644); err != nil {
+		return "", fmt.Errorf("write backup file: %w", err)
+	}
+	return targetPath, nil
+}
+
+// ImportBackupDialog opens a native file picker on desktop and imports a Koma backup file.
+func (s *KomaService) ImportBackupDialog(mode string) (*models.BackupImportResult, error) {
+	if isMobileRuntime() {
+		return nil, errors.New("desktop open dialog is unavailable on mobile")
+	}
+	app := application.Get()
+	if app == nil {
+		return nil, errors.New("application not ready")
+	}
+	dlg := app.Dialog.OpenFile().
+		SetTitle("Import Koma Backup").
+		CanChooseFiles(true).
+		AddFilter("Koma Backup (*.json)", "*.json")
+	if win := app.Window.Current(); win != nil {
+		dlg.AttachToWindow(win)
+	}
+	selectedPath, err := dlg.PromptForSingleSelection()
+	if err != nil || strings.TrimSpace(selectedPath) == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(selectedPath)
+	if err != nil {
+		return nil, fmt.Errorf("read backup file: %w", err)
+	}
+	return s.ImportBackupJSON(string(raw), mode)
 }
 
 // GetStorageStats returns current RAM page cache and disk cover cache statistics.

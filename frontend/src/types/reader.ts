@@ -3,6 +3,7 @@ export type Theme = 'dark' | 'light' | 'amoled'
 export type FitMode = 'width' | 'height' | 'original' | 'custom'
 export type ReaderMode = 'webtoon' | 'single' | 'double'
 export type ReadingDirection = 'ltr' | 'rtl'
+export type ReadingStatus = 'unread' | 'reading' | 'completed' | 'plan' | 'dropped'
 export type OrientationLock = 'auto' | 'portrait' | 'landscape'
 export type SourceType = 'folder' | 'archive' | 'images' | 'pdf'
 
@@ -26,6 +27,7 @@ export interface ReaderSettings {
   autoScrollSpeed: number // px/s, default 140
   autoDiscoverSiblings: boolean
   autoNextChapter: boolean
+  perSeriesProfiles: boolean
   showPageNumbers: boolean
   keepScreenOn: boolean
   volumeKeyPaging: boolean
@@ -53,6 +55,9 @@ export interface ChapterSummary {
   lastPage: number
   lastScrollRatio: number
   coverUrl?: string
+  readingStatus?: ReadingStatus | ''
+  seriesKey?: string
+  seriesTitle?: string
 }
 
 export interface PageDimension {
@@ -79,6 +84,7 @@ export interface SiblingChapter {
   lastPage?: number
   totalPages?: number
   completed?: boolean
+  readingStatus?: ReadingStatus | ''
   coverUrl?: string
 }
 
@@ -100,6 +106,7 @@ export interface LibraryEntry {
   totalPages?: number
   bookmarked?: boolean
   completed?: boolean
+  readingStatus?: ReadingStatus | ''
 }
 
 export interface LibraryScanResult {
@@ -115,11 +122,37 @@ export interface CoverReadyEvent {
   coverUrl: string
 }
 
+export interface SeriesProfile {
+  key: string
+  title?: string
+  readerMode: ReaderMode
+  readingDirection: ReadingDirection
+  fitMode: FitMode
+  zoom: number
+  pageGap: number
+  maxContentWidth: number
+  autoScrollSpeed: number
+  coverOffset?: boolean
+  filters: ImageFilters
+  updatedAt: string
+}
+
+export type BackupImportMode = 'merge' | 'replace'
+
+export interface BackupImportResult {
+  mode: BackupImportMode | string
+  settingsApplied: boolean
+  historyCount: number
+  profilesCount: number
+  settings: ReaderSettings
+}
+
 export interface ChapterContent {
   chapter: ChapterSummary
   pages: PageInfo[]
   siblings: SiblingChapter[]
   loadMs: number
+  seriesProfile?: SeriesProfile | null
 }
 
 export interface OpenResult {
@@ -138,6 +171,7 @@ export interface HistoryEntry {
   scrollRatio: number
   updatedAt: string
   bookmarked: boolean
+  readingStatus?: ReadingStatus | ''
   coverUrl?: string
   ephemeral?: boolean
   missing?: boolean
@@ -241,6 +275,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   autoScrollSpeed: 140,
   autoDiscoverSiblings: true,
   autoNextChapter: false,
+  perSeriesProfiles: true,
   showPageNumbers: true,
   keepScreenOn: true,
   volumeKeyPaging: true,

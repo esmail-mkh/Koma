@@ -13,6 +13,9 @@ type ChapterSummary struct {
 	LastPage        int     `json:"lastPage"`
 	LastScrollRatio float64 `json:"lastScrollRatio"`
 	CoverURL        string  `json:"coverUrl,omitempty"`
+	ReadingStatus   string  `json:"readingStatus,omitempty"`
+	SeriesKey       string  `json:"seriesKey,omitempty"`
+	SeriesTitle     string  `json:"seriesTitle,omitempty"`
 }
 
 // PageInfo describes a single page served through the local media handler.
@@ -39,10 +42,11 @@ type SiblingChapter struct {
 	Extension  string `json:"extension"`
 	IsCurrent  bool   `json:"isCurrent"`
 	Index      int    `json:"index"`
-	LastPage   int    `json:"lastPage,omitempty"`
-	TotalPages int    `json:"totalPages,omitempty"`
-	Completed  bool   `json:"completed,omitempty"`
-	CoverURL   string `json:"coverUrl,omitempty"`
+	LastPage      int    `json:"lastPage,omitempty"`
+	TotalPages    int    `json:"totalPages,omitempty"`
+	Completed     bool   `json:"completed,omitempty"`
+	ReadingStatus string `json:"readingStatus,omitempty"`
+	CoverURL      string `json:"coverUrl,omitempty"`
 }
 
 // LibraryEntry represents a comic, chapter, PDF, or series folder inside a library directory.
@@ -64,6 +68,7 @@ type LibraryEntry struct {
 	TotalPages    int    `json:"totalPages,omitempty"`
 	Bookmarked    bool   `json:"bookmarked,omitempty"`
 	Completed     bool   `json:"completed,omitempty"`
+	ReadingStatus string `json:"readingStatus,omitempty"`
 }
 
 // LibraryScanResult returns the configured library roots and scanned entries for a directory.
@@ -98,10 +103,11 @@ type StorageStats struct {
 
 // ChapterContent holds the full payload for the active chapter.
 type ChapterContent struct {
-	Chapter  ChapterSummary   `json:"chapter"`
-	Pages    []PageInfo       `json:"pages"`
-	Siblings []SiblingChapter `json:"siblings"`
-	LoadMs   int64            `json:"loadMs"`
+	Chapter       ChapterSummary   `json:"chapter"`
+	Pages         []PageInfo       `json:"pages"`
+	Siblings      []SiblingChapter `json:"siblings"`
+	LoadMs        int64            `json:"loadMs"`
+	SeriesProfile *SeriesProfile   `json:"seriesProfile,omitempty"`
 }
 
 // OpenResult is returned when opening files, folders, or sibling chapters.
@@ -133,6 +139,7 @@ type ReaderSettings struct {
 	AutoScrollSpeed      float64      `json:"autoScrollSpeed"`
 	AutoDiscoverSiblings bool         `json:"autoDiscoverSiblings"`
 	AutoNextChapter      bool         `json:"autoNextChapter"`
+	PerSeriesProfiles    bool         `json:"perSeriesProfiles"`
 	ShowPageNumbers      bool         `json:"showPageNumbers"`
 	KeepScreenOn         bool         `json:"keepScreenOn"`
 	VolumeKeyPaging      bool         `json:"volumeKeyPaging"`
@@ -157,9 +164,10 @@ type HistoryEntry struct {
 	LastPage    int     `json:"lastPage"`
 	TotalPages  int     `json:"totalPages"`
 	ScrollRatio float64 `json:"scrollRatio"`
-	UpdatedAt   string  `json:"updatedAt"` // RFC3339 timestamp
-	Bookmarked  bool    `json:"bookmarked"`
-	CoverURL    string  `json:"coverUrl,omitempty"`
+	UpdatedAt     string  `json:"updatedAt"` // RFC3339 timestamp
+	Bookmarked    bool    `json:"bookmarked"`
+	ReadingStatus string  `json:"readingStatus,omitempty"`
+	CoverURL      string  `json:"coverUrl,omitempty"`
 	Ephemeral   bool    `json:"ephemeral,omitempty"`
 	Missing     bool    `json:"missing,omitempty"`
 	SafTreeUri  string  `json:"safTreeUri,omitempty"`
@@ -201,6 +209,7 @@ func DefaultReaderSettings() ReaderSettings {
 		AutoScrollSpeed:      140,
 		AutoDiscoverSiblings: true,
 		AutoNextChapter:      false,
+		PerSeriesProfiles:    true,
 		ShowPageNumbers:      true,
 		KeepScreenOn:         true,
 		VolumeKeyPaging:      true,
@@ -221,4 +230,40 @@ func DefaultReaderSettings() ReaderSettings {
 		WindowHeight:    860,
 		WindowMaximized: false,
 	}
+}
+
+// SeriesProfile stores per-series reader layout and comfort overrides.
+type SeriesProfile struct {
+	Key              string       `json:"key"`
+	Title            string       `json:"title,omitempty"`
+	ReaderMode       string       `json:"readerMode"`
+	ReadingDirection string       `json:"readingDirection"`
+	FitMode          string       `json:"fitMode"`
+	Zoom             float64      `json:"zoom"`
+	PageGap          int          `json:"pageGap"`
+	MaxContentWidth  int          `json:"maxContentWidth"`
+	AutoScrollSpeed  float64      `json:"autoScrollSpeed"`
+	CoverOffset      bool         `json:"coverOffset,omitempty"`
+	Filters          ImageFilters `json:"filters"`
+	UpdatedAt        string       `json:"updatedAt"`
+}
+
+// BackupPayload is the portable JSON snapshot of Koma user data.
+type BackupPayload struct {
+	Format         string                   `json:"format"`
+	Version        int                      `json:"version"`
+	AppVersion     string                   `json:"appVersion"`
+	ExportedAt     string                   `json:"exportedAt"`
+	Settings       ReaderSettings           `json:"settings"`
+	History        []HistoryEntry           `json:"history"`
+	SeriesProfiles map[string]SeriesProfile `json:"seriesProfiles,omitempty"`
+}
+
+// BackupImportResult summarizes what was restored from a backup file.
+type BackupImportResult struct {
+	Mode            string         `json:"mode"`
+	SettingsApplied bool           `json:"settingsApplied"`
+	HistoryCount    int            `json:"historyCount"`
+	ProfilesCount   int            `json:"profilesCount"`
+	Settings        ReaderSettings `json:"settings"`
 }

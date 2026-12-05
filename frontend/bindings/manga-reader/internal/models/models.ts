@@ -15,6 +15,17 @@ export interface AppInfo {
 }
 
 /**
+ * BackupImportResult summarizes what was restored from a backup file.
+ */
+export interface BackupImportResult {
+    "mode": string;
+    "settingsApplied": boolean;
+    "historyCount": number;
+    "profilesCount": number;
+    "settings": ReaderSettings;
+}
+
+/**
  * ChapterContent holds the full payload for the active chapter.
  */
 export interface ChapterContent {
@@ -22,6 +33,7 @@ export interface ChapterContent {
     "pages": PageInfo[] | null;
     "siblings": SiblingChapter[] | null;
     "loadMs": number;
+    "seriesProfile"?: SeriesProfile | null;
 }
 
 /**
@@ -43,6 +55,9 @@ export interface ChapterSummary {
     "lastPage": number;
     "lastScrollRatio": number;
     "coverUrl"?: string;
+    "readingStatus"?: string;
+    "seriesKey"?: string;
+    "seriesTitle"?: string;
 }
 
 /**
@@ -71,6 +86,7 @@ export interface HistoryEntry {
      */
     "updatedAt": string;
     "bookmarked": boolean;
+    "readingStatus"?: string;
     "coverUrl"?: string;
     "ephemeral"?: boolean;
     "missing"?: boolean;
@@ -127,6 +143,7 @@ export interface LibraryEntry {
     "totalPages"?: number;
     "bookmarked"?: boolean;
     "completed"?: boolean;
+    "readingStatus"?: string;
 }
 
 /**
@@ -229,6 +246,7 @@ export interface ReaderSettings {
     "autoScrollSpeed": number;
     "autoDiscoverSiblings": boolean;
     "autoNextChapter": boolean;
+    "perSeriesProfiles": boolean;
     "showPageNumbers": boolean;
     "keepScreenOn": boolean;
     "volumeKeyPaging": boolean;
@@ -249,6 +267,24 @@ export interface ReaderSettings {
 }
 
 /**
+ * SeriesProfile stores per-series reader layout and comfort overrides.
+ */
+export interface SeriesProfile {
+    "key": string;
+    "title"?: string;
+    "readerMode": string;
+    "readingDirection": string;
+    "fitMode": string;
+    "zoom": number;
+    "pageGap": number;
+    "maxContentWidth": number;
+    "autoScrollSpeed": number;
+    "coverOffset"?: boolean;
+    "filters": ImageFilters;
+    "updatedAt": string;
+}
+
+/**
  * SiblingChapter describes an adjacent chapter discovered in the same directory.
  */
 export interface SiblingChapter {
@@ -261,6 +297,7 @@ export interface SiblingChapter {
     "lastPage"?: number;
     "totalPages"?: number;
     "completed"?: boolean;
+    "readingStatus"?: string;
     "coverUrl"?: string;
 }
 

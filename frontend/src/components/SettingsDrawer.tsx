@@ -1,23 +1,28 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   BookOpen,
   Columns2,
   Contrast,
+  Download,
   HardDrive,
   Languages,
   Moon,
+  RefreshCw,
   RotateCcw,
   ScrollText,
   Sparkles,
   Sun,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
-import { api } from '../api/wailsBridge'
-import { TranslationStrings } from '../i18n'
+import { api, isWailsEnv } from '../api/wailsBridge'
+import { interpolate, TranslationStrings } from '../i18n'
 import { useAnimatedMount } from '../hooks/useAnimatedMount'
 import { useDrawerCloseSwipe } from '../hooks/useSidebarSwipe'
 import {
+  BackupImportMode,
+  BackupImportResult,
   DEFAULT_FILTERS,
   FitMode,
   ImageFilters,
@@ -37,11 +42,16 @@ interface SettingsDrawerProps {
   isAndroid: boolean
   settings: ReaderSettings
   coverOffset: boolean
+  activeSeriesProfileTitle?: string
   onToggleCoverOffset: () => void
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void
   onApplyPreset: (presetName: string, patch: Partial<ReaderSettings>) => void
   onUpdateFilters: (patch: Partial<ImageFilters>) => void
+  onResetSeriesProfile?: () => void
   onClearCacheDone: (freedLabel: string) => void
+  onBackupExported: () => void
+  onBackupImported: (res: BackupImportResult) => void
+  onBackupError: (msg: string) => void
   onResetAllSettings: () => void
   onClose: () => void
 }
@@ -88,11 +98,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   isAndroid,
   settings,
   coverOffset,
+  activeSeriesProfileTitle,
   onToggleCoverOffset,
   onUpdateSettings,
   onApplyPreset,
   onUpdateFilters,
+  onResetSeriesProfile,
   onClearCacheDone,
+  onBackupExported,
+  onBackupImported,
+  onBackupError,
   onResetAllSettings,
   onClose,
 }) => {
@@ -110,6 +125,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   })
   const [tempStats, setTempStats] = useState<TempCacheStats>({ bytes: 0, files: 0 })
   const [clearingCache, setClearingCache] = useState(false)
+  const [exportingBackup, setExportingBackup] = useState(false)
+  const [importingBackup, setImportingBackup] = useState(false)
+  const backupInputRef = useRef<HTMLInputElement>(null)
+  const pendingImportModeRef = useRef<BackupImportMode>('merge')
 
   const refreshStats = useCallback(async () => {
     try {
@@ -143,6 +162,93 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       onClearCacheDone(formatSize(beforeRam + freedTemp))
     } finally {
       setClearingCache(false)
+    }
+  }
+
+  const handleExportBackup = async () => {
+    setExportingBackup(true)
+    try {
+      if (!isAndroid && isWailsEnv()) {
+        const savedPath = await api.exportBackupDialog()
+        if (savedPath) {
+          onBackupExported()
+        }
+        return
+      }
+
+      const rawJson = await api.exportBackupJson()
+      const stamp = new Date().toISOString().slice(0, 10)
+      const filename = `koma-backup-${stamp}.json`
+
+      if (isAndroid && api.android.hasBackupExportBridge()) {
+        await new Promise<void>((resolve) => {
+          const unsub = api.android.onBackupExported((payload) => {
+            unsub()
+            if (payload.ok) {
+              onBackupExported()
+            } else if (!payload.cancelled) {
+              onBackupError(payload.error || t.toasts.backupExportFailed)
+            }
+            resolve()
+          })
+          api.android.exportBackupFile(filename, rawJson)
+        })
+        return
+      }
+
+      const blob = new Blob([rawJson], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      onBackupExported()
+    } catch (err) {
+      onBackupError(err instanceof Error ? err.message : t.toasts.backupExportFailed)
+    } finally {
+      setExportingBackup(false)
+    }
+  }
+
+  const handleImportBackup = async (mode: BackupImportMode) => {
+    if (!isAndroid && isWailsEnv()) {
+      setImportingBackup(true)
+      try {
+        const res = await api.importBackupDialog(mode)
+        if (res) {
+          onBackupImported(res)
+          await refreshStats()
+        }
+      } catch (err) {
+        onBackupError(err instanceof Error ? err.message : t.toasts.backupImportFailed)
+      } finally {
+        setImportingBackup(false)
+      }
+      return
+    }
+    pendingImportModeRef.current = mode
+    backupInputRef.current?.click()
+  }
+
+  const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setImportingBackup(true)
+    try {
+      const rawJson = await file.text()
+      const res = await api.importBackupJson(rawJson, pendingImportModeRef.current)
+      if (res) {
+        onBackupImported(res)
+        await refreshStats()
+      }
+    } catch (err) {
+      onBackupError(err instanceof Error ? err.message : t.toasts.backupImportFailed)
+    } finally {
+      setImportingBackup(false)
     }
   }
 
@@ -248,6 +354,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         >
           {/* Quick Presets */}
           <section className="space-y-2.5 py-4">
+            {activeSeriesProfileTitle && (
+              <div className="glass-card flex items-center justify-between gap-2 rounded-xl border border-[var(--accent-primary)]/30 bg-[var(--bg-active)]/40 px-2.5 py-2">
+                <span className="min-w-0 truncate text-[11px] font-semibold text-[var(--accent-primary)]">
+                  {interpolate(t.settings.activeSeriesProfileBadge, {
+                    title: activeSeriesProfileTitle,
+                  })}
+                </span>
+                {onResetSeriesProfile && (
+                  <button
+                    type="button"
+                    onClick={onResetSeriesProfile}
+                    className="ui-transition shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated-solid)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-95"
+                  >
+                    {t.settings.resetSeriesProfile}
+                  </button>
+                )}
+              </div>
+            )}
             <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
               <span>{t.settings.presetsSection}</span>
@@ -576,6 +700,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <h3 className="mb-2 text-xs font-semibold text-[var(--text-primary)]">
               {t.settings.behaviorSection}
             </h3>
+            <SwitchRow
+              label={t.settings.perSeriesProfiles}
+              checked={settings.perSeriesProfiles}
+              onChange={(perSeriesProfiles) =>
+                onUpdateSettings({ perSeriesProfiles })
+              }
+            />
             {!isAndroid && (
               <SwitchRow
                 label={t.settings.autoDiscoverSiblings}
@@ -768,6 +899,57 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <Trash2 className="h-3.5 w-3.5" />
               <span>{clearingCache ? t.settings.clearingCache : t.settings.clearCacheBtn}</span>
             </button>
+
+            <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  {t.settings.backupSection}
+                </p>
+                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  {t.settings.backupHint}
+                </p>
+              </div>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => void handleBackupFileSelected(e)}
+              />
+              <button
+                type="button"
+                disabled={exportingBackup || importingBackup}
+                onClick={() => void handleExportBackup()}
+                className="ui-transition flex min-h-[36px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)]/45 hover:bg-[var(--bg-hover)] active:scale-[0.98] disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span>
+                  {exportingBackup ? t.settings.exportingBackup : t.settings.exportBackupBtn}
+                </span>
+              </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={exportingBackup || importingBackup}
+                  onClick={() => void handleImportBackup('merge')}
+                  className="ui-transition flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.98] disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {importingBackup ? t.settings.importingBackup : t.settings.importMergeBtn}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingBackup || importingBackup}
+                  onClick={() => void handleImportBackup('replace')}
+                  className="ui-transition flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] hover:border-amber-500/45 hover:bg-amber-500/10 hover:text-amber-400 active:scale-[0.98] disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t.settings.importReplaceBtn}</span>
+                </button>
+              </div>
+            </div>
 
             <button
               type="button"

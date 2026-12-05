@@ -218,6 +218,13 @@ public class WailsJSBridge {
         return activity != null ? activity.getSafeInsetsJson() : "{\"top\":0,\"bottom\":0,\"left\":0,\"right\":0}";
     }
 
+    @JavascriptInterface
+    public void exportBackupFile(String filename, String jsonContent) {
+        if (activity != null) {
+            activity.exportBackupFile(filename, jsonContent);
+        }
+    }
+
     /**
      * Send a callback response to JavaScript
      */
