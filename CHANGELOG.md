@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.2.3] - 2026-12-05
 
+### Added
+- **Chapter & Series Reading Status (`unread`, `reading`, `completed`, `plan`, `dropped`)**: Added explicit and auto-inferred reading statuses persisted in `history.json` (`SetReadingStatus`, `EffectiveReadingStatus`, `autoAdvanceReadingStatus`) that advance `unread`/`plan`/`reading` items automatically as you read without overriding manual `dropped` or `completed` states, reset progress to page `0` when marked `unread`, prioritize status-tagged items in history retention, and add quick status menus, status pills, and filter chips (`StatusMenuButton`, `StatusPill`) across `LibraryView`, `SidebarDrawer`, and `AndroidLibraryModal`.
+- **Per-Series Reader Profiles (`profiles.json`, `SeriesProfile`)**: Added automatic per-series reader configuration profiles (storing `readerMode`, `readingDirection`, `fitMode`, `zoom`, `coverOffset`, and eye-care `filters` per series/standalone path key in `profiles.json`), automatically attaching saved preferences when switching between series while keeping global settings untouched, along with a toggle (`perSeriesProfiles`) and 1-click Reset Profile control in `SettingsDrawer`.
+- **Full Backup & Restore (`ExportBackup` / `ImportBackup`)**: Added versioned JSON backup export and import covering settings, library roots, reading history, bookmarks, reading statuses, and per-series profiles via native desktop Save/Open dialogs (`ExportBackupDialog`, `ImportBackupDialog`) and Android Storage Access Framework saving (`MainActivity.exportBackupFile`), supporting both **Merge** and **Replace** restore modes in `SettingsDrawer`.
+
 ### Changed
 - **Single-Source Version Management (`VERSION` + `scripts/bump_version.py`)**: Centralized the application version in `VERSION` (embedded via `//go:embed VERSION` in `service.go`, injected via `__APP_VERSION__` in `frontend/vite.config.ts`, read by `build/android/app/build.gradle` and `.github/workflows/build.yml`) and added `scripts/bump_version.py` (`--patch`/`--minor`/`--major`/`--sync`/`--check`) to keep all platform manifests (`build/config.yml`, macOS `Info*.plist`, Linux `nfpm.yaml`, Windows `info.json`/MSIX/NSIS/manifest, `README.md`, and `CHANGELOG.md`) synchronized; bumped the release version from `1.2.2` to `1.2.3` (Android fallback `versionCode` `4` → `5`).
 
@@ -16,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Android Auto-Scroll Stopping on HUD Toggle Tap**: Replaced immediate `touchstart` cancellation in `useAutoScroll` (`frontend/src/hooks/useAutoScroll.ts`) with touch-movement tracking (`TOUCH_SCROLL_SLOP_PX = 12`) so tapping the reader to hide or show the HUD on Android keeps auto-scroll running while manual touch drags/scrolls still interrupt it, and scoped the `pointerdown` scrollbar edge check to `mouse` pointers (handling both RTL and LTR scrollbars) so edge taps on touch screens do not stop auto-scroll.
 
 ### 🇮🇷 فارسی
+
+#### ✨ امکانات جدید
+- **وضعیت خواندن چپتر و سری (`ReadingStatus`)**: افزودن ۵ وضعیت خواندن (`خوانده‌نشده`، `در حال خواندن`، `خوانده‌شده`، `در صف مطالعه`، `رهاشده`) با ذخیره پایدار و همگام‌سازی خودکار حین مطالعه (`SetReadingStatus` / `autoAdvanceReadingStatus`) بدون بازنویسی وضعیت‌های دستی `رهاشده` و `خوانده‌شده`، صفر شدن صفحه با انتخاب `خوانده‌نشده`، اولویت نگهداری در تاریخچه و افزودن منوی انتخاب وضعیت، نشانگر وضعیت و فیلترهای وضعیت در نمای کتابخانه دسکتاپ (`LibraryView`)، سایدبار (`SidebarDrawer`) و کتابخانه اندروید (`AndroidLibraryModal`).
+- **پروفایل تنظیمات اختصاصی هر سری (`profiles.json`)**: ذخیره و اعمال خودکار تنظیمات خواندن اختصاصی برای هر مانگا/کمیک (شامل حالت مطالعه، جهت ورق‌زدن، تناسب تصویر، زوم، تک‌صفحه‌بودن جلد و فیلترهای محافظ چشم) هنگام جابه‌جایی بین سری‌ها بدون تغییر تنظیمات عمومی، همراه با کلید فعال/غیرفعال‌سازی و دکمه بازنشانی پروفایل سری فعال در تنظیمات (`SettingsDrawer`).
+- **پشتیبان‌گیری و بازیابی کامل داده‌ها (`Backup & Restore`)**: افزودن خروجی و بازیابی فایل پشتیبان JSON شامل تنظیمات، پوشه‌های کتابخانه، تاریخچه، نشانک‌ها، وضعیت‌های خواندن و پروفایل سری‌ها روی دسکتاپ (دیالوگ‌های بومی ذخیره و بازکردن فایل) و اندروید (`ACTION_CREATE_DOCUMENT` در SAF) با دو حالت **ادغام (Merge)** و **جایگزینی (Replace)**.
 
 #### 🔄 تغییرات
 - **مدیریت متمرکز شماره نسخه (`VERSION` و `scripts/bump_version.py`)**: متمرکزسازی نسخه برنامه در فایل `VERSION` (خوانده‌شده به‌صورت خودکار توسط `service.go` با `go:embed`، `frontend/vite.config.ts`، Gradle اندروید و گردش کار GitHub Actions) و افزودن اسکریپت `scripts/bump_version.py` برای همگام‌سازی و بررسی خودکار تمامی فایل‌های نسخه و بسته‌بندی پلتفرم‌ها؛ ارتقای نسخه برنامه از `1.2.2` به `1.2.3` (و `versionCode` پیش‌فرض اندروید از `4` به `5`) برای انتشار.
