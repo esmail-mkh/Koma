@@ -50,6 +50,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
         { keys: ['Ctrl + Shift + O'], desc: t.shortcuts.items.openFolder },
         { keys: ['?'], desc: t.shortcuts.items.showShortcuts },
         { keys: ['Esc'], desc: t.shortcuts.items.escapeClose },
+        { keys: ['Esc', 'Esc'], desc: t.shortcuts.items.doubleEscapeExit },
       ],
     },
   ]
@@ -112,9 +113,9 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
                   >
                     <span className="text-[var(--text-secondary)]">{row.desc}</span>
                     <div dir="ltr" className="flex shrink-0 items-center gap-1">
-                      {row.keys.map((k) => (
+                      {row.keys.map((k, idx) => (
                         <kbd
-                          key={k}
+                          key={`${k}-${idx}`}
                           className="tabular-mono rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]"
                         >
                           {k}

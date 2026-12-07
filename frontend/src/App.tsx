@@ -156,6 +156,7 @@ export function App() {
   const zenTimerRef = useRef<number | null>(null)
   const pendingCloseTimersRef = useRef<Map<string, number>>(new Map())
   const lastAndroidBackAtRef = useRef<number>(0)
+  const lastDesktopEscAtRef = useRef<number>(0)
   const androidBackHandlerRef = useRef<() => void>(() => {})
   const volumeKeyHandlerRef = useRef<(direction: 'up' | 'down') => void>(() => {})
   const activeChapterRef = useRef<ChapterContent | null>(null)
@@ -2266,18 +2267,45 @@ export function App() {
     onOpenFolder: () => void handleOpenFolder(),
     onEscape: () => {
       if (activeModal !== 'none') {
+        lastDesktopEscAtRef.current = 0
         setActiveModal('none')
       } else if (settingsOpen) {
+        lastDesktopEscAtRef.current = 0
         setSettingsOpen(false)
       } else if (thumbnailsOpen) {
+        lastDesktopEscAtRef.current = 0
         setThumbnailsOpen(false)
       } else if (isMobileViewport && mobileSidebarOpen) {
+        lastDesktopEscAtRef.current = 0
         setMobileSidebarOpen(false)
       } else if (isFullscreen) {
+        lastDesktopEscAtRef.current = 0
         void toggleFullscreen()
       } else if (libraryOpen) {
+        lastDesktopEscAtRef.current = 0
         setLibraryOpen(false)
+      } else if (!platformInfo.isMobile && !standaloneBrowser) {
+        const now = performance.now()
+        const windowMs = activeChapter ? 1000 : 2000
+        if (
+          lastDesktopEscAtRef.current > 0 &&
+          now - lastDesktopEscAtRef.current < windowMs
+        ) {
+          lastDesktopEscAtRef.current = 0
+          clearAllPendingCloseTimers()
+          flushProgress()
+          flushSeriesProfile()
+          api.windowClose()
+          return
+        }
+        lastDesktopEscAtRef.current = now
+        if (activeChapter) {
+          void closeChapter(activeChapter.chapter.id)
+        } else {
+          pushToast(t.toasts.pressEscAgainToExit, 'info', { durationMs: 2000 })
+        }
       } else if (activeChapter) {
+        lastDesktopEscAtRef.current = 0
         void closeChapter(activeChapter.chapter.id)
       }
     },

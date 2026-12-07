@@ -315,6 +315,7 @@ export const fa: TranslationStrings = {
       openFolder: 'باز کردن پوشه',
       showShortcuts: 'نمایش راهنمای میانبرها',
       escapeClose: 'بستن پنجره فعال، خروج از تمام‌صفحه یا بستن چپتر',
+      doubleEscapeExit: 'خروج کامل از برنامه (در چپتر یا منوی اصلی)',
     },
   },
   toasts: {
@@ -331,6 +332,7 @@ export const fa: TranslationStrings = {
     noMoreChapters: 'چپتر دیگری در دسترس نیست',
     addedChapters: '{count} چپتر با موفقیت بارگذاری شد',
     pressBackAgainToExit: 'برای خروج دوباره دکمه بازگشت را بزنید',
+    pressEscAgainToExit: 'برای خروج دوباره Esc را بزنید',
     cacheCleared: 'کش با موفقیت پاک شد ({size})',
     presetApplied: 'پیش‌تنظیم «{name}» اعمال شد',
     returnedToLibrary: 'بازگشت به صفحه اصلی — برای خروج دوباره بازگشت بزنید',

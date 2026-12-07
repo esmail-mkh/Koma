@@ -49,6 +49,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions) {
       const current = optsRef.current
       if (e.key === 'Escape') {
         e.preventDefault()
+        if (e.repeat) return
         if (
           isEditableTarget(e.target) &&
           current.activeModal === 'none' &&

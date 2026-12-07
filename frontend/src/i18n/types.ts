@@ -311,6 +311,7 @@ export interface TranslationStrings {
       openFolder: string
       showShortcuts: string
       escapeClose: string
+      doubleEscapeExit: string
     }
   }
   toasts: {
@@ -327,6 +328,7 @@ export interface TranslationStrings {
     noMoreChapters: string
     addedChapters: string
     pressBackAgainToExit: string
+    pressEscAgainToExit: string
     cacheCleared: string
     presetApplied: string
     returnedToLibrary: string

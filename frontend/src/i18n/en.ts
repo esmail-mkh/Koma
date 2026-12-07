@@ -315,6 +315,7 @@ export const en: TranslationStrings = {
       openFolder: 'Open folder',
       showShortcuts: 'Show keyboard shortcuts',
       escapeClose: 'Close active panel, exit fullscreen, or close chapter',
+      doubleEscapeExit: 'Exit Koma (from chapter or main menu)',
     },
   },
   toasts: {
@@ -331,6 +332,7 @@ export const en: TranslationStrings = {
     noMoreChapters: 'No adjacent chapter available',
     addedChapters: 'Loaded {count} chapter(s)',
     pressBackAgainToExit: 'Press Back again to exit Koma',
+    pressEscAgainToExit: 'Press Esc again to exit Koma',
     cacheCleared: 'Cache cleared ({size})',
     presetApplied: 'Applied {name} preset',
     returnedToLibrary: 'Paused reading — press Back again to exit',
